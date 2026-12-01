@@ -180,6 +180,9 @@ sequenceDiagram
   `lapsed: true`, which a sender refuses. `nameView` gives what a reader shows: the class (held, pending, lapsed, free,
   reserved), the owner, and a held name's address and profile. The reference service's `/cairnx/resolve/:name` answers
   with the first, and `test/vectors/forward.json` pins both.
+  Read a name through one of the two, or behind `Object.hasOwn(state.names, name)`: `names` is a plain object and
+  `constructor` is a valid name, so a bare `state.names["constructor"]` on a state without that name is
+  `Object.prototype.constructor`, not a record.
 - **Reverse resolution (`address → primary name`, a display label) is server-trusted.** It is never a send
   target, an identity badge only, so it is cheaper and clearly bounded as "unverified label."
 - **Ownership has an unambiguous total order:** lowest `(effectiveHeight, position, ordinal-id)` wins, with
