@@ -20,7 +20,7 @@
   ],
   "scripts": {
     "build": "tsup src/index.ts --format esm --dts --clean",
-    "test": "tsx test/slh.test.ts && tsx test/sigarea.test.ts",
+    "test": "tsx test/slh.test.ts && tsx test/sigarea.test.ts && tsx test/derive.test.ts",
     "prepack": "pnpm build",
     "prepublishOnly": "node ../../scripts/publish-guard.mjs"
   },
@@ -31,6 +31,7 @@
     "@noble/post-quantum": "0.7.1"
   },
   "devDependencies": {
+    "@inversealtruism/csd-crypto": "workspace:*",
     "@inversealtruism/csd-vectors": "workspace:*"
   },
   "license": "MIT",

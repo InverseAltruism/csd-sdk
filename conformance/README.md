@@ -65,6 +65,13 @@ this directory, only the JS implementation existed, so the contract was asserted
   the node writes an address) must be refused by both. It first requires the vector file to be
   `gen-keyrecord-vectors.mjs --check`'s output: that generator writes the fold cases from expectations written by hand,
   filling in only the txids, bytes and positions the codec and the order give.
+- **`derive-crosslang.mjs`:** the derivation of SLH-DSA keys from a BIP-39 seed, frozen on 2026-12-07: every case of
+  csd-vectors' `KEY_DERIVATION_PHRASES` and Doorway's stage-2 value, the frozen function's refusals (kinds, the kind
+  rule, address lengths and types, seed and secret lengths, both bounds of the index and the generation, a boolean and
+  a fraction for the index) and 200 seeded random slots, through csd-slh `deriveSecret` and `signingSeed` and
+  `derive_ref.py`, written from the derivation's specification. The reference also carries an SLH-DSA-SHA2-128s key
+  generation written out from FIPS 205, independent of every library, and the library's public keys of the first
+  phrase, Doorway's key and the key-record keys A and B must equal its.
 - **`gen-codes-vectors.mjs`** (JavaScript only, not a cross-language job): writes
   `packages/cairnx/test/vectors/codes.json`, the reason codes of CONVENTION section 40, from expectations written by
   hand per event and per record, after checking each against the built dist; it writes nothing when one fails.
