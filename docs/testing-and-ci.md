@@ -25,13 +25,14 @@ differential is described in `conformance/README.md` and the audit method in `co
   not answer): `conformance/capture-events-fixture.mjs` (writes the recorded-blocks fixture from a node),
   `conformance/events-live-differential.mjs` (needs `CSD_RPC` and `CSD_INDEXER`: the events from blocks through the
   rule against csd-indexer's chain-order feeds, to a tip at least 48 deep by default) and
-  `conformance/scan-repeated-txids.mjs` (transaction ids mined at more than one height or position), and
+  `conformance/scan-repeated-txids.mjs` (transaction ids mined at more than one height or position),
+  `conformance/record-author-chain.mjs` (csd-crypto `recordAuthor` against `authorOf` over every transaction), and
   `packages/pin/scripts/generate-pin.mjs` (the next pin and delta from a node and a released anchor; its package
   test runs its refusals against the replica's recorded node, offline) and
   `packages/anchors/scripts/generate-anchors.mjs` (the next anchors table from cairn's three-source input and a
   headers source, and `--check`, which re-walks the committed table against a headers source and a second RPC; its
   package test runs every refusal against stub sources, offline).
-  `conformance/README.md` describes the first three, `packages/pin/README.md` the pin generator and
+  `conformance/README.md` describes the first four, `packages/pin/README.md` the pin generator and
   `packages/anchors/README.md` the anchors generator.
 - Cross-language differential (`pnpm test:crosslang`, the CI fork gate, needs python3): crosscheck.mjs,
   crosscheck-regex.mjs (raw regex differential, the C1 class), crosscheck-resolve.mjs, replay-corpus-crosslang.mjs
@@ -42,7 +43,8 @@ differential is described in `conformance/README.md` and the audit method in `co
   given the all-integer ones; each also checks, in JS and in the reference, that events which write nothing change
   nothing where CONVENTION section 5 claims it), one
   straddle test per gate (v20-v29), v20-incident-69csd.mjs,
-  proven-terms-classification.mjs and unreachability-premises.mjs. The `test:crosslang` script in the root
+  proven-terms-classification.mjs, unreachability-premises.mjs and keyrecord-crosslang.mjs (the key record and its
+  fold against `conformance/keyrecord_ref.py`). The `test:crosslang` script in the root
   `package.json` is the list. Real-chain co-sign conformance (live co-sign and vendor-parity tests) lives downstream
   in the consumer repos.
 - A test that cannot fail is worse than none: mutation-test every guard (see the dead-green entry in

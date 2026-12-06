@@ -55,6 +55,13 @@ this directory, only the JS implementation existed, so the contract was asserted
   `replay-hashes.json`); `hashes-run.mjs` is the runner both share. It also hashes complete `resolve()` results
   (diagnostic fields included) at three corpus heights and for the empty state, and runs literal JSON cases as the
   events job does.
+- **`keyrecord-crosslang.mjs`:** the key record of the node's post-quantum rule: csd-vectors' frozen key-record set
+  (the commitment and the new address of keys A and B, their 84-byte records) and every fold case of
+  `KEY_RECORD_FOLD_CASES`, through the JS (csd-crypto `keyCommitment` and `newAddress`, csd-light `keyRecordCommitment`
+  and `applyKeyRecords`) and `keyrecord_ref.py`, which parses each record from its payload bytes and carries its own
+  RIPEMD-160; keys that are not 32 bytes and rules no node build can have must be refused by both. It first requires
+  the vector file to be `gen-keyrecord-vectors.mjs --check`'s output: that generator writes the fold cases from
+  expectations written by hand, filling in only the txids and payload bytes the codec computes.
 - **`gen-codes-vectors.mjs`** (JavaScript only, not a cross-language job): writes
   `packages/cairnx/test/vectors/codes.json`, the reason codes of CONVENTION section 40, from expectations written by
   hand per event and per record, after checking each against the built dist; it writes nothing when one fails.
@@ -118,6 +125,10 @@ csd-crypto `authorOf`, at most 8 requests in flight. Compare the end hash each p
 - **`scan-repeated-txids.mjs`:** `--rpc <node> [--from 29860] [--to <height>]`: every transaction id (recomputed
   from its body) that occurs at more than one height or position, split by coinbase and app payload, with the end
   block's hash; exits 1 when any repeats. The fact cited for cairnx-core 0.2.5 in `CONSENSUS_CHANGES.md`.
+- **`record-author-chain.mjs`:** `--rpc <node> [--from 1] [--to <height>]`: every transaction past the coinbase,
+  csd-crypto `recordAuthor` with the fork height unnamed and at 0 against `authorOf`, from the source transaction
+  with its txid recomputed; prints the counts, split by app payload, and exits 1 on any difference. The whole-chain
+  form of `packages/replica/test/record-author.test.ts`, which compares the recorded captures offline.
 
 Run: `pnpm test:crosslang` (primitives + resolve); in `cairnx`, `npm run test:integration` (real chain).
 

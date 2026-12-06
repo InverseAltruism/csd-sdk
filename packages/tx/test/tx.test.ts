@@ -1,6 +1,7 @@
 // @inversealtruism/csd-tx: builder + coin-selection conformance + adversarial guards.
-import { selectInputs, buildSend, buildSendVerified, buildPropose, buildAttest, buildProposeVerified, buildAttestVerified, txToNodeJson, type Utxo } from "../src/index.js";
-import { txid, sighash, MIN_FEE_PROPOSE } from "@inversealtruism/csd-codec";
+import { selectInputs, buildSend, buildSendVerified, buildPropose, buildAttest, buildProposeVerified, buildAttestVerified, buildKeyRecordVerified, txToNodeJson, type Utxo } from "../src/index.js";
+import { txid, sighash, serialize, hx, strippedTx, MIN_FEE_PROPOSE } from "@inversealtruism/csd-codec";
+import { KEY_RECORD_BINDING_TX, KEY_RECORD_KEY_A } from "@inversealtruism/csd-vectors";
 import { addrFromPriv, verifyDigest } from "@inversealtruism/csd-crypto";
 
 let pass = 0, fail = 0;
@@ -232,6 +233,29 @@ console.log("\n- B8-sdklow (REBIND): node-enforced caps the builders must refuse
   // the verified builder inherits the same caps (single validation home)
   const pvOver = await buildProposeVerified({ domain: "d".repeat(129), payloadHash: PH, uri: "u", expiresEpoch: 1, fee: MIN_FEE_PROPOSE, utxos: [u(5_000_000_000)], priv: PRIV, verify: async () => ({ ok: true, total: 5_000_000_000 }) });
   ok("buildProposeVerified inherits the domain cap", pvOver.ok === false && /MAX_DOMAIN_BYTES/.test(String(pvOver.error)));
+}
+
+// The key record of the node's post-quantum rule: from the frozen set's coin and key A the builder signs the frozen
+// 279-byte binding transaction byte for byte (a Propose in csd.key, change to the signer's own address, fee 0.25 CSD).
+console.log("\nbuildKeyRecordVerified:");
+{
+  const b = KEY_RECORD_BINDING_TX;
+  const coin = { txid: b.coin.txid, vout: b.coin.vout, value: b.coin.value, confirmations: 6 };
+  const verify = async () => ({ ok: true, total: b.coin.value });
+  const r = await buildKeyRecordVerified({ pub32: KEY_RECORD_KEY_A.pub32, expiresEpoch: b.tx.app.expiresEpoch, utxos: [coin], priv: b.oldPriv, verify });
+  ok("it builds", r.ok === true && r.fee === b.fee && r.change === b.coin.value - b.fee);
+  ok("the signed transaction is the frozen 279 bytes", !!r.tx && hx(serialize(r.tx)) === b.bytes && serialize(r.tx).length === 279);
+  ok("its txid, digest, stripped bytes and signature area are the frozen ones", !!r.tx && r.txid === b.txid && r.sighash === b.sighash &&
+    hx(serialize(strippedTx(r.tx))) === b.strippedBytes && r.tx.inputs[0]!.scriptSig === b.scriptSig);
+  ok("change goes to the signer's own address, the record's author", r.tx?.outputs.length === 1 && r.tx.outputs[0]!.scriptPubkey === b.author);
+  const refused = async (p: Partial<Parameters<typeof buildKeyRecordVerified>[0]>) =>
+    (await buildKeyRecordVerified({ pub32: KEY_RECORD_KEY_A.pub32, expiresEpoch: 10_000_000, utxos: [coin], priv: b.oldPriv, verify, ...p })).ok === false;
+  ok("an expiry of 2^32, a negative one or a fraction is refused (it would bind nothing)",
+    (await refused({ expiresEpoch: 2 ** 32 })) && (await refused({ expiresEpoch: -1 })) && (await refused({ expiresEpoch: 1.5 })));
+  ok("paired: an expiry of 2^32 - 1 builds", (await buildKeyRecordVerified({ pub32: KEY_RECORD_KEY_A.pub32, expiresEpoch: 2 ** 32 - 1, utxos: [coin], priv: b.oldPriv, verify })).ok === true);
+  ok("a key that is not 32 bytes is refused", (await refused({ pub32: "0x" + "20".repeat(31) })) && (await refused({ pub32: "0x" + "zz".repeat(32) })));
+  ok("a fee below the Propose floor is refused", await refused({ fee: MIN_FEE_PROPOSE - 1 }));
+  ok("a coin the verifier cannot confirm signs nothing", await refused({ verify: async () => ({ ok: false, total: 0 }) }));
 }
 
 console.log(`\n${fail === 0 ? "ALL PASS" : "FAILURES"}: ${pass} passed, ${fail} failed`);

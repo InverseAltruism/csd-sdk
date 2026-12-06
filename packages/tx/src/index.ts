@@ -1,8 +1,8 @@
 // @inversealtruism/csd-tx: Compute Substrate transaction builder. p2pkh-only (no scripts), so far simpler
 // than Bitcoin: one sighash signs ALL inputs (CSD blanks every input in the sighash), change
 // always returns to the sender. Coin selection is hardened against a hostile/buggy RPC.
-import { type Tx, type TxOutput, type App, serialize, txid, sighash, isWellFormedUtf16, strip0x, hb, MAX_TX_INPUTS, MAX_TX_OUTPUTS, MAX_DOMAIN_BYTES, MAX_URI_BYTES, MIN_FEE_PROPOSE, MIN_FEE_ATTEST } from "@inversealtruism/csd-codec";
-import { addrFromPriv, signDigest, buildScriptSig, isValidAddr } from "@inversealtruism/csd-crypto";
+import { type Tx, type TxOutput, type App, serialize, txid, sighash, isWellFormedUtf16, strip0x, hb, MAX_TX_INPUTS, MAX_TX_OUTPUTS, MAX_DOMAIN_BYTES, MAX_URI_BYTES, MIN_FEE_PROPOSE, MIN_FEE_ATTEST, KEY_RECORD_DOMAIN, KEY_RECORD_URI, KEY_RECORD_EXPIRY_MAX } from "@inversealtruism/csd-codec";
+import { addrFromPriv, signDigest, buildScriptSig, isValidAddr, keyCommitment } from "@inversealtruism/csd-crypto";
 
 export interface Utxo { txid: string; vout: number; value: number; confirmations?: number; coinbase?: boolean }
 export interface Selection { inputs: { txid: string; vout: number; value: number }[]; total: number }
@@ -346,6 +346,24 @@ export async function buildAttestVerified(p: { proposalId: string; score: number
   const sv = await selectAndVerify(p.utxos, v.sumOut + p.fee, p.verify);
   if ("error" in sv) return { ok: false, error: sv.error };
   return assemble(sv.sel, sv.total, outs, v.sumOut, p.fee, { type: "Attest", proposalId: p.proposalId, score: p.score, confidence: p.confidence }, p.priv, addrFromPriv(p.priv), maxFee);
+}
+
+/**
+ * The key record of the node's post-quantum rule, input-value verified: a Propose in KEY_RECORD_DOMAIN whose uri is
+ * KEY_RECORD_URI and whose payload_hash is csd-crypto keyCommitment(pub32), with no output but the change to the
+ * signer's own address. Its author is the owner of the coin input 0 spends, so every selected coin must be `priv`'s.
+ * `fee` defaults to MIN_FEE_PROPOSE, the fee of any Propose before the fork height. `expiresEpoch` must fit 32 bits,
+ * else the record binds nothing; the node also refuses an expiry below the current epoch.
+ */
+export async function buildKeyRecordVerified(p: { pub32: string; expiresEpoch: number; fee?: number; utxos: Utxo[]; priv: string; verify: InputVerifier; maxFee?: number }): Promise<BuildResult> {
+  if (!Number.isSafeInteger(p.expiresEpoch) || p.expiresEpoch < 0 || p.expiresEpoch > KEY_RECORD_EXPIRY_MAX)
+    return { ok: false, error: `key record expiry ${p.expiresEpoch} must be an integer from 0 to ${KEY_RECORD_EXPIRY_MAX}` };
+  let payloadHash: string;
+  try { payloadHash = keyCommitment(p.pub32); } catch { return { ok: false, error: "key record: pub32 must be 32 bytes of hex" }; }
+  return buildProposeVerified({
+    domain: KEY_RECORD_DOMAIN, payloadHash, uri: KEY_RECORD_URI, expiresEpoch: p.expiresEpoch, fee: p.fee ?? MIN_FEE_PROPOSE,
+    utxos: p.utxos, priv: p.priv, verify: p.verify, ...(p.maxFee === undefined ? {} : { maxFee: p.maxFee }),
+  });
 }
 
 export type { Tx, TxInput, TxOutput, App } from "@inversealtruism/csd-codec";

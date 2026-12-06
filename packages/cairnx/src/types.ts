@@ -463,7 +463,7 @@ export type CairnXRecord =
 export interface ProposeEvent {
   kind: "propose";
   id: string;           // proposal txid: also the offer/record id
-  proposer: string;     // 0x…40 lowercase (consensus: hash160 of input[0] pubkey)
+  proposer: string;     // 0x…40 lowercase: the address of the coin input 0 spends
   uri: string;          // the record's canonical JSON (on-chain)
   payloadHash: string;  // 0x…64
   expiresEpoch: number;

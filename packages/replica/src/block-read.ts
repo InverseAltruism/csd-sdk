@@ -1,14 +1,15 @@
 // One block answer bound: its header hashed and equal to the hash served, its prev equal to the block before when
 // that is known, its body bound to the header's merkle root (csd-light bindBlockTxs), and the author of each picked
-// transaction bound by csd-crypto authorOf to the owner of the coin its first input spends, read from the source
-// transaction once its txid is recomputed (CONVENTION section 33.5). The source transaction is the block answer's
+// transaction bound by csd-crypto recordAuthor to the owner of the coin its first input spends, read from the source
+// transaction once its txid is recomputed (CONVENTION section 33.5); below the fork height H, or while it is null, the
+// first input must also carry that owner's 99-byte signature. The source transaction is the block answer's
 // `spent_tx` field when the answer carries one (P3; our hosted route does not serve it yet) and it hashes to the
 // spent id, else the session's /tx/:id. A node's answers bypass every cache (http.ts), so a refusal is final at once;
 // the hosted source's pages may come from an edge cache and are read again before a refusal (hosted-blocks.ts).
 import { blockEvents, blockMembers, HASH_RE, type ChainEvent, type EventRule, type EventsSoFar } from "@inversealtruism/cairnx-core";
-import { headerHash, txid as codecTxid, type BlockHeader, type Tx } from "@inversealtruism/csd-codec";
+import { headerHash, isCoinbaseInput, txid as codecTxid, type BlockHeader, type Tx } from "@inversealtruism/csd-codec";
 import { rpcHeaderToHeader, rpcTxToTx, type CsdClient, type RpcHeaderJson, type RpcTxJson } from "@inversealtruism/csd-client";
-import { authorOf } from "@inversealtruism/csd-crypto";
+import { recordAuthor } from "@inversealtruism/csd-crypto";
 import { bindBlockTxs, type BoundTx } from "@inversealtruism/csd-light";
 import { SourceError, messageOf } from "./errors.js";
 import type { Session } from "./http.js";
@@ -62,33 +63,36 @@ async function sourceTx(c: CsdClient, id: string, served: unknown): Promise<Tx> 
   return tx;
 }
 
-async function authorOfMember(c: CsdClient, t: BoundTx, memo: Map<string, Promise<Tx>>): Promise<string> {
+async function authorOfMember(c: CsdClient, t: BoundTx, memo: Map<string, Promise<Tx>>, height: number, pqHeight: number | null): Promise<string> {
   const in0 = t.tx.inputs[0], id = in0?.prevTxid.toLowerCase() ?? "";
   if (in0 === undefined) throw new SourceError("AUTHOR_UNBOUND", `${t.txid} has no input`);
+  // A coinbase input spends no coin: there is no source to read and no author.
+  if (isCoinbaseInput(in0)) throw new SourceError("AUTHOR_UNBOUND", `${t.txid}: its first input is a coinbase input`);
   let src = memo.get(id);
   if (src === undefined) memo.set(id, (src = sourceTx(c, id, (t.json as { spent_tx?: unknown }).spent_tx)));
-  const out = (await src).outputs[in0.vout], author = out === undefined ? null : authorOf(t.tx, out.scriptPubkey);
-  if (author === null) throw new SourceError("AUTHOR_UNBOUND", `${t.txid}: its first input is not signed by the owner of output ${in0.vout} of ${id}`);
+  const author = recordAuthor(t.tx, await src, { height, pqHeight });
+  if (author === null) throw new SourceError("AUTHOR_UNBOUND", `${t.txid}: no owner of output ${in0.vout} of ${id} is its author at ${height}`);
   return author;
 }
 
-/** A served block bound, with the authors of `pick` bound. The caller has checked its header against its root;
- *  bindBlockTxs reads only the header's height and merkle root. Throws SourceError. */
-export async function bindServed(s: Session, b: Served, pick: Pick): Promise<BoundBlock> {
+/** A served block bound, with the authors of `pick` bound by the rule at its height, H being `pqHeight` (null while no
+ *  height is named). The caller has checked its header against its root; bindBlockTxs reads only the header's height
+ *  and merkle root. Throws SourceError. */
+export async function bindServed(s: Session, b: Served, pick: Pick, pqHeight: number | null = null): Promise<BoundBlock> {
   const { height, hash, header } = b, c = s.client;
   const bound = bindBlockTxs(b.txs, { height, hash, header, chainwork: 0n, trusted: true });
   if (!bound.ok) throw new SourceError(bound.kind === "malformed" ? "SOURCE_MALFORMED" : "BODY_MISMATCH", bound.reason);
   const picked = pick(bound.txs), memo = new Map<string, Promise<Tx>>(), authors = new Map<string, string>();
   for (let i = 0; i < picked.length; i += PREFETCH) {
-    const part = picked.slice(i, i + PREFETCH), got = await Promise.all(part.map((t) => authorOfMember(c, t, memo)));
+    const part = picked.slice(i, i + PREFETCH), got = await Promise.all(part.map((t) => authorOfMember(c, t, memo, height, pqHeight)));
     part.forEach((t, j) => authors.set(t.txid, got[j]!));
   }
   return { height, hash, header, txs: bound.txs, authors };
 }
 
 /** The node's block at `height`, bound, the node being the header root; throws SourceError for what it served. */
-export const readBound = async (s: Session, height: number, pick: Pick, prev: string | null): Promise<BoundBlock> =>
-  bindServed(s, headerOf(await s.client.blockByHeight(height), height, prev), pick);
+export const readBound = async (s: Session, height: number, pick: Pick, prev: string | null, pqHeight: number | null = null): Promise<BoundBlock> =>
+  bindServed(s, headerOf(await s.client.blockByHeight(height), height, prev), pick, pqHeight);
 
 // A bound body that the rule of CONVENTION section 33 refuses (a payload at position 0, a field out of its type) is
 // no block of the chain.
