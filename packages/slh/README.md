@@ -6,6 +6,9 @@ checked as the node makes and checks them, and the signature areas of an input f
 The height is not named yet: the node carries the rule dormant, and nothing in this package reads a height. Making a
 key or a signature here changes nothing on chain until a release of the node names it.
 
+The package is marked private and is not on npm: it is published with the wallet release that signs in the new form,
+after its use of the library has had an outside review.
+
 ## Install
 
 ```bash
