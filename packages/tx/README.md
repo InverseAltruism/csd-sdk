@@ -1,6 +1,6 @@
 # @inversealtruism/csd-tx
 
-Transaction builder: hardened coin selection, buildSendVerified / buildProposeVerified / buildAttestVerified / buildKeyRecordVerified, signTx, and node-submit JSON. p2pkh, SafeInteger-guarded, change-to-self.
+Transaction builder: hardened coin selection, buildSendVerified / buildProposeVerified / buildAttestVerified / buildKeyRecordVerified (and keyRecordTiming, its check of the next block against K), signTx, and node-submit JSON. p2pkh, SafeInteger-guarded, change-to-self.
 
 The Verified builders take a `verify` callback (for example `verifyInputValues` from `@inversealtruism/csd-client`) that checks each selected input's real value on chain and compute change from the verified total, so an RPC that under-reports a coin cannot burn the difference as fee. `buildSend` trusts the reported values and is deprecated.
 

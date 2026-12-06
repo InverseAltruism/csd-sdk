@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- New `keyRecordTiming(next)`: the check `buildKeyRecordVerified` makes before it selects a coin, exported for a
+  wallet that assembles and signs a key record itself. `{ ok: true }` only when `next.keyRecordsFrom` is named (above
+  0) and the next block is at or above it; otherwise `{ ok: false, error }` with the builder's own words.
+
 ## 0.1.26 (unreleased)
 
 - New `buildKeyRecordVerified({ pub32, expiresEpoch, next, ... })`: the key-record transaction. It signs nothing while
