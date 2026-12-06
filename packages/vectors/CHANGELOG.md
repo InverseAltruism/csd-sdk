@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.18 (unreleased)
+
+- New `KEY_RECORD_*`: the key-record set frozen with the node's maintainer on 2026-12-04, sections 1 to 5, value for
+  value. New `KEY_RECORD_FOLD_CASES` (19) and `KEY_RECORD_REFUSED_FOLDS` (15), written by hand in
+  `conformance/gen-keyrecord-vectors.mjs`. New `GOLDEN_PROPOSE_SOURCE_TX` and `GOLDEN_ATTEST_SOURCE_TX` (type
+  `SourceVector`), the transactions the two mined records spend.
+
 ## 0.1.17
 
 - New `SIG_VECTORS` (`SIG_COMPACT_DER_SHAPED_A1`, `SIG_COMPACT_DER_SHAPED_A2`, `SIG_DER64_B`, type `SigVector`): the

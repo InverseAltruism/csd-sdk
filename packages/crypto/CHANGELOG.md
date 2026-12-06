@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.1.23 (unreleased)
+
+- New `recordAuthor(tx, sourceTx, { height, pqHeight })`: a mined record's author, the owner of the coin input 0
+  spends. It recomputes the source's txid against input 0's prevTxid (written as the codec writes a txid) and returns
+  null, never a throw, for anything it cannot bind. Below `pqHeight`, or while it is null, it applies `authorOf`'s rule
+  (the owner's 99-byte signature over the sighash), with two differences on bodies no node serves: a later input whose
+  scriptSig is not hex, or an input 0 prevTxid in another spelling, gives no author. From `pqHeight` the coin alone
+  decides. `authorOf` is unchanged and deprecated.
+- New `keyCommitment(pub32)` and `newAddress(pub32)`: the key record's commitment and the address of an
+  SLH-DSA-SHA2-128s public key, given as 0x and 64 lower-case hex digits.
+- The test pins the noble 1.x table (`test/vectors/noble1-table.json`: `signDigest` and `pubFromPriv` for 8 keys and
+  6 digests, 27 low-S normalisation cases). Pins `@inversealtruism/csd-codec` 0.1.20.
+
 ## 0.1.22
 
 - Pins `@inversealtruism/csd-codec` 0.1.19 (`verifyMerkleProof` proves the position). No csd-crypto source change;

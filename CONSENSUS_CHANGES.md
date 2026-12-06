@@ -59,7 +59,7 @@ change adds a feature the audit fuel does not exercise, extend the fuel first (s
 
 ## History
 
-## csd-light, csd-tx, csd-crypto, csd-codec, csd-vectors, csd-slh (2026-12-06, Plan 94 wave 1; unreleased; new exports and a new private package, dormant while K and H are unset) - the key record of the specification
+## csd-light 0.1.29, csd-tx 0.1.26, csd-crypto 0.1.23, csd-codec 0.1.20, csd-vectors 0.1.18, csd-slh 0.1.0 (private) (2026-12-06, Plan 94 wave 1; unreleased; new exports and a new private package, dormant while K and H are unset) - the key record of the specification
 
 The key record of the node's post-quantum rule, as frozen with the node's maintainer on 2026-12-04 (cairn
 `docs/Plans/93-evidence/key-record-draft-vectors-2026-12-04.md`, sections 1 to 5; he checked every value against his
@@ -111,7 +111,7 @@ so every reader and the builder refuse K = 0, the value a null read as a number 
   transaction read from its bytes (its txid and its record) and the fold, written from the node's rule, run by
   `keyrecord-crosslang.mjs` in `test:crosslang` (118 checks, 0 disagreements).
 
-## csd-crypto, cairnx-replica (2026-12-06, Plan 94 wave 1; unreleased; new export, no replay change below H) - the author is the owner of the coin input 0 spends
+## csd-crypto 0.1.23, cairnx-replica 0.2.4, with csd-client 0.1.22, csd-siwc 0.1.24, cairnx-core 0.2.12 and cairnx-api 1.0.2 on the new pins (2026-12-06, Plan 94 wave 1; unreleased; new export, no replay change below H) - the author is the owner of the coin input 0 spends
 
 csd-crypto `recordAuthor(tx, sourceTx, { height, pqHeight })` is the one home of a mined record's author: the owner of the
 coin input 0 spends. It recomputes the source transaction's txid and requires it to be input 0's prevTxid, written as

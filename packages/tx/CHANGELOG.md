@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.1.26 (unreleased)
+
+- New `buildKeyRecordVerified({ pub32, expiresEpoch, next, ... })`: the key-record transaction. It signs nothing while
+  `next.keyRecordsFrom` is null or 0, or the next block is below it, where the record would bind nobody, as the node's
+  wallet refuses.
+- Every builder keeps at least one base unit of change when no output is asked for, and refuses a transaction with no
+  outputs, which the node refuses at every height. Before, a Propose or Attest with no outputs whose coins equalled the
+  fee was signed and then refused by the node.
+- Pins `@inversealtruism/csd-codec` 0.1.20 and `@inversealtruism/csd-crypto` 0.1.23.
+
 ## 0.1.25
 
 - `txToNodeJson` decodes its hex fields with csd-codec's `hb`, the decode `serialize`, `txid` and `sighash` use. Its

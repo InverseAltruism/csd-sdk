@@ -2,6 +2,16 @@
 
 Releases before 0.1.27 are recorded in the repo's `CONSENSUS_CHANGES.md`.
 
+## 0.1.29 (unreleased)
+
+- New `keyRecordCommitment(tx)` and `applyKeyRecords(state, entries, rules)` with `emptyKeyRecordState()`: the reader's
+  fold of the node's key records (`src/state/keys.rs`). With K null no record counts; with K named and H null the
+  first record of an address from K binds it for good; with both named below K nothing, before H the first record
+  wins, from H a record replaces. It refuses K at 0, K above H, a named H without K, entries that do not come strictly
+  after the one before or after the state's last position, and authors or state keys that are not canonical
+  addresses. Dormant: no height is named.
+- Pins `@inversealtruism/csd-codec` 0.1.20 and `@inversealtruism/csd-client` 0.1.22.
+
 ## 0.1.28
 
 - Docs: the README says what the client checks for every header and what it does not establish alone, that the

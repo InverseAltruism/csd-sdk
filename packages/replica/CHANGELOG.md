@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.2.4 (unreleased)
+
+- The Scanner (with `verifyInclusion`) and the block reads (`bindServed`, `readBound`) bind a record's author with
+  csd-crypto `recordAuthor` at the record's height. New `ScanOptions.pqHeight` and a `pqHeight` argument to
+  `bindServed` and `readBound`, null by default; a value that is not a height or null is refused at construction or
+  as a `ReplicaConfigError` before anything is read. With H null the authors are as before, but for `recordAuthor`'s
+  two differences on bodies no node serves. A coinbase input 0 is no longer sent to the node as a source read; the
+  Scanner reads the author after the proof, height and depth checks, and its "has no author" text changed.
+- Pins csd-codec 0.1.20, csd-client 0.1.22, csd-crypto 0.1.23, csd-light 0.1.29 and cairnx-core 0.2.12.
+
 ## 0.2.3
 
 - The open server: `cairnx-replica serve --node <url> --dir <path> [--pin] [--listen <address>] [--port <port>]`, and
