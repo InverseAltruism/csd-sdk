@@ -193,6 +193,11 @@ for (const v of SIG_VECTORS) {
     [{ height: -1, pqHeight: H }, { height: 1.5, pqHeight: null }, { height: Number.NaN, pqHeight: H }, { height: H, pqHeight: -5 },
       { height: H, pqHeight: 2 ** 53 }, { height: H, pqHeight: undefined as unknown as null }].every((at) => recordAuthor(honest, source, at) === null));
   ok("recordAuthor: H at 0 makes every height from H", recordAuthor(newForm, source, { height: 0, pqHeight: 0 }) === addrA);
+  // The second difference from authorOf below H: authorOf, given the coin's script_pubkey, never reads input 0's
+  // prevTxid, and the sighash reads either spelling to the same bytes, so the signature still verifies.
+  const upperPrev = sign({ ...record, inputs: [{ ...record.inputs[0]!, prevTxid: txid(source).toUpperCase().replace("0X", "0x") }] }, A);
+  ok("with H unnamed and below H, an upper-case prevTxid: authorOf names A, recordAuthor nobody",
+    authorOf(upperPrev, addrA) === addrA && recordAuthor(upperPrev, source, UNNAMED) === null && recordAuthor(upperPrev, source, BELOW) === null);
   ok("recordAuthor: a prevTxid not written as the codec writes a txid (upper case, no 0x) gives null",
     [txid(source).toUpperCase().replace("0X", "0x"), txid(source).slice(2), "0X" + txid(source).slice(2)]
       .every((prevTxid) => all.every((at) => recordAuthor({ ...honest, inputs: [{ ...honest.inputs[0]!, prevTxid }] }, source, at) === null)));

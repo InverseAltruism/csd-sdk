@@ -6,9 +6,10 @@ secp256k1 keygen / sign (LOW-S, RFC6979) / verify, and hash160 address derivatio
 
 `recordAuthor(tx, sourceTx, { height, pqHeight })` is a mined record's author: the owner of the coin input 0 spends,
 the source transaction's txid recomputed. Below the fork height `pqHeight`, or while it is null, it also requires input
-0 to carry that owner's 99-byte signature over the sighash (the rule of the deprecated `authorOf`, with one difference:
-the whole transaction must encode, so a later input whose scriptSig is not hex gives no author); from `pqHeight` the
-coin alone decides. Input 0's prevTxid must be written as the codec writes a txid (0x, lowercase). It returns null,
+0 to carry that owner's 99-byte signature over the sighash (the rule of the deprecated `authorOf`, with two
+differences, both on bodies no node serves: the whole transaction must encode, so a later input whose scriptSig is not
+hex gives no author; and input 0's prevTxid must be written as the codec writes a txid, 0x and lowercase, so another
+spelling gives no author); from `pqHeight` the coin alone decides. It returns null,
 never throws, for anything it cannot bind. `keyCommitment` and `newAddress` give the key record's commitment and the
 address of an SLH-DSA-SHA2-128s public key, given as 0x and 64 lower-case hex digits.
 

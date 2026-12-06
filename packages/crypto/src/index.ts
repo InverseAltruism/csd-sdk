@@ -168,9 +168,11 @@ const TXID = /^0x[0-9a-f]{64}$/;
  * The author of a mined record: the owner of the coin its first input spends. `sourceTx` is the transaction that
  * created that coin; its txid is recomputed here and must be input 0's prevTxid, written as the codec writes a txid
  * (0x and lowercase hex). Below `at.pqHeight`, or while it is null, the owner is returned only when input 0 carries the
- * owner's signature over sighash(tx) in the 99-byte form, which is authorOf's rule, with one difference: here the
- * whole transaction must encode, so a later input whose scriptSig is not hex gives no author (authorOf hashes the
- * stripped transaction and does not read it). From `at.pqHeight` the owner is returned whatever input 0's signature
+ * owner's signature over sighash(tx) in the 99-byte form, which is authorOf's rule, with two differences, both on
+ * bodies no node serves: the whole transaction must encode, so a later input whose scriptSig is not hex gives no
+ * author (authorOf hashes the stripped transaction and does not read it); and input 0's prevTxid in another spelling
+ * (upper case, no 0x) gives no author, where authorOf, given the coin's script_pubkey, never reads it. From
+ * `at.pqHeight` the owner is returned whatever input 0's signature
  * area holds. From H the coinbase's signature root binds those bytes to the block, and checking them is that root's
  * job once csd-light checks it (S1g, not built); nothing in this SDK checks them yet. null, never a throw, on a
  * coinbase or missing input 0, a malformed outpoint, a tx that does not encode, a source whose txid cannot be

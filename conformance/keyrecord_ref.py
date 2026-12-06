@@ -174,8 +174,8 @@ def read_tx(tx_hex):
 # ---- the rule (the node's keys.rs, in this file's words) ----
 #
 # K is the height from which key records count; H is the height from which the new signature rule holds. Unnamed, K
-# means records never count and H means the new rule never comes. A node build that names H names K too, above 0 and
-# not above H. A record that counts goes to its author, the owner of the coin its first input spends. While the new
+# means records never count and H means the new rule never comes. A named K is never 0: the node's rules report an
+# unnamed K as null, and a build that names H names K above 0 and not above H. A record that counts goes to its author, the owner of the coin its first input spends. While the new
 # rule has not come, the old curve key signed the record, and that key stops being the address's key once it has a
 # record: so a record only binds an address that has none. Once the new rule holds, only the bound key can sign, so
 # the record replaces. The next transaction, in the same block or later, already sees it.
@@ -184,8 +184,9 @@ def rules_of(rules):
     k, h = rules["keyRecordsFrom"], rules["pqHeight"]
     for v in (k, h):
         if v is not None: whole_number(v)
+    if k == 0: raise ValueError("a named K is above 0")
     if h is not None:
-        if k is None or k == 0: raise ValueError("a build that names H names K above 0")
+        if k is None: raise ValueError("a build that names H names K above 0")
         if k > h: raise ValueError("K comes after H")
     return k, h
 

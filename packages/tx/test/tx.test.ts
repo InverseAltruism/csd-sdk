@@ -259,6 +259,9 @@ console.log("\nbuildKeyRecordVerified:");
   ok("the next block below K: refused, nothing signed, before any coin is verified",
     await signsNothing({ next: { height: K - 1, keyRecordsFrom: K } }, /count from block 160000 and the next block is 159999: a record made now would bind nothing/));
   ok("K unnamed: refused, nothing signed", await signsNothing({ next: { height: K, keyRecordsFrom: null } }, /no height that key records count from is named/));
+  ok("K at 0 (an unnamed K read as a number): refused, nothing signed, at any next height",
+    await signsNothing({ next: { height: K, keyRecordsFrom: 0 } }, /keyRecordsFrom is 0/) && await signsNothing({ next: { height: 0, keyRecordsFrom: 0 } }, /keyRecordsFrom is 0/));
+  ok("paired: K at 1 with the next block at 1 builds", (await build({ next: { height: 1, keyRecordsFrom: 1 } })).ok === true);
   ok("no next block, or a height or K that is not one: refused", await signsNothing({ next: undefined as never }, /next.height/) &&
     await signsNothing({ next: { height: -1, keyRecordsFrom: 0 } }, /next.height/) && await signsNothing({ next: { height: K, keyRecordsFrom: 1.5 } }, /next.height/));
   const refused = async (p: Partial<Parameters<typeof buildKeyRecordVerified>[0]>) => (await build(p)).ok === false;

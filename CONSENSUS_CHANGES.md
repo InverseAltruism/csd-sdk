@@ -69,7 +69,9 @@ height is named: no constant names K (the height key records count from) or H (t
 both as arguments, null while unnamed. With K null no record counts; with K named and H null the first record of an
 address from K binds it for good, as the node gathers records while H is unset (`src/state/keys.rs`, where H unset is
 never reached); with both named a record below K binds nothing, before H the first record wins and from H a record
-replaces. No byte, txid, sighash or replay changes.
+replaces. A named K is above 0: the node requires it once H is named and its `/rules` gives null while K is unnamed,
+so every reader and the builder refuse K = 0, the value a null read as a number would give (it would bind every
+`csd.key` record since the first block). No byte, txid, sighash or replay changes.
 
 - csd-codec: the constants of the specification (`SLH_PUB_BYTES`, `SLH_SIG_BYTES`, `SLH_TX_CONTEXT`, the three
   signature-area forms with the old form's first byte and its byte 65, `KEY_RECORD_DOMAIN`, `KEY_RECORD_URI`,
@@ -84,17 +86,17 @@ replaces. No byte, txid, sighash or replay changes.
 - csd-light: `keyRecordCommitment(tx)` and `applyKeyRecords(state, entries, rules)`, the reader's fold, which mirrors the
   node's `apply_key_record` (`src/state/keys.rs`) by the rule above; the effect is from the next transaction. Each
   entry carries its position (height and place in the block), and the state carries the bindings and the last position
-  folded. It refuses rules a node build cannot have (K above H, and a named H with K null or 0, as the node's params
+  folded. It refuses rules a node build cannot have (K at 0, K above H, and a named H with K null, as the node's params
   require), entries that do not come strictly after the one before or after the state's last position, and an author
   or state key that is not an address as the node writes it.
 - csd-tx: `buildKeyRecordVerified`, the key-record transaction (fee 0.25 CSD by default, as any Propose before H, change
   to the signer's own address). It takes the next block's height and K and signs nothing while K is null or the next
   block is below K, where the record would bind nobody, as the node's wallet refuses (`src/cli/wallet.rs`,
-  `key_records_count_now`). At K, from the frozen coin and key A, it signs the frozen 279-byte binding transaction byte
+  `key_records_count_now`), and while K is 0. At K, from the frozen coin and key A, it signs the frozen 279-byte binding transaction byte
   for byte. Every builder now leaves at least one base unit of change when no output is asked for and refuses a
   transaction with no outputs, which the node refuses at every height (`src/state/utxo.rs`, "no outputs").
 - csd-vectors: `KEY_RECORD_*`, the frozen sections 1 to 5 value for value; `GOLDEN_PROPOSE_SOURCE_TX` and
-  `GOLDEN_ATTEST_SOURCE_TX`; and `KEY_RECORD_FOLD_CASES` (20 cases) with `KEY_RECORD_REFUSED_FOLDS` (14), written by
+  `GOLDEN_ATTEST_SOURCE_TX`; and `KEY_RECORD_FOLD_CASES` (19 cases) with `KEY_RECORD_REFUSED_FOLDS` (15), written by
   hand in `conformance/gen-keyrecord-vectors.mjs`: a record below K, at K, a second record before H (ignored),
   replacement from H, the expiry 2^32 that binds nothing, a wrong topic, each text of section 5, two addresses with one
   key, K or H unnamed, folds carried on from a state, and the refused rules, orders, authors and state keys.
@@ -107,7 +109,7 @@ replaces. No byte, txid, sighash or replay changes.
   decides anything by it yet; a Python mirror of the form classification comes with the first one that does.
 - conformance: `keyrecord_ref.py`, an independent standard-library reference of the commitment, the new address, a
   transaction read from its bytes (its txid and its record) and the fold, written from the node's rule, run by
-  `keyrecord-crosslang.mjs` in `test:crosslang` (121 checks, 0 disagreements).
+  `keyrecord-crosslang.mjs` in `test:crosslang` (118 checks, 0 disagreements).
 
 ## csd-crypto, cairnx-replica (2026-12-06, Plan 94 wave 1; unreleased; new export, no replay change below H) - the author is the owner of the coin input 0 spends
 
@@ -117,9 +119,11 @@ the codec writes a txid (0x, lowercase), and refuses (null, never a throw) a coi
 `isCoinbaseInput`), a missing input, a malformed outpoint, a tx that does not encode, a source whose txid cannot be
 computed, an output index past the source's outputs and a height or H that is not a non-negative safe integer. Below
 H, or while `pqHeight` is null, it applies `authorOf`'s rule, through `authorOf`: input 0 in the 99-byte form, its key
-hashing to the coin's address, its low-S signature over `sighash(tx)`. One difference: the whole transaction must
-encode, so a record whose later input carries a scriptSig that is not hex has no author, where `authorOf` (which
-hashes the stripped transaction) names the owner. No node serves such a body and the result is a refusal. From H the
+hashing to the coin's address, its low-S signature over `sighash(tx)`. Two differences, both on bodies no node serves,
+and both a refusal: the whole transaction must encode, so a record whose later input carries a scriptSig that is not
+hex has no author, where `authorOf` (which hashes the stripped transaction) names the owner; and input 0's prevTxid
+must be written as the codec writes a txid, so a record whose prev_txid is served in upper case or without 0x has no
+author, where `authorOf`, given the coin's script_pubkey, never reads it and b96ddab's readers bound the proposer. From H the
 owner is the author whatever the signature area holds: from H the coinbase's signature root binds those bytes to the
 block, and checking them is that root's job once csd-light checks it (S1g, not built); nothing in this SDK checks them
 yet. `authorOf` is unchanged and marked deprecated.
@@ -127,9 +131,9 @@ yet. `authorOf` is unchanged and marked deprecated.
 cairnx-replica's `Scanner` (with `verifyInclusion`) and the block reads (`bindServed`, `readBound`) call it with the
 record's height (the scanner's merkle-proven height, read after the proof, height and depth checks, so a record that
 fails one of those and the author check reports the former) and H from `ScanOptions.pqHeight` or the new `pqHeight`
-argument, null by default. With H null a reader binds the authors it bound before, but for the difference above,
-which the Scanner meets on a raw body whose later input is not hex (block reads already refuse such a body in
-`bindBlockTxs`). A coinbase input is no longer sent to the node as a source read. An H that is not a height or null
+argument, null by default. With H null a reader binds the authors it bound before, but for the two differences above,
+which the Scanner meets on a raw body whose later input is not hex or whose input 0 names its source in another
+spelling (block reads already refuse both in `bindBlockTxs`). A coinbase input is no longer sent to the node as a source read. An H that is not a height or null
 is refused where it is given: by the Scanner's constructor, and by `bindServed` and `readBound` as a
 `ReplicaConfigError` before anything is read, never as the server's `AUTHOR_UNBOUND`. The scanner's "has no author"
 error no longer says the input lacked a signature.
@@ -138,10 +142,11 @@ No replay changes below H. Over the recorded node captures in this repo (`packag
 to 30,300), `recordAuthor` with H null and with H at 0 equals `authorOf` on all 80 transactions past the coinbase whose
 source the captures hold (80 with an author, 0 differ; `packages/replica/test/record-author.test.ts`). The replay corpus
 and the recorded-blocks fixture of cairnx-core hold no transaction inputs, so they cannot be compared offline. Over the
-whole chain, `conformance/record-author-chain.mjs` (read-only GETs to a node; run on 2026-12-06 against a node at tip
-157,440, blocks 1 to 157,392, end hash `0x0000000000003a48e76b2c69a9e0d1a5c6651d37aaa0dcabfc1cb14e05333714`) compared
-all 41,175 transactions past the coinbase (6,091 of them with an app payload) out of 198,567: 41,175 with an author,
-0 differ, with H null and with H at 0. The two mined records of csd-vectors give their known author through
+whole chain, `conformance/record-author-chain.mjs` (read-only GETs to a node; run on 2026-12-06 on the final code of
+this entry against a node at tip 157,499, blocks 1 to 157,451, end hash
+`0x00000000000000faa13c39c02f068d06ff9d0ce13fcfedc9e8133ed6e0540559`) compared all 41,192 transactions past the
+coinbase (6,091 of them with an app payload) out of 198,643: 41,192 with an author, 0 differ, with H null and with H at
+0. The two mined records of csd-vectors give their known author through
 `recordAuthor` below H, with H null and from H, with their source transactions now in csd-vectors
 (`GOLDEN_PROPOSE_SOURCE_TX`, `GOLDEN_ATTEST_SOURCE_TX`).
 

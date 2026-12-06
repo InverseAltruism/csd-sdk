@@ -32,9 +32,12 @@ ok("K above H is refused", throws(() => applyKeyRecords(emptyKeyRecordState(), [
 ok("paired: H and K both named, K above 0 and at most H, folds the record",
   applyKeyRecords(emptyKeyRecordState(), one, { keyRecordsFrom: 1, pqHeight: 2000 }).keys.size === 1 &&
   applyKeyRecords(emptyKeyRecordState(), one, { keyRecordsFrom: 1000, pqHeight: 1000 }).keys.get(X)?.commitment === KEY_RECORD_KEY_A.commitment);
-ok("H unnamed: K null binds nothing, K at 0 or named binds the first record",
+ok("H unnamed: K null binds nothing, a named K binds the first record",
   applyKeyRecords(emptyKeyRecordState(), one, { keyRecordsFrom: null, pqHeight: null }).keys.size === 0 &&
-  applyKeyRecords(emptyKeyRecordState(), one, { keyRecordsFrom: 0, pqHeight: null }).keys.get(X)?.commitment === KEY_RECORD_KEY_A.commitment);
+  applyKeyRecords(emptyKeyRecordState(), one, { keyRecordsFrom: 1, pqHeight: null }).keys.get(X)?.commitment === KEY_RECORD_KEY_A.commitment);
+ok("K at 0 is refused with H unnamed and with H named: it is an unnamed K read as a number",
+  throws(() => applyKeyRecords(emptyKeyRecordState(), one, { keyRecordsFrom: 0, pqHeight: null })) &&
+  throws(() => applyKeyRecords(emptyKeyRecordState(), [], { keyRecordsFrom: 0, pqHeight: 0 })));
 
 // The fold continues from a state: every split of a case's entries into two calls gives the whole, the state passed in
 // is not changed, and the second call refuses what the first already passed.

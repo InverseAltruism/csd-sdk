@@ -59,7 +59,7 @@ block) and with its author (csd-crypto `recordAuthor`), into the commitment each
 before, and while `pqHeight` is null the first record from `keyRecordsFrom` binds for good, as the node gathers them.
 While `keyRecordsFrom` is null no record counts. The state (`emptyKeyRecordState()` to begin) carries the bindings
 and the position of the last transaction folded, so a fold can go on block by block. It is the reader's account, not
-the node's, and it refuses rules a node build cannot have (K above H, or H named without a K above 0), entries that
+the node's, and it refuses rules a node build cannot have (K at 0, K above H, or H named without K), entries that
 do not come strictly after the one before (or after the state's last position), and an author or state key that is
 not an address as the node writes it.
 

@@ -18,7 +18,9 @@ export interface KeyRecordEntry { readonly tx: Tx; readonly author: string; read
 export interface KeyRecordState { readonly keys: ReadonlyMap<string, KeyBinding>; readonly last: KeyRecordPosition | null }
 
 /** K, the height key records count from, and H, the fork height, each null while unnamed. K null: no record counts.
- *  K named and H null: from K the first record of an address binds it for good, as the node gathers them. */
+ *  K named and H null: from K the first record of an address binds it for good, as the node gathers them. A named K
+ *  is above 0: the node requires it once H is named and its /rules gives null while K is unnamed, so a 0 here is a null
+ *  coerced to a number, which would bind every record since the first block. */
 export interface KeyRecordRules { readonly keyRecordsFrom: number | null; readonly pqHeight: number | null }
 
 /** A state with no binding, before any transaction. */
@@ -36,12 +38,13 @@ export function keyRecordCommitment(tx: Tx): string | null {
   return hx(hbFixed(app.payloadHash, 32));
 }
 
-/** Throws unless `rules` are a pair a node build can have: each a height or null, K at most H, and K above 0 once H
- *  is named. */
+/** Throws unless `rules` are a pair a node build can have: each a height or null, a named K above 0, a named H with a
+ *  named K, and K at most H. */
 function checkRules(rules: KeyRecordRules): void {
   const { keyRecordsFrom: k, pqHeight: h } = rules;
   if (!(k === null || isHeight(k)) || !(h === null || isHeight(h))) throw new Error("key record rules: K and H must each be a height or null");
-  if (h !== null && (k === null || k === 0)) throw new Error("key record rules: a named H needs a K above 0");
+  if (k === 0) throw new Error("key record rules: a named K is above 0 (0 is an unnamed K read as a number)");
+  if (h !== null && k === null) throw new Error("key record rules: a named H needs a K above 0");
   if (h !== null && k !== null && k > h) throw new Error(`key record rules: K ${k} is above H ${h}`);
 }
 

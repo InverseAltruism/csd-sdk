@@ -369,6 +369,9 @@ export async function buildKeyRecordVerified(p: {
   const next = p.next;
   if (!next || !isHeight(next.height) || !(next.keyRecordsFrom === null || isHeight(next.keyRecordsFrom)))
     return { ok: false, error: "key record: next.height must be the next block's height and next.keyRecordsFrom a height or null" };
+  // A named K is above 0 (the node's /rules gives null while K is unnamed): a 0 is a null read as a number.
+  if (next.keyRecordsFrom === 0)
+    return { ok: false, error: "next.keyRecordsFrom is 0, which no node names (an unnamed height reads as null): a record made now may bind nothing. Nothing was signed." };
   if (next.keyRecordsFrom === null)
     return { ok: false, error: "no height that key records count from is named, so a record made now may bind nothing. Nothing was signed." };
   if (next.height < next.keyRecordsFrom)
