@@ -32,8 +32,8 @@ All bytes are `Uint8Array`. The lengths and the context come from csd-codec (`SL
 | `signTxDigest(digest32, secretKey64)` | A 7,856-byte signature over `sighash(tx)`: pure FIPS 205 under the context `csd/tx/v1`, hedged (fresh randomness in every call, so two calls give two different valid signatures). Throws on a digest other than 32 bytes or a secret key other than 64. |
 | `verifyTxDigest(digest32, sig, pub32)` | The node's rule (`verify_slh_digest`): true only for a pure signature under `csd/tx/v1` over these 32 bytes by this key. False, never a throw, for another context, a signature made by the internal interface or the pre-hash variant, a flipped bit, a wrong length or a wrong type. |
 | `newSigArea(pub32, sig)` | The new form, `[1][pub32][sig]`, 7,889 bytes: the area of the first input that spends from an address in a transaction. Throws on a wrong length. |
-| `SAME_SIG_AREA` | The same form, the single byte `[2]`: the area of every later input of that address in the same transaction. |
-| `parseSigArea(bytes)` | `{ form: "new", pub, sig }`, `{ form: "same" }`, `{ form: "old" }` (99 bytes whose first byte is 64, today's form; its layout and signature check are csd-crypto's `recoverSigner`), or `null` for anything else. Never throws. |
+| `sameSigArea()` | The same form, the single byte `[2]`, a fresh array on each call: the area of every later input of that address in the same transaction. |
+| `parseSigArea(bytes)` | `{ form: "new", pub, sig }`, `{ form: "same" }`, `{ form: "old" }` (99 bytes whose first byte is 64 and byte 65 is 33, the node's `parse_scriptsig` layout; its signature check is csd-crypto's `recoverSigner`), the key and signature of the new form as copies, or `null` for anything else. Never throws. |
 | `SLH_SEED_BYTES`, `SLH_SECRET_BYTES` | 48 and 64. |
 
 A transaction signature, in the shape a wallet sends it:

@@ -7,7 +7,7 @@ import {
   COINBASE_TXID, COINBASE_VOUT, isCoinbaseInput,
   blockReward, blockRewardBase, emittedSupplyBase, maxSupplyBase, INITIAL_REWARD, HALVING_INTERVAL,
   CHAIN_ID, CHAIN_ID_HASH, GENESIS_TIME, GENESIS_HASH, EPOCH_LEN, epochOf,
-  SLH_PUB_BYTES, SLH_SIG_BYTES, SLH_TX_CONTEXT, SCRIPTSIG_OLD_BYTES, SCRIPTSIG_OLD_TAG, SCRIPTSIG_NEW_TAG, SCRIPTSIG_NEW_BYTES, SCRIPTSIG_SAME_TAG,
+  SLH_PUB_BYTES, SLH_SIG_BYTES, SLH_TX_CONTEXT, SCRIPTSIG_OLD_BYTES, SCRIPTSIG_OLD_TAG, SCRIPTSIG_OLD_PUB_TAG, SCRIPTSIG_NEW_TAG, isHeight, SCRIPTSIG_NEW_BYTES, SCRIPTSIG_SAME_TAG,
   KEY_RECORD_DOMAIN, KEY_RECORD_URI, KEY_RECORD_EXPIRY_MAX, KEY_COMMIT_TAG, hx, u64, utf8ToBytes,
 } from "../src/index.js";
 import { sha256 } from "@noble/hashes/sha256";
@@ -245,9 +245,11 @@ eq("epochOf(V29 = 88,000) floors to 2,933", epochOf(88_000), 2_933);
   ok("SLH-DSA-SHA2-128s lengths: a 32-byte key (the frozen keys) and a 7,856-byte signature",
     SLH_PUB_BYTES === 32 && KEY_RECORD_KEYS.every((k) => hb(k.pub32).length === SLH_PUB_BYTES) && SLH_SIG_BYTES === 7_856);
   ok("signature areas: the old form is the frozen 99 bytes, the new is the tag 1, the key and the signature, the same-address form the tag 2",
-    hb(b.scriptSig).length === SCRIPTSIG_OLD_BYTES && hb(b.scriptSig)[0] === SCRIPTSIG_OLD_TAG && SCRIPTSIG_NEW_TAG === 1 && SCRIPTSIG_NEW_BYTES === 1 + 32 + 7_856 && SCRIPTSIG_SAME_TAG === 2);
+    hb(b.scriptSig).length === SCRIPTSIG_OLD_BYTES && hb(b.scriptSig)[0] === SCRIPTSIG_OLD_TAG && hb(b.scriptSig)[65] === SCRIPTSIG_OLD_PUB_TAG && SCRIPTSIG_OLD_PUB_TAG === 33 && SCRIPTSIG_NEW_TAG === 1 && SCRIPTSIG_NEW_BYTES === 1 + 32 + 7_856 && SCRIPTSIG_SAME_TAG === 2);
   ok("the frozen binding transaction: its 279 bytes, 180 stripped bytes, txid and digest", hx(serialize(b.tx)) === b.bytes &&
     hx(serialize(strippedTx(b.tx))) === b.strippedBytes && txid(b.tx) === b.txid && sighash(b.tx) === b.sighash && KEY_RECORD_NEW_FORM_SIG.digest === b.sighash);
+  ok("isHeight: a non-negative safe integer and nothing else", [0, 1, 2 ** 53 - 1].every(isHeight) &&
+    ![-1, 1.5, 2 ** 53, Number.NaN, Number.POSITIVE_INFINITY, "1", null, undefined, 1n].some(isHeight));
   const back = deserialize(hb(b.bytes));
   ok("the 279 bytes decode to the same transaction", hx(serialize(back)) === b.bytes && txid(back) === b.txid);
   ok("each frozen 84-byte record is the binding transaction's payload with that key's commitment", KEY_RECORD_KEYS.every((k) => {

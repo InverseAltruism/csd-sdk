@@ -73,8 +73,9 @@ the same read as one command.
   one more). Each block is bound: its header hashes to the hash served and links to the block before, its
   transactions hash to the header's merkle root (csd-light `bindBlockTxs`), and the author of each event member is
   bound with csd-crypto `recordAuthor` to the owner of the coin its first input spends, read from the source transaction
-  after its txid is recomputed (below the fork height H, which `bindServed` takes as `pqHeight` and the feeds leave null, the
-  first input must also carry that owner's 99-byte signature): from the block answer's `spent_tx` field when the answer carries one that hashes to
+  after its txid is recomputed (below the fork height H, which `bindServed` and `readBound` take as `pqHeight` and the feeds leave null,
+  the first input must also carry that owner's 99-byte signature; a `pqHeight` that is not a height or null throws
+  `ReplicaConfigError` before anything is read): from the block answer's `spent_tx` field when the answer carries one that hashes to
   the spent id, else from `/tx/:id`, up to four at a time. The events are cairnx-core's `blockMembers` and
   `blockEvents`. A failure ends the step before the failing block and keeps the blocks bound before it; the next step
   meets it first and is refused: `HEADER_INVALID`, `BODY_MISMATCH` (a transaction missing or added), `AUTHOR_UNBOUND`

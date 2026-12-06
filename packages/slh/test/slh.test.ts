@@ -3,7 +3,8 @@
 import { readFileSync } from "node:fs";
 import { slh_dsa_sha2_128s as slh } from "@noble/post-quantum/slh-dsa.js";
 import { sha256 } from "@noble/hashes/sha2.js";
-import { SLH_SIG_BYTES, SLH_TX_CONTEXT, bytesToHex, hexToBytes, utf8ToBytes } from "@inversealtruism/csd-codec";
+import { SLH_SIG_BYTES, SLH_TX_CONTEXT, bytesToHex, hb, hexToBytes, utf8ToBytes } from "@inversealtruism/csd-codec";
+import { KEY_RECORD_KEY_A, KEY_RECORD_NEW_FORM_SIG, KEY_RECORD_SIG_CONTEXTS } from "@inversealtruism/csd-vectors";
 import * as root from "../src/index.js";
 import { signTxDigest, signTxDigestDeterministic, slhKeygen, verifyTxDigest } from "../src/sign.js";
 
@@ -48,7 +49,7 @@ ok("the deterministic signature is the known answer, byte for byte", bytesToHex(
 ok("the known answer verifies", verifyTxDigest(digest, hexToBytes(V.sigDet), pubA) === true);
 const h1 = signTxDigest(digest, skA), h2 = signTxDigest(digest, skA);
 ok(`a hedged signature is ${SLH_SIG_BYTES} bytes`, h1.length === SLH_SIG_BYTES && h2.length === SLH_SIG_BYTES);
-ok("two hedged signatures differ, and neither is the deterministic one", bytesToHex(h1) !== bytesToHex(h2) && bytesToHex(h1) !== V.sigDet);
+ok("two hedged signatures differ, and neither is the deterministic one", bytesToHex(h1) !== bytesToHex(h2) && bytesToHex(h1) !== V.sigDet && bytesToHex(h2) !== V.sigDet);
 ok("both hedged signatures verify", verifyTxDigest(digest, h1, pubA) && verifyTxDigest(digest, h2, pubA));
 ok("signing leaves the secret key as it was", bytesToHex(skA) === skBefore);
 for (const [name, d, sk] of [["a 31-byte digest", digest.slice(0, 31), skA], ["a 33-byte digest", new Uint8Array(33), skA],
@@ -81,6 +82,25 @@ const short = digest.slice(0, 31);
 const sigShort = slh.sign(short, skA, { context: ctx, extraEntropy: false });
 ok("a signature over a 31-byte message under the context: refused", slh.verify(sigShort, short, pubA, { context: ctx }) && verifyTxDigest(short, sigShort, pubA) === false);
 
+// The new form's known answer agreed with the node's maintainer (csd-vectors KEY_RECORD_NEW_FORM_SIG, the frozen file's
+// section 4) and the contexts of its section 5, each of which the node refuses but csd/tx/v1.
+console.log("the frozen key-record vectors, sections 4 and 5:");
+{
+  const S4 = KEY_RECORD_NEW_FORM_SIG, k = slhKeygen(hb(KEY_RECORD_KEY_A.keygenInput)), d = hb(S4.digest);
+  const sig4 = signTxDigestDeterministic(d, k.secretKey);
+  ok("key A from its 48 bytes is the frozen key", "0x" + bytesToHex(k.publicKey) === KEY_RECORD_KEY_A.pub32);
+  ok("the deterministic signature over the frozen digest: its first 16 bytes and its sha256", S4.context === SLH_TX_CONTEXT &&
+    "0x" + bytesToHex(sig4.slice(0, 16)) === S4.sigFirst16 && "0x" + sha(sig4) === S4.sigSha256);
+  ok("its 7,889-byte area (the byte 1, the key, the signature) has the frozen sha256", "0x" + sha(root.newSigArea(k.publicKey, sig4)) === S4.areaSha256);
+  for (const row of KEY_RECORD_SIG_CONTEXTS) {
+    const s = row.flipBit ? flip(sig4, 100) : sig4;
+    const got = row.context === null ? slh.verify(s, d, k.publicKey) : slh.verify(s, d, k.publicKey, { context: utf8ToBytes(row.context) });
+    const name = `${row.context === null ? "no context" : JSON.stringify(row.context)}${row.flipBit ? " with one bit changed" : ""}`;
+    ok(`section 5, ${name}: ${row.verifies ? "verifies" : "refused"}`, got === row.verifies &&
+      (row.context !== SLH_TX_CONTEXT || verifyTxDigest(d, s, k.publicKey) === row.verifies));
+  }
+}
+
 console.log("wrong lengths and types: false, never a throw:");
 const cases: [string, unknown, unknown, unknown][] = [
   ["digest of 31 bytes", digest.slice(0, 31), det, pubA], ["digest of 33 bytes", new Uint8Array(33), det, pubA],
@@ -96,7 +116,7 @@ for (const [name, d, s, p] of cases) {
 
 console.log("the package root:");
 ok("exports exactly the public API, and not the deterministic signer",
-  JSON.stringify(Object.keys(root).sort()) === JSON.stringify(["SAME_SIG_AREA", "SLH_SECRET_BYTES", "SLH_SEED_BYTES", "newSigArea", "parseSigArea", "signTxDigest", "slhKeygen", "verifyTxDigest"]));
+  JSON.stringify(Object.keys(root).sort()) === JSON.stringify(["SLH_SECRET_BYTES", "SLH_SEED_BYTES", "newSigArea", "parseSigArea", "sameSigArea", "signTxDigest", "slhKeygen", "verifyTxDigest"]));
 ok("the seed and secret key lengths are the library's", root.SLH_SEED_BYTES === slh.lengths.seed && root.SLH_SECRET_BYTES === slh.lengths.secretKey);
 
 console.log(`\n${fail === 0 ? "ALL PASS" : "FAILURES"}: ${pass} passed, ${fail} failed`);

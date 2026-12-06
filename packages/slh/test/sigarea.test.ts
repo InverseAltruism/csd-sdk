@@ -3,7 +3,7 @@
 // carried through the codec's serialize and deserialize and read back to the node's verdict.
 import { readFileSync } from "node:fs";
 import { SCRIPTSIG_NEW_BYTES, SLH_SIG_BYTES, bytesToHex, deserialize, hb, hexToBytes, hx, serialize, sighash, type Tx } from "@inversealtruism/csd-codec";
-import { newSigArea, parseSigArea, SAME_SIG_AREA, signTxDigest, slhKeygen, verifyTxDigest } from "../src/index.js";
+import { newSigArea, parseSigArea, sameSigArea, signTxDigest, slhKeygen, verifyTxDigest } from "../src/index.js";
 
 let pass = 0, fail = 0;
 const ok = (n: string, c: boolean) => { c ? pass++ : fail++; console.log(`  ${c ? "✅" : "❌"} ${n}`); };
@@ -21,6 +21,11 @@ const p = parseSigArea(area);
 ok("reads back with its key and signature", p?.form === "new" && bytesToHex(p.pub) === V.keys[0]!.pub && bytesToHex(p.sig) === V.sigDet);
 area[1]! ^= 1; area[40]! ^= 1;
 ok("the key and signature read back are copies", p?.form === "new" && bytesToHex(p.pub) === V.keys[0]!.pub && bytesToHex(p.sig) === V.sigDet);
+// A Node Buffer is a Uint8Array whose slice is a view of the same memory: the parts must still be copies.
+const buf = Buffer.from(newSigArea(pub, sig)), fromBuf = parseSigArea(buf);
+buf[1]! ^= 1; buf[40]! ^= 1;
+ok("read from a Node Buffer, the key and signature are copies too", fromBuf?.form === "new" && bytesToHex(fromBuf.pub) === V.keys[0]!.pub &&
+  bytesToHex(fromBuf.sig) === V.sigDet);
 for (const [name, k, s] of [["a 31-byte key", pub.slice(0, 31), sig], ["a 33-byte key", new Uint8Array(33), sig],
   ["a 7,855-byte signature", pub, sig.slice(0, SLH_SIG_BYTES - 1)], ["a 7,857-byte signature", pub, new Uint8Array(SLH_SIG_BYTES + 1)],
   ["the key as hex text", V.keys[0]!.pub, sig]] as const) {
@@ -28,9 +33,13 @@ for (const [name, k, s] of [["a 31-byte key", pub.slice(0, 31), sig], ["a 33-byt
 }
 
 console.log("the same form and the old form:");
-ok("SAME_SIG_AREA is the single byte 2, and reads back as the same form", bytesToHex(SAME_SIG_AREA) === "02" && parseSigArea(SAME_SIG_AREA)?.form === "same");
+ok("sameSigArea() is the single byte 2, and reads back as the same form", bytesToHex(sameSigArea()) === "02" && parseSigArea(sameSigArea())?.form === "same");
+const mine = sameSigArea(); mine[0] = 0;
+ok("each sameSigArea() is a fresh array: changing one leaves the next as it was", bytesToHex(sameSigArea()) === "02");
 const old = new Uint8Array(99); old[0] = 64; old.fill(0x11, 1, 65); old[65] = 33; old[66] = 2; old.fill(0x22, 67);
-ok("99 bytes whose first byte is 64: the old form", parseSigArea(old)?.form === "old");
+ok("99 bytes, first byte 64 and byte 65 33: the old form", parseSigArea(old)?.form === "old");
+ok("the same 99 bytes with byte 65 not 33 (the node: expected 33-byte compressed pubkey): null",
+  [0, 32, 34, 64, 255].every((v) => { const o = old.slice(); o[65] = v; return parsed(o) === null; }));
 
 console.log("anything else: null, never a throw:");
 const refused: [string, unknown][] = [
@@ -57,7 +66,7 @@ const tx: Tx = {
 };
 const signed: Tx = { ...tx, inputs: [
   { ...tx.inputs[0]!, scriptSig: hx(newSigArea(publicKey, signTxDigest(hb(sighash(tx)), secretKey))) },
-  { ...tx.inputs[1]!, scriptSig: hx(SAME_SIG_AREA) },
+  { ...tx.inputs[1]!, scriptSig: hx(sameSigArea()) },
 ] };
 const back = deserialize(serialize(signed));
 const first = parseSigArea(hb(back.inputs[0]!.scriptSig)), second = parseSigArea(hb(back.inputs[1]!.scriptSig));

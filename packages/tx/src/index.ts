@@ -1,7 +1,7 @@
 // @inversealtruism/csd-tx: Compute Substrate transaction builder. p2pkh-only (no scripts), so far simpler
 // than Bitcoin: one sighash signs ALL inputs (CSD blanks every input in the sighash), change
 // always returns to the sender. Coin selection is hardened against a hostile/buggy RPC.
-import { type Tx, type TxOutput, type App, serialize, txid, sighash, isWellFormedUtf16, strip0x, hb, MAX_TX_INPUTS, MAX_TX_OUTPUTS, MAX_DOMAIN_BYTES, MAX_URI_BYTES, MIN_FEE_PROPOSE, MIN_FEE_ATTEST, KEY_RECORD_DOMAIN, KEY_RECORD_URI, KEY_RECORD_EXPIRY_MAX } from "@inversealtruism/csd-codec";
+import { type Tx, type TxOutput, type App, serialize, txid, sighash, isWellFormedUtf16, strip0x, hb, MAX_TX_INPUTS, MAX_TX_OUTPUTS, MAX_DOMAIN_BYTES, MAX_URI_BYTES, MIN_FEE_PROPOSE, MIN_FEE_ATTEST, KEY_RECORD_DOMAIN, KEY_RECORD_URI, KEY_RECORD_EXPIRY_MAX, isHeight } from "@inversealtruism/csd-codec";
 import { addrFromPriv, signDigest, buildScriptSig, isValidAddr, keyCommitment } from "@inversealtruism/csd-crypto";
 
 export interface Utxo { txid: string; vout: number; value: number; confirmations?: number; coinbase?: boolean }
@@ -141,6 +141,10 @@ function validateOuts(outs: TxOutput[], fee: number, maxFee?: number): { sumOut:
  * Computing change from a verified total is what closes the UTXO-VALUE-1 implicit-fee-burn (H2): an
  * under-reported input no longer makes change too small.
  */
+// A transaction has at least one output: the node refuses one with none at every height (src/state/utxo.rs, "no
+// outputs"). With no output asked for, the change is that output, so a selection must leave at least one base unit.
+const needOf = (outs: TxOutput[], sumOut: number, fee: number): number => sumOut + fee + (outs.length === 0 ? 1 : 0);
+
 function assemble(sel: Selection, total: number, outs: TxOutput[], sumOut: number, fee: number, app: App, priv: string, addr: string, maxFee?: number): BuildResult {
   const need = sumOut + fee;
   if (!Number.isSafeInteger(total)) return { ok: false, error: `input total ${total} is not a safe integer (refusing to build)` };
@@ -153,6 +157,7 @@ function assemble(sel: Selection, total: number, outs: TxOutput[], sumOut: numbe
   }
   const outputs: TxOutput[] = [...outs];
   if (change > 0) outputs.push({ value: change, scriptPubkey: addr });
+  if (outputs.length === 0) return { ok: false, error: `the input total ${total} equals the fee and no output is asked for: the node refuses a transaction with no outputs` };
   // B8-sdklow: the node's mempool boundary rejects > MAX_TX_OUTPUTS (change INCLUDED) - signing such a tx
   // is a silent build-success/broadcast-failure. Reject-more only: everything the node accepts still builds.
   if (outputs.length > MAX_TX_OUTPUTS) return { ok: false, error: `too many outputs (${outputs.length} > MAX_TX_OUTPUTS=${MAX_TX_OUTPUTS}, change included) - the node rejects this tx at the mempool boundary` };
@@ -171,8 +176,7 @@ function assemble(sel: Selection, total: number, outs: TxOutput[], sumOut: numbe
 function selectAndAssemble(utxos: Utxo[], outs: TxOutput[], fee: number, app: App, priv: string, maxFee?: number): BuildResult {
   const v = validateOuts(outs, fee, maxFee);
   if ("ok" in v) return v;
-  const need = v.sumOut + fee;
-  const sel = selectInputs(utxos, need);
+  const sel = selectInputs(utxos, needOf(outs, v.sumOut, fee));
   if (!sel) return { ok: false, error: "insufficient confirmed balance for outputs + fee" };
   return assemble(sel, sel.total, outs, v.sumOut, fee, app, priv, addrFromPriv(priv), maxFee);
 }
@@ -323,7 +327,7 @@ export async function buildProposeVerified(p: { domain: string; payloadHash: str
   if ("error" in outs) return { ok: false, error: outs.error };
   const v = validateOuts(outs, p.fee, p.maxFee);
   if ("ok" in v) return v;
-  const sv = await selectAndVerify(p.utxos, v.sumOut + p.fee, p.verify);
+  const sv = await selectAndVerify(p.utxos, needOf(outs, v.sumOut, p.fee), p.verify);
   if ("error" in sv) return { ok: false, error: sv.error };
   return assemble(sv.sel, sv.total, outs, v.sumOut, p.fee, { type: "Propose", domain: p.domain, payloadHash: p.payloadHash, uri: p.uri, expiresEpoch: p.expiresEpoch }, p.priv, addrFromPriv(p.priv), p.maxFee);
 }
@@ -343,7 +347,7 @@ export async function buildAttestVerified(p: { proposalId: string; score: number
   const maxFee = p.maxFee !== undefined ? p.maxFee : Math.max(p.fee, MAX_FEE_BACKSTOP);
   const v = validateOuts(outs, p.fee, maxFee);
   if ("ok" in v) return v;
-  const sv = await selectAndVerify(p.utxos, v.sumOut + p.fee, p.verify);
+  const sv = await selectAndVerify(p.utxos, needOf(outs, v.sumOut, p.fee), p.verify);
   if ("error" in sv) return { ok: false, error: sv.error };
   return assemble(sv.sel, sv.total, outs, v.sumOut, p.fee, { type: "Attest", proposalId: p.proposalId, score: p.score, confidence: p.confidence }, p.priv, addrFromPriv(p.priv), maxFee);
 }
@@ -352,16 +356,29 @@ export async function buildAttestVerified(p: { proposalId: string; score: number
  * The key record of the node's post-quantum rule, input-value verified: a Propose in KEY_RECORD_DOMAIN whose uri is
  * KEY_RECORD_URI and whose payload_hash is csd-crypto keyCommitment(pub32), with no output but the change to the
  * signer's own address. Its author is the owner of the coin input 0 spends, so every selected coin must be `priv`'s.
- * `fee` defaults to MIN_FEE_PROPOSE, the fee of any Propose before the fork height. `expiresEpoch` must fit 32 bits,
- * else the record binds nothing; the node also refuses an expiry below the current epoch.
+ * `next` is the next block's height and K, the height key records count from (null while the node names none): a
+ * record mined below K binds nobody and its fee is gone all the same, so the builder signs nothing unless the next
+ * block is at or above K, as the node's own wallet refuses (src/cli/wallet.rs, key_records_count_now). `fee` defaults
+ * to MIN_FEE_PROPOSE, the fee of any Propose before the fork height. `expiresEpoch` must fit 32 bits, else the record
+ * binds nothing; the node also refuses an expiry below the current epoch.
  */
-export async function buildKeyRecordVerified(p: { pub32: string; expiresEpoch: number; fee?: number; utxos: Utxo[]; priv: string; verify: InputVerifier; maxFee?: number }): Promise<BuildResult> {
+export async function buildKeyRecordVerified(p: {
+  pub32: string; expiresEpoch: number; next: { height: number; keyRecordsFrom: number | null };
+  fee?: number; utxos: Utxo[]; priv: string; verify: InputVerifier; maxFee?: number;
+}): Promise<BuildResult> {
+  const next = p.next;
+  if (!next || !isHeight(next.height) || !(next.keyRecordsFrom === null || isHeight(next.keyRecordsFrom)))
+    return { ok: false, error: "key record: next.height must be the next block's height and next.keyRecordsFrom a height or null" };
+  if (next.keyRecordsFrom === null)
+    return { ok: false, error: "no height that key records count from is named, so a record made now may bind nothing. Nothing was signed." };
+  if (next.height < next.keyRecordsFrom)
+    return { ok: false, error: `key records count from block ${next.keyRecordsFrom} and the next block is ${next.height}: a record made now would bind nothing. Nothing was signed.` };
   if (!Number.isSafeInteger(p.expiresEpoch) || p.expiresEpoch < 0 || p.expiresEpoch > KEY_RECORD_EXPIRY_MAX)
     return { ok: false, error: `key record expiry ${p.expiresEpoch} must be an integer from 0 to ${KEY_RECORD_EXPIRY_MAX}` };
   let payloadHash: string;
-  try { payloadHash = keyCommitment(p.pub32); } catch { return { ok: false, error: "key record: pub32 must be 32 bytes of hex" }; }
+  try { payloadHash = keyCommitment(p.pub32); } catch { return { ok: false, error: "key record: pub32 must be 0x and 64 lower-case hex digits" }; }
   return buildProposeVerified({
-    domain: KEY_RECORD_DOMAIN, payloadHash, uri: KEY_RECORD_URI, expiresEpoch: p.expiresEpoch, fee: p.fee ?? MIN_FEE_PROPOSE,
+    domain: KEY_RECORD_DOMAIN, payloadHash, uri: KEY_RECORD_URI, expiresEpoch: p.expiresEpoch, fee: p.fee === undefined ? MIN_FEE_PROPOSE : p.fee,
     utxos: p.utxos, priv: p.priv, verify: p.verify, ...(p.maxFee === undefined ? {} : { maxFee: p.maxFee }),
   });
 }

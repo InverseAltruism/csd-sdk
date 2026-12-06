@@ -30,7 +30,7 @@
 //       over the tx's sighash. A body with no author fails the scan, and a row field that disagrees fails the scan,
 //       apart from the uri of a body whose uri holds U+0000 (boundPropose).
 // None of these rules applies with the flag off.
-import { MAX_TX_OUTPUTS, isCoinbaseInput, verifyMerkleProof, txid as codecTxid, type App, type Tx } from "@inversealtruism/csd-codec";
+import { MAX_TX_OUTPUTS, isCoinbaseInput, isHeight, verifyMerkleProof, txid as codecTxid, type App, type Tx } from "@inversealtruism/csd-codec";
 import { recordAuthor } from "@inversealtruism/csd-crypto";
 import { ADDR_RE, DOMAIN, EPOCH_LEN, FINAL_DEPTH, isIndex, paidToFromOutputs, type AttestEvent, type ChainEvent, type ProposeEvent } from "@inversealtruism/cairnx-core";
 import { SourceError, messageOf } from "./errors.js";
@@ -268,7 +268,7 @@ export class Scanner {
     this.verifiedTipHeight = opts.verifiedTipHeight;
     this.confDepth = opts.confDepth ?? Scanner.FINALITY;
     this.pqHeight = opts.pqHeight ?? null;
-    if (this.pqHeight !== null && !(Number.isSafeInteger(this.pqHeight) && this.pqHeight >= 0))
+    if (this.pqHeight !== null && !isHeight(this.pqHeight))
       throw new Error(`scan: pqHeight ${String(this.pqHeight)} is not a height or null`);
     this.waitMaxMs = waitMaxOf(opts.waitMaxMs ?? 0, "Scanner");
     if (this.verifyInclusion && (!this.headerMerkleAt || !this.rawTxAt || !this.verifiedTipHeight))

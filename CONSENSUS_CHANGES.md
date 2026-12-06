@@ -66,49 +66,73 @@ The key record of the node's post-quantum rule, as frozen with the node's mainta
 node). A key record is an ordinary Propose in the topic `csd.key` whose text is exactly `slh-dsa-sha2-128s`, whose expiry
 fits 32 bits and whose payload hash is the commitment of an SLH-DSA-SHA2-128s public key. Nothing reads it until a
 height is named: no constant names K (the height key records count from) or H (the fork height), and every reader takes
-both as arguments, null while unnamed, in which case no record counts. No byte, txid, sighash or replay changes.
+both as arguments, null while unnamed. With K null no record counts; with K named and H null the first record of an
+address from K binds it for good, as the node gathers records while H is unset (`src/state/keys.rs`, where H unset is
+never reached); with both named a record below K binds nothing, before H the first record wins and from H a record
+replaces. No byte, txid, sighash or replay changes.
 
 - csd-codec: the constants of the specification (`SLH_PUB_BYTES`, `SLH_SIG_BYTES`, `SLH_TX_CONTEXT`, the three
-  signature-area forms with the old form's first byte, `KEY_RECORD_DOMAIN`, `KEY_RECORD_URI`, `KEY_RECORD_EXPIRY_MAX`,
-  `KEY_COMMIT_TAG`), each pinned against the frozen file in its test.
+  signature-area forms with the old form's first byte and its byte 65, `KEY_RECORD_DOMAIN`, `KEY_RECORD_URI`,
+  `KEY_RECORD_EXPIRY_MAX`, `KEY_COMMIT_TAG`), each pinned against the frozen file in its test, and `isHeight`, the one
+  home of "a non-negative safe integer" for csd-crypto, csd-light, csd-tx and cairnx-replica.
 - csd-crypto: `keyCommitment(pub32)`, `taggedHash("CSD/key/v1", 0x01 || pub32)`, and `newAddress(pub32)`,
-  `hash160(0x01 || pub32)`; both refuse a key that is not 32 bytes. Both equal the frozen values for keys A and B.
+  `hash160(0x01 || pub32)`; both take the key as 0x and 64 lower-case hex digits and refuse anything else. Both equal the
+  frozen values for keys A and B. Its test also pins the noble 1.x table: `signDigest` (RFC 6979, low S) and
+  `pubFromPriv` for 8 keys and 6 digests, 48 rows, 27 of them low-S normalisation cases, so a later noble line can be
+  shown to sign the same. The mnemonic-to-address part of that table comes with the wallet's step, where the derivation
+  lives.
 - csd-light: `keyRecordCommitment(tx)` and `applyKeyRecords(state, entries, rules)`, the reader's fold, which mirrors the
-  node's `apply_key_record` (`src/state/keys.rs`): below K nothing; from K before H the first record of an address binds
-  it and a later one is ignored; from H a record replaces; the effect is from the next transaction. It refuses rules a
-  node build cannot have: K above H, and a named H with K null or 0 (the node's params require K above 0 once H is
-  named).
+  node's `apply_key_record` (`src/state/keys.rs`) by the rule above; the effect is from the next transaction. Each
+  entry carries its position (height and place in the block), and the state carries the bindings and the last position
+  folded. It refuses rules a node build cannot have (K above H, and a named H with K null or 0, as the node's params
+  require), entries that do not come strictly after the one before or after the state's last position, and an author
+  or state key that is not an address as the node writes it.
 - csd-tx: `buildKeyRecordVerified`, the key-record transaction (fee 0.25 CSD by default, as any Propose before H, change
-  to the signer's own address). From the frozen coin and key A it signs the frozen 279-byte binding transaction byte
-  for byte.
-- csd-vectors: `KEY_RECORD_*`, the frozen sections 1 to 5 value for value, and `KEY_RECORD_FOLD_CASES` (17 cases) with
-  `KEY_RECORD_REFUSED_RULES` (5), written by hand in `conformance/gen-keyrecord-vectors.mjs`: a record below K, at K,
-  a second record before H (ignored), replacement from H, the expiry 2^32 that binds nothing, a wrong topic, each text
-  of section 5, two addresses with one key, and K or H unnamed.
+  to the signer's own address). It takes the next block's height and K and signs nothing while K is null or the next
+  block is below K, where the record would bind nobody, as the node's wallet refuses (`src/cli/wallet.rs`,
+  `key_records_count_now`). At K, from the frozen coin and key A, it signs the frozen 279-byte binding transaction byte
+  for byte. Every builder now leaves at least one base unit of change when no output is asked for and refuses a
+  transaction with no outputs, which the node refuses at every height (`src/state/utxo.rs`, "no outputs").
+- csd-vectors: `KEY_RECORD_*`, the frozen sections 1 to 5 value for value; `GOLDEN_PROPOSE_SOURCE_TX` and
+  `GOLDEN_ATTEST_SOURCE_TX`; and `KEY_RECORD_FOLD_CASES` (20 cases) with `KEY_RECORD_REFUSED_FOLDS` (14), written by
+  hand in `conformance/gen-keyrecord-vectors.mjs`: a record below K, at K, a second record before H (ignored),
+  replacement from H, the expiry 2^32 that binds nothing, a wrong topic, each text of section 5, two addresses with one
+  key, K or H unnamed, folds carried on from a state, and the refused rules, orders, authors and state keys.
 - csd-slh (new, marked private): SLH-DSA-SHA2-128s keys from 48 bytes, signatures in pure FIPS 205 mode under
   `csd/tx/v1` and the node's verify rule, and `parseSigArea`, which tells the three signature-area forms apart as
-  `src/state/utxo.rs` does. Its known answers equal the node's fixture (`tests/fixtures/pq_slh_noble.txt`) byte for
-  byte, compared locally and not committed. No reader decides anything by it yet; a Python mirror of the form
-  classification comes with the first one that does.
-- conformance: `keyrecord_ref.py`, an independent standard-library reference of the commitment, the new address, the
-  exact parse from the payload bytes and the fold, run by `keyrecord-crosslang.mjs` in `test:crosslang` (90 checks, 0
-  disagreements).
+  `src/state/utxo.rs` does (the old form's byte 65 included) and returns the new form's key and signature as copies;
+  `sameSigArea()` gives a fresh same-form area. Its known answers equal the node's fixture
+  (`tests/fixtures/pq_slh_noble.txt`) byte for byte, compared locally and not committed, and its test runs the frozen
+  file's sections 4 and 5 from csd-vectors (the new form's signature and area hashes, and the six contexts). No reader
+  decides anything by it yet; a Python mirror of the form classification comes with the first one that does.
+- conformance: `keyrecord_ref.py`, an independent standard-library reference of the commitment, the new address, a
+  transaction read from its bytes (its txid and its record) and the fold, written from the node's rule, run by
+  `keyrecord-crosslang.mjs` in `test:crosslang` (121 checks, 0 disagreements).
 
 ## csd-crypto, cairnx-replica (2026-12-06, Plan 94 wave 1; unreleased; new export, no replay change below H) - the author is the owner of the coin input 0 spends
 
 csd-crypto `recordAuthor(tx, sourceTx, { height, pqHeight })` is the one home of a mined record's author: the owner of the
-coin input 0 spends. It recomputes the source transaction's txid and requires it to be input 0's prevTxid, and refuses
-(null, never a throw) a coinbase input (csd-codec `isCoinbaseInput`), a missing input, a malformed outpoint, a tx or
-source that does not encode, an output index past the source's outputs and a height or H that is not a non-negative
-safe integer. Below H, or while `pqHeight` is null, it applies today's rule exactly, through `authorOf`: input 0 in the
-99-byte form, its key hashing to the coin's address, its low-S signature over `sighash(tx)`. From H the owner is the
-author whatever the signature area holds: the coinbase's signature root binds those bytes to the block. `authorOf` is
-unchanged and marked deprecated.
+coin input 0 spends. It recomputes the source transaction's txid and requires it to be input 0's prevTxid, written as
+the codec writes a txid (0x, lowercase), and refuses (null, never a throw) a coinbase input (csd-codec
+`isCoinbaseInput`), a missing input, a malformed outpoint, a tx that does not encode, a source whose txid cannot be
+computed, an output index past the source's outputs and a height or H that is not a non-negative safe integer. Below
+H, or while `pqHeight` is null, it applies `authorOf`'s rule, through `authorOf`: input 0 in the 99-byte form, its key
+hashing to the coin's address, its low-S signature over `sighash(tx)`. One difference: the whole transaction must
+encode, so a record whose later input carries a scriptSig that is not hex has no author, where `authorOf` (which
+hashes the stripped transaction) names the owner. No node serves such a body and the result is a refusal. From H the
+owner is the author whatever the signature area holds: from H the coinbase's signature root binds those bytes to the
+block, and checking them is that root's job once csd-light checks it (S1g, not built); nothing in this SDK checks them
+yet. `authorOf` is unchanged and marked deprecated.
 
 cairnx-replica's `Scanner` (with `verifyInclusion`) and the block reads (`bindServed`, `readBound`) call it with the
-record's height (the scanner's merkle-proven height) and H from `ScanOptions.pqHeight` or the new `pqHeight` argument,
-null by default, so nothing changes until a caller passes H. A coinbase input is no longer sent to the node as a source
-read. The scanner's "has no author" error no longer says the input lacked a signature.
+record's height (the scanner's merkle-proven height, read after the proof, height and depth checks, so a record that
+fails one of those and the author check reports the former) and H from `ScanOptions.pqHeight` or the new `pqHeight`
+argument, null by default. With H null a reader binds the authors it bound before, but for the difference above,
+which the Scanner meets on a raw body whose later input is not hex (block reads already refuse such a body in
+`bindBlockTxs`). A coinbase input is no longer sent to the node as a source read. An H that is not a height or null
+is refused where it is given: by the Scanner's constructor, and by `bindServed` and `readBound` as a
+`ReplicaConfigError` before anything is read, never as the server's `AUTHOR_UNBOUND`. The scanner's "has no author"
+error no longer says the input lacked a signature.
 
 No replay changes below H. Over the recorded node captures in this repo (`packages/replica/test/fixtures`, blocks 29,815
 to 30,300), `recordAuthor` with H null and with H at 0 equals `authorOf` on all 80 transactions past the coinbase whose

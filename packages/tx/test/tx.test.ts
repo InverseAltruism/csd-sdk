@@ -239,23 +239,48 @@ console.log("\n- B8-sdklow (REBIND): node-enforced caps the builders must refuse
 // 279-byte binding transaction byte for byte (a Propose in csd.key, change to the signer's own address, fee 0.25 CSD).
 console.log("\nbuildKeyRecordVerified:");
 {
-  const b = KEY_RECORD_BINDING_TX;
+  const b = KEY_RECORD_BINDING_TX, K = 160_000;
   const coin = { txid: b.coin.txid, vout: b.coin.vout, value: b.coin.value, confirmations: 6 };
   const verify = async () => ({ ok: true, total: b.coin.value });
-  const r = await buildKeyRecordVerified({ pub32: KEY_RECORD_KEY_A.pub32, expiresEpoch: b.tx.app.expiresEpoch, utxos: [coin], priv: b.oldPriv, verify });
-  ok("it builds", r.ok === true && r.fee === b.fee && r.change === b.coin.value - b.fee);
+  const base = { pub32: KEY_RECORD_KEY_A.pub32, expiresEpoch: b.tx.app.expiresEpoch, next: { height: K, keyRecordsFrom: K }, utxos: [coin], priv: b.oldPriv, verify };
+  const build = (p: Partial<Parameters<typeof buildKeyRecordVerified>[0]>) => buildKeyRecordVerified({ ...base, ...p });
+  const r = await build({});
+  ok("with the next block at K it builds", r.ok === true && r.fee === b.fee && r.change === b.coin.value - b.fee);
   ok("the signed transaction is the frozen 279 bytes", !!r.tx && hx(serialize(r.tx)) === b.bytes && serialize(r.tx).length === 279);
   ok("its txid, digest, stripped bytes and signature area are the frozen ones", !!r.tx && r.txid === b.txid && r.sighash === b.sighash &&
     hx(serialize(strippedTx(r.tx))) === b.strippedBytes && r.tx.inputs[0]!.scriptSig === b.scriptSig);
   ok("change goes to the signer's own address, the record's author", r.tx?.outputs.length === 1 && r.tx.outputs[0]!.scriptPubkey === b.author);
-  const refused = async (p: Partial<Parameters<typeof buildKeyRecordVerified>[0]>) =>
-    (await buildKeyRecordVerified({ pub32: KEY_RECORD_KEY_A.pub32, expiresEpoch: 10_000_000, utxos: [coin], priv: b.oldPriv, verify, ...p })).ok === false;
+  ok("above K it builds the same bytes", hx(serialize((await build({ next: { height: K + 500, keyRecordsFrom: K } })).tx!)) === b.bytes);
+  const signsNothing = async (p: Partial<Parameters<typeof buildKeyRecordVerified>[0]>, re: RegExp) => {
+    let signed = false;
+    const res = await build({ ...p, verify: async () => { signed = true; return verify(); } });
+    return res.ok === false && res.tx === undefined && re.test(res.error ?? "") && !signed;
+  };
+  ok("the next block below K: refused, nothing signed, before any coin is verified",
+    await signsNothing({ next: { height: K - 1, keyRecordsFrom: K } }, /count from block 160000 and the next block is 159999: a record made now would bind nothing/));
+  ok("K unnamed: refused, nothing signed", await signsNothing({ next: { height: K, keyRecordsFrom: null } }, /no height that key records count from is named/));
+  ok("no next block, or a height or K that is not one: refused", await signsNothing({ next: undefined as never }, /next.height/) &&
+    await signsNothing({ next: { height: -1, keyRecordsFrom: 0 } }, /next.height/) && await signsNothing({ next: { height: K, keyRecordsFrom: 1.5 } }, /next.height/));
+  const refused = async (p: Partial<Parameters<typeof buildKeyRecordVerified>[0]>) => (await build(p)).ok === false;
   ok("an expiry of 2^32, a negative one or a fraction is refused (it would bind nothing)",
     (await refused({ expiresEpoch: 2 ** 32 })) && (await refused({ expiresEpoch: -1 })) && (await refused({ expiresEpoch: 1.5 })));
-  ok("paired: an expiry of 2^32 - 1 builds", (await buildKeyRecordVerified({ pub32: KEY_RECORD_KEY_A.pub32, expiresEpoch: 2 ** 32 - 1, utxos: [coin], priv: b.oldPriv, verify })).ok === true);
-  ok("a key that is not 32 bytes is refused", (await refused({ pub32: "0x" + "20".repeat(31) })) && (await refused({ pub32: "0x" + "zz".repeat(32) })));
-  ok("a fee below the Propose floor is refused", await refused({ fee: MIN_FEE_PROPOSE - 1 }));
+  ok("paired: an expiry of 2^32 - 1 builds", (await build({ expiresEpoch: 2 ** 32 - 1 })).ok === true);
+  ok("a key that is not 0x and 64 lower-case hex digits is refused", (await refused({ pub32: "0x" + "20".repeat(31) })) &&
+    (await refused({ pub32: "0x" + "zz".repeat(32) })) && (await refused({ pub32: KEY_RECORD_KEY_A.pub32.slice(2) })));
+  ok("a fee below the Propose floor, or a fee of null, is refused", (await refused({ fee: MIN_FEE_PROPOSE - 1 })) && (await refused({ fee: null as unknown as number })));
+  ok("paired: an explicit fee above the floor builds and is the fee taken", (await build({ fee: MIN_FEE_PROPOSE + 5 })).fee === MIN_FEE_PROPOSE + 5);
   ok("a coin the verifier cannot confirm signs nothing", await refused({ verify: async () => ({ ok: false, total: 0 }) }));
+  // The node refuses a transaction with no outputs (src/state/utxo.rs, "no outputs"); a key record asks for none.
+  const exact = { ...coin, value: MIN_FEE_PROPOSE };
+  const onlyExact = await build({ utxos: [exact], verify: async () => ({ ok: true, total: MIN_FEE_PROPOSE }) });
+  ok("a coin that equals the fee: refused, since no output would remain", onlyExact.ok === false && onlyExact.tx === undefined);
+  const small = { txid: "0x" + "12".repeat(32), vout: 0, value: 10_000_000, confirmations: 6 };
+  const two = await build({ utxos: [exact, small], verify: async (ins) => ({ ok: true, total: ins.length === 2 ? MIN_FEE_PROPOSE + 10_000_000 : MIN_FEE_PROPOSE }) });
+  ok("paired: that coin and a second one build, the second selected so that change remains", two.ok === true && two.tx?.inputs.length === 2 &&
+    two.tx.outputs.length === 1 && two.change === 10_000_000);
+  const lying = await build({ verify: async () => ({ ok: true, total: MIN_FEE_PROPOSE }) });
+  ok("a coin reported larger than its verified value, which equals the fee: refused with no outputs", lying.ok === false && /no outputs/.test(lying.error ?? ""));
+  ok("maxFee is passed on: a fee above it is refused", (await build({ fee: MIN_FEE_PROPOSE + 1, maxFee: MIN_FEE_PROPOSE })).ok === false);
 }
 
 console.log(`\n${fail === 0 ? "ALL PASS" : "FAILURES"}: ${pass} passed, ${fail} failed`);

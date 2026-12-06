@@ -23,7 +23,9 @@ export type BlockBind =
 // hex. The txid commits no `txid` field, the codec also reads a hex field without 0x or in upper case, and rpcTxToTx
 // rebuilds any app type other than None and Propose as an Attest, to the same bytes: such a body matches the merkle
 // root while a consumer that reads the served text (verifyTxInclusion returns it) is told another id or drops a record.
-const HASH = /^0x[0-9a-f]{64}$/, ADDR = /^0x[0-9a-f]{40}$/, BYTES = /^0x(?:[0-9a-f]{2})*$/;
+/** An address as the node writes it: 0x and 40 lower-case hex digits. */
+export const ADDR = /^0x[0-9a-f]{40}$/;
+const HASH = /^0x[0-9a-f]{64}$/, BYTES = /^0x(?:[0-9a-f]{2})*$/;
 const offForm = (v: unknown, form: RegExp): boolean => typeof v !== "string" || !form.test(v);
 
 /** The first field of a tx that rebuilt without error to the txid `id` which the node would not have written so, or

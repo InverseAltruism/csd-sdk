@@ -1,31 +1,36 @@
 // Key-record cross-language differential: csd-vectors' frozen key-record set and fold cases, run through the shipping
 // JS (csd-crypto keyCommitment and newAddress, csd-light keyRecordCommitment and applyKeyRecords) and the independent
-// Python reference (keyrecord_ref.py, which parses each record from its payload bytes), each against the vectors.
-// Exits 1 on any disagreement. Run: node conformance/keyrecord-crosslang.mjs (after pnpm -r build).
+// Python reference (keyrecord_ref.py, which reads each transaction from its bytes and derives its txid and record),
+// each against the vectors. Exits 1 on any disagreement. Run: node conformance/keyrecord-crosslang.mjs (after pnpm -r build).
 import { spawnSync } from "node:child_process";
-import { serialize } from "../packages/codec/dist/index.js";
+import { deserialize, hb, hx, serialize, txid } from "../packages/codec/dist/index.js";
 import { keyCommitment, newAddress } from "../packages/crypto/dist/index.js";
 import { applyKeyRecords, keyRecordCommitment } from "../packages/light/dist/index.js";
-import { KEY_RECORD_BINDING_TX, KEY_RECORD_FOLD_CASES, KEY_RECORD_KEYS, KEY_RECORD_REFUSED_RULES } from "../packages/vectors/dist/index.js";
+import { KEY_RECORD_BINDING_TX, KEY_RECORD_FOLD_CASES, KEY_RECORD_KEYS, KEY_RECORD_REFUSED_FOLDS } from "../packages/vectors/dist/index.js";
 
 let pass = 0, fail = 0;
 const ok = (name, c, detail = "") => { if (c) pass++; else { fail++; console.error(`  FAIL ${name} ${detail}`); } };
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
-const hex = (b) => "0x" + Buffer.from(b).toString("hex");
+const verdict = (f) => { try { f(); return "accepted"; } catch { return "refused"; } };
 
 const gen = spawnSync(process.execPath, [new URL("./gen-keyrecord-vectors.mjs", import.meta.url).pathname, "--check"], { encoding: "utf8" });
 ok("csd-vectors' fold cases are the generator's output", gen.status === 0, gen.stdout + gen.stderr);
 
-const BAD_PUBS = ["0x" + "20".repeat(31), "0x" + "20".repeat(33), "0x" + "zz".repeat(32), ""];
+// Keys Python and JS must both refuse: wrong lengths, not hex, hex without 0x, upper case, whitespace inside.
+const pubA = KEY_RECORD_KEYS[0].pub32;
+const BAD_PUBS = ["0x" + "20".repeat(31), "0x" + "20".repeat(33), "0x" + "zz".repeat(32), "", pubA.slice(2), pubA.slice(0, 10) + " " + pubA.slice(10),
+  KEY_RECORD_KEYS[1].pub32.toUpperCase().replace("0X", "0x"), "20" + pubA.slice(2)];
 const entries = KEY_RECORD_FOLD_CASES.flatMap((c) => c.entries);
-// The bytes of a payload as the codec writes them: the tail of the transaction's encoding.
-const appBytesOf = (tx, n) => { const b = serialize(tx); return hex(b.subarray(b.length - n)); };
+// Transactions both must refuse: a trailing byte, a truncated body.
+const BAD_TXS = [KEY_RECORD_BINDING_TX.bytes + "00", KEY_RECORD_BINDING_TX.bytes.slice(0, -2)];
+const plain = (c) => ({ rules: c.rules, start: c.start, entries: c.entries.map(({ author, height, pos, txBytes }) => ({ author, height, pos, txBytes })) });
 const job = {
   pubs: KEY_RECORD_KEYS.map((k) => k.pub32),
   badPubs: BAD_PUBS,
-  records: [...KEY_RECORD_KEYS.map((k) => k.record), ...entries.map((e) => e.appBytes)],
-  folds: KEY_RECORD_FOLD_CASES.map((c) => ({ rules: c.rules, entries: c.entries.map(({ author, height, txid, appBytes }) => ({ author, height, txid, appBytes })) })),
-  refusedRules: KEY_RECORD_REFUSED_RULES.map((r) => r.rules),
+  records: KEY_RECORD_KEYS.map((k) => k.record),
+  txs: [KEY_RECORD_BINDING_TX.bytes, ...entries.map((e) => e.txBytes), ...BAD_TXS],
+  folds: KEY_RECORD_FOLD_CASES.map(plain),
+  refusedFolds: KEY_RECORD_REFUSED_FOLDS.map(plain),
 };
 const py = spawnSync("python3", ["-I", new URL("./keyrecord_ref.py", import.meta.url).pathname], { input: JSON.stringify(job), encoding: "utf8" });
 if (py.status !== 0) { console.error("keyrecord_ref.py failed:", py.stderr); process.exit(1); }
@@ -36,27 +41,34 @@ for (const [i, k] of KEY_RECORD_KEYS.entries()) {
   ok(`key ${k.name}: Python commitment and new address`, p.keys[i].commitment === k.commitment && p.keys[i].newAddress === k.newAddress);
   ok(`key ${k.name}: Python reads the 84-byte record's commitment`, p.records[i] === k.commitment);
   const tx = { ...KEY_RECORD_BINDING_TX.tx, app: { ...KEY_RECORD_BINDING_TX.tx.app, payloadHash: k.commitment } };
-  ok(`key ${k.name}: the codec writes the 84-byte record and JS reads its commitment`, appBytesOf(tx, 84) === k.record && keyRecordCommitment(tx) === k.commitment);
+  const bytes = serialize(tx);
+  ok(`key ${k.name}: the codec writes the 84-byte record and JS reads its commitment`, hx(bytes.subarray(bytes.length - 84)) === k.record && keyRecordCommitment(tx) === k.commitment);
 }
 for (const [i, b] of BAD_PUBS.entries()) {
-  let js = "accepted";
-  try { keyCommitment(b); } catch { js = "refused"; }
-  ok(`a key of ${b.length} hex characters is refused by both`, js === "refused" && p.badPubs[i] === "refused", `JS ${js}, Python ${p.badPubs[i]}`);
+  const js = [verdict(() => keyCommitment(b)), verdict(() => newAddress(b))];
+  ok(`a key ${JSON.stringify(b.slice(0, 14))}... is refused by both, commitment and new address`, same(js, ["refused", "refused"]) && same(p.badPubs[i], ["refused", "refused"]),
+    `JS ${js}, Python ${p.badPubs[i]}`);
 }
-for (const [i, e] of entries.entries()) {
-  const js = keyRecordCommitment(e.tx), py0 = p.records[KEY_RECORD_KEYS.length + i];
-  ok(`entry ${e.txid}: JS and Python read the same record`, js === py0 && appBytesOf(e.tx, (e.appBytes.length - 2) / 2) === e.appBytes, `JS ${js}, Python ${py0}`);
+const txs = [{ tx: KEY_RECORD_BINDING_TX.tx, txid: KEY_RECORD_BINDING_TX.txid, txBytes: KEY_RECORD_BINDING_TX.bytes }, ...entries];
+for (const [i, e] of txs.entries()) {
+  const js = { txid: txid(deserialize(hb(e.txBytes))), commitment: keyRecordCommitment(deserialize(hb(e.txBytes))) };
+  ok(`tx ${e.txid}: JS and Python derive the same txid and record from its bytes`, same(js, p.txs[i]) && js.txid === e.txid && hx(serialize(e.tx)) === e.txBytes,
+    `JS ${JSON.stringify(js)}, Python ${JSON.stringify(p.txs[i])}`);
 }
+for (const [i, b] of BAD_TXS.entries()) {
+  ok(`malformed transaction bytes ${i}: refused by both`, verdict(() => deserialize(hb(b))) === "refused" && p.txs[txs.length + i] === "refused");
+}
+const stateOf = (s) => ({ keys: new Map(s.keys.map(({ address, ...b }) => [address, b])), last: s.last });
+const view = (s) => ({ keys: [...s.keys].map(([address, b]) => ({ address, ...b })).sort((a, b) => (a.address < b.address ? -1 : 1)), last: s.last });
 for (const [i, c] of KEY_RECORD_FOLD_CASES.entries()) {
-  const js = [...applyKeyRecords(new Map(), c.entries, c.rules)].map(([address, b]) => ({ address, ...b })).sort((a, b) => (a.address < b.address ? -1 : 1));
-  const want = c.expected.map(({ address, commitment, txid, height }) => ({ address, commitment, txid, height }));
+  const js = view(applyKeyRecords(stateOf(c.start), c.entries, c.rules));
+  const want = { keys: c.expected.keys.map(({ address, commitment, txid, height, pos }) => ({ address, commitment, txid, height, pos })), last: c.expected.last };
   ok(`fold "${c.name}": JS`, same(js, want), JSON.stringify(js));
   ok(`fold "${c.name}": Python`, same(p.folds[i], want), JSON.stringify(p.folds[i]));
 }
-for (const [i, r] of KEY_RECORD_REFUSED_RULES.entries()) {
-  let js = "accepted";
-  try { applyKeyRecords(new Map(), [], r.rules); } catch { js = "refused"; }
-  ok(`rules "${r.name}" are refused by both`, js === "refused" && p.refused[i] === "refused", `JS ${js}, Python ${p.refused[i]}`);
+for (const [i, r] of KEY_RECORD_REFUSED_FOLDS.entries()) {
+  const js = verdict(() => applyKeyRecords(stateOf(r.start), r.entries, r.rules));
+  ok(`refused "${r.name}": by both`, js === "refused" && p.refused[i] === "refused", `JS ${js}, Python ${p.refused[i]}`);
 }
 
 console.log(`keyrecord-crosslang: ${pass} passed, ${fail} failed`);

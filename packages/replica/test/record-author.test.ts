@@ -6,9 +6,9 @@ import { readFileSync } from "node:fs";
 import { COINBASE_TXID, COINBASE_VOUT, SCRIPTSIG_NEW_TAG, SLH_SIG_BYTES, headerHash, merkleRoot, sighash, txid, type Tx } from "@inversealtruism/csd-codec";
 import { rpcHeaderToHeader, rpcTxToTx, type RpcTxJson } from "@inversealtruism/csd-client";
 import { authorOf, buildScriptSig, keygen, recordAuthor, signDigest } from "@inversealtruism/csd-crypto";
-import { bindServed, headerOf, type Pick } from "../src/block-read.js";
+import { bindServed, headerOf, readBound, type Pick } from "../src/block-read.js";
 import { httpSessions } from "../src/http.js";
-import { SourceError } from "../src/index.js";
+import { ReplicaConfigError, SourceError } from "../src/index.js";
 import { done, ok } from "./check.js";
 import { NODE, blockAt, cap, edit, node, type Answers } from "./node-harness.js";
 
@@ -39,7 +39,7 @@ for (const [name, c] of captures) {
   }
 }
 ok(`every transaction past the coinbase whose source the captures hold: ${compared} compared, ${authored} with an author, ${noSource} without a source, ${differ} differ`,
-  differ === 0 && compared === 80 && authored === 80);
+  differ === 0 && compared === 80 && authored === 80 && noSource === 10);
 
 console.log("bindServed with H:");
 const EV = 30_228, b0 = blockAt(cap.answers, EV), member = b0.txs[2]!, memberId = member.txid;
@@ -53,7 +53,7 @@ async function authorAt(a: Answers, height: number, id: string, pqHeight?: numbe
     const b = pqHeight === undefined ? await bindServed(s, served, only(id)) : await bindServed(s, served, only(id), pqHeight);
     return { author: b.authors.get(id) ?? null, code: null, reads: n.reads(/^\/tx\//) };
   } catch (e) {
-    return { author: null, code: e instanceof SourceError ? e.code : String(e), reads: n.reads(/^\/tx\//) };
+    return { author: null, code: e instanceof SourceError ? e.code : e instanceof ReplicaConfigError ? "CONFIG" : String(e), reads: n.reads(/^\/tx\//) };
   }
 }
 const honest = await authorAt({}, EV, memberId);
@@ -86,5 +86,18 @@ const coinbaseIn = edit(cap.answers, EV, (b) => {
 const cb = [await authorAt(coinbaseIn, EV, cbId, null), await authorAt(coinbaseIn, EV, cbId, EV)];
 ok("a member whose input 0 is a coinbase input: AUTHOR_UNBOUND with H unnamed and from H, and no source read",
   cb.every((r) => r.code === "AUTHOR_UNBOUND" && r.reads === 0), JSON.stringify(cb));
+
+console.log("readBound with H, and an H that is not one:");
+async function viaReadBound(a: Answers, height: number, id: string, pqHeight: number | null) {
+  const { n, s } = session(a);
+  try { return { author: (await readBound(s, height, only(id), null, pqHeight)).authors.get(id) ?? null, code: null, reads: n.log.length }; }
+  catch (e) { return { author: null, code: e instanceof SourceError ? e.code : e instanceof ReplicaConfigError ? "CONFIG" : String(e), reads: n.log.length }; }
+}
+ok("readBound passes H on: the re-signed member is the coin owner's from H and AUTHOR_UNBOUND with H unnamed",
+  (await viaReadBound(resigned, EV, memberId, EV)).author === honest.author && (await viaReadBound(resigned, EV, memberId, null)).code === "AUTHOR_UNBOUND");
+const badH = [-1, 1.5, Number.NaN, 2 ** 53];
+const bad = await Promise.all(badH.flatMap((h) => [viaReadBound({}, EV, memberId, h), authorAt({}, EV, memberId, h)]));
+ok("an H that is not a height or null: ReplicaConfigError from readBound and bindServed, before anything is read",
+  bad.every((r) => r.code === "CONFIG" && r.reads === 0), JSON.stringify(bad));
 
 done("record-author");

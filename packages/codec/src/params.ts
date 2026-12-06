@@ -62,6 +62,8 @@ export const SLH_TX_CONTEXT = "csd/tx/v1";
 export const SCRIPTSIG_OLD_BYTES = 99;
 /** The old form's first byte: the length of its compact secp256k1 signature. */
 export const SCRIPTSIG_OLD_TAG = 64;
+/** The old form's byte 65 (after the tag and the 64 signature bytes): the length of its compressed public key. */
+export const SCRIPTSIG_OLD_PUB_TAG = 33;
 export const SCRIPTSIG_NEW_TAG = 1;
 export const SCRIPTSIG_NEW_BYTES = 1 + SLH_PUB_BYTES + SLH_SIG_BYTES; // 7,889
 export const SCRIPTSIG_SAME_TAG = 2;
@@ -71,6 +73,9 @@ export const KEY_RECORD_DOMAIN = "csd.key";
 export const KEY_RECORD_URI = "slh-dsa-sha2-128s";
 export const KEY_RECORD_EXPIRY_MAX = 0xffff_ffff;
 export const KEY_COMMIT_TAG = "CSD/key/v1";
+
+/** A block height, or a transaction's position in its block: a non-negative safe integer. */
+export const isHeight = (n: unknown): n is number => typeof n === "number" && Number.isSafeInteger(n) && n >= 0;
 
 /** block_reward(height): INITIAL_REWARD halved every HALVING_INTERVAL, 0 after MAX_HALVINGS. */
 export function blockReward(height: number): number {

@@ -30,6 +30,9 @@
     "@noble/hashes": "2.4.0",
     "@noble/post-quantum": "0.7.1"
   },
+  "devDependencies": {
+    "@inversealtruism/csd-vectors": "workspace:*"
+  },
   "license": "MIT",
   "sideEffects": false,
   "publishConfig": {

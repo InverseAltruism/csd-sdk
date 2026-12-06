@@ -1,5 +1,6 @@
 // @inversealtruism/csd-crypto conformance: address derivation, LOW-S determinism, verify, against the
 // node's funded key (block-21043 era) + property checks.
+import { readFileSync } from "node:fs";
 import { hash160, pubFromPriv, addrFromPriv, addrFromPub, isValidAddr, isValidPriv, keygen, signDigest, verifyDigest, buildScriptSig, parseScriptSig, signerAddrFromScriptSig, recoverSigner, authorOf, recordAuthor, keyCommitment, newAddress } from "../src/index.js";
 import { hb, sighash, txid, merkleRoot, COINBASE_TXID, COINBASE_VOUT, SCRIPTSIG_NEW_BYTES, SCRIPTSIG_NEW_TAG, SCRIPTSIG_SAME_TAG, SLH_SIG_BYTES, type Tx } from "@inversealtruism/csd-codec";
 import { GOLDEN_TX, GOLDEN_PROPOSE_TX, GOLDEN_ATTEST_TX, GOLDEN_PROPOSE_SOURCE_TX, GOLDEN_ATTEST_SOURCE_TX, SIG_VECTORS, KEY_RECORD_KEYS, KEY_RECORD_BINDING_TX } from "@inversealtruism/csd-vectors";
@@ -192,14 +193,25 @@ for (const v of SIG_VECTORS) {
     [{ height: -1, pqHeight: H }, { height: 1.5, pqHeight: null }, { height: Number.NaN, pqHeight: H }, { height: H, pqHeight: -5 },
       { height: H, pqHeight: 2 ** 53 }, { height: H, pqHeight: undefined as unknown as null }].every((at) => recordAuthor(honest, source, at) === null));
   ok("recordAuthor: H at 0 makes every height from H", recordAuthor(newForm, source, { height: 0, pqHeight: 0 }) === addrA);
-  ok("recordAuthor: a prevTxid in upper case or without 0x names the same source",
-    recordAuthor({ ...honest, inputs: [{ ...honest.inputs[0]!, prevTxid: txid(source).slice(2).toUpperCase() }] }, source, AT) === addrA);
+  ok("recordAuthor: a prevTxid not written as the codec writes a txid (upper case, no 0x) gives null",
+    [txid(source).toUpperCase().replace("0X", "0x"), txid(source).slice(2), "0X" + txid(source).slice(2)]
+      .every((prevTxid) => all.every((at) => recordAuthor({ ...honest, inputs: [{ ...honest.inputs[0]!, prevTxid }] }, source, at) === null)));
+  // The one difference from authorOf below H: the whole transaction must encode. A later input whose scriptSig is not
+  // hex leaves the sighash as it was (it is stripped), so authorOf still names the owner; recordAuthor names nobody.
+  const later: Tx = { ...base, inputs: [{ prevTxid: txid(source), vout: 1, scriptSig: "0x" }, { prevTxid: "0x" + "ac".repeat(32), vout: 0, scriptSig: "0x" }] };
+  const signedLater = sign(later, A);
+  const badLater = withScriptSig(signedLater, "0xzz", 1);
+  ok("paired: a two-input record signed by A gives A below H, with H unnamed and from H", all.every((at) => recordAuthor(signedLater, source, at) === addrA));
+  ok("below H and with H unnamed, a later input whose scriptSig is not hex: authorOf names A, recordAuthor nobody",
+    authorOf(badLater, addrA) === addrA && recordAuthor(badLater, source, BELOW) === null && recordAuthor(badLater, source, UNNAMED) === null &&
+    recordAuthor(badLater, source, AT) === null);
 }
 
 // Honest path on the mined mainnet records: each with the source transaction the node serves for its input 0, the
 // call shape of a reader. Their author is their coin's owner below H, with H unnamed and from H, as authorOf says.
-for (const [name, rec, src] of [["Propose", GOLDEN_PROPOSE_TX, GOLDEN_PROPOSE_SOURCE_TX], ["Attest", GOLDEN_ATTEST_TX, GOLDEN_ATTEST_SOURCE_TX]] as const) {
-  const tx = rec.tx as Tx, in0 = tx.inputs[0]!, height = src.height + 4;
+// The heights are the records' own, as csd-vectors gives them (65,507 and 104,675).
+for (const [name, rec, src, height] of [["Propose", GOLDEN_PROPOSE_TX, GOLDEN_PROPOSE_SOURCE_TX, 65_507], ["Attest", GOLDEN_ATTEST_TX, GOLDEN_ATTEST_SOURCE_TX, 104_675]] as const) {
+  const tx = rec.tx as Tx, in0 = tx.inputs[0]!;
   ok(`${name} vector: its source recomputes to input 0's prevTxid and output ${in0.vout} pays the owner`,
     txid(src.tx as Tx) === in0.prevTxid && src.tx.outputs[in0.vout]!.scriptPubkey === src.owner);
   ok(`${name} vector: recordAuthor names the owner below H, with H unnamed and from H`,
@@ -214,11 +226,32 @@ for (const k of KEY_RECORD_KEYS) {
 }
 {
   const throws = (f: () => unknown) => { try { f(); return false; } catch { return true; } };
-  ok("keyCommitment and newAddress refuse a key that is not 32 bytes",
-    ["0x" + "20".repeat(31), "0x" + "20".repeat(33), "0x" + "zz".repeat(32)].every((p) => throws(() => keyCommitment(p)) && throws(() => newAddress(p))));
+  const pubA = KEY_RECORD_KEYS[0]!.pub32;
+  ok("keyCommitment and newAddress refuse a key that is not 32 bytes or not 0x and lower-case hex",
+    ["0x" + "20".repeat(31), "0x" + "20".repeat(33), "0x" + "zz".repeat(32), pubA.slice(2), "0x" + pubA.slice(2).toUpperCase(), " " + pubA]
+      .every((p) => throws(() => keyCommitment(p)) && throws(() => newAddress(p))));
   ok("a new address is not the old address of the same bytes", newAddress(KEY_RECORD_KEYS[0]!.pub32) !== hash160(hb(KEY_RECORD_KEYS[0]!.pub32)));
   const b = KEY_RECORD_BINDING_TX;
   ok("the frozen binding transaction's author is its test key's address", addrFromPriv(b.oldPriv) === b.author && pubFromPriv(b.oldPriv) === b.oldPub33);
+}
+
+// The noble 1.x table: signDigest's outputs (RFC 6979 nonce, low S) and pubFromPriv for fixed keys and digests as
+// they are today, so a later noble line can be shown to give the same signatures (test/vectors/noble1-table.json says how it
+// was made). Rows marked rawHighS are low-S normalisation cases: the RFC 6979 signature had s above n/2.
+{
+  const T = JSON.parse(readFileSync(new URL("./vectors/noble1-table.json", import.meta.url), "utf8")) as { rows: { priv: string; digest: string; pub33: string; sig64: string; rawHighS: boolean }[] };
+  const N = BigInt("0xfffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141");
+  const sOf = (sig64: string) => BigInt("0x" + sig64.slice(66));
+  ok(`noble 1.x table: ${T.rows.length} rows, ${T.rows.filter((r) => r.rawHighS).length} of them low-S normalisation cases`,
+    T.rows.length === 48 && T.rows.filter((r) => r.rawHighS).length === 27);
+  ok("noble 1.x table: signDigest and pubFromPriv give every row", T.rows.every((r) => {
+    const g = signDigest(r.digest, r.priv);
+    return g.sig64 === r.sig64 && g.pub33 === r.pub33 && pubFromPriv(r.priv) === r.pub33;
+  }));
+  ok("noble 1.x table: every signature is low S and verifies; its high-S twin is refused", T.rows.every((r) => {
+    const twin = r.sig64.slice(0, 66) + (N - sOf(r.sig64)).toString(16).padStart(64, "0");
+    return sOf(r.sig64) <= N / 2n && verifyDigest(r.sig64, r.pub33, r.digest) && !verifyDigest(twin, r.pub33, r.digest);
+  }));
 }
 
 console.log(`\n${fail === 0 ? "ALL PASS" : "FAILURES"}: ${pass} passed, ${fail} failed`);

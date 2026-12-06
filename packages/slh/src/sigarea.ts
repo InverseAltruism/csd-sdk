@@ -6,6 +6,7 @@ import {
   SCRIPTSIG_NEW_BYTES,
   SCRIPTSIG_NEW_TAG,
   SCRIPTSIG_OLD_BYTES,
+  SCRIPTSIG_OLD_PUB_TAG,
   SCRIPTSIG_OLD_TAG,
   SCRIPTSIG_SAME_TAG,
   SLH_PUB_BYTES,
@@ -28,17 +29,19 @@ export function newSigArea(pub32: Uint8Array, sig: Uint8Array): Uint8Array {
   return out;
 }
 
-/** The same form, the single byte SCRIPTSIG_SAME_TAG, on an address's later inputs after its new-form input. */
-export const SAME_SIG_AREA: Uint8Array = Uint8Array.of(SCRIPTSIG_SAME_TAG);
+/** The same form, the single byte SCRIPTSIG_SAME_TAG, on an address's later inputs after its new-form input. A fresh
+ *  array on every call. */
+export const sameSigArea = (): Uint8Array => Uint8Array.of(SCRIPTSIG_SAME_TAG);
 
-/** Which form a signature area is in, with the new form's key and signature (copies); null for any other bytes or
- *  a non-Uint8Array. Never throws. */
+/** Which form a signature area is in, with the new form's key and signature as copies (a Node Buffer's slice would be
+ *  a view of the caller's bytes); null for any other bytes or a non-Uint8Array. The old form is the node's
+ *  parse_scriptsig layout: 99 bytes, the first SCRIPTSIG_OLD_TAG and byte 65 SCRIPTSIG_OLD_PUB_TAG. Never throws. */
 export function parseSigArea(area: Uint8Array): SigArea | null {
   if (!(area instanceof Uint8Array)) return null;
   if (area.length === SCRIPTSIG_NEW_BYTES && area[0] === SCRIPTSIG_NEW_TAG) {
-    return { form: "new", pub: area.slice(1, 1 + SLH_PUB_BYTES), sig: area.slice(1 + SLH_PUB_BYTES) };
+    return { form: "new", pub: new Uint8Array(area.subarray(1, 1 + SLH_PUB_BYTES)), sig: new Uint8Array(area.subarray(1 + SLH_PUB_BYTES)) };
   }
-  if (area.length === SCRIPTSIG_OLD_BYTES && area[0] === SCRIPTSIG_OLD_TAG) return { form: "old" };
+  if (area.length === SCRIPTSIG_OLD_BYTES && area[0] === SCRIPTSIG_OLD_TAG && area[1 + SCRIPTSIG_OLD_TAG] === SCRIPTSIG_OLD_PUB_TAG) return { form: "old" };
   if (area.length === 1 && area[0] === SCRIPTSIG_SAME_TAG) return { form: "same" };
   return null;
 }

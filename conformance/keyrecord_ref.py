@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 # Independent reference for the key record of the node's post-quantum rule, written from the specification (the frozen
 # key-record vectors of 2026-12-04, sections 1 to 5, and the node's apply_key_record rule), standard library only:
-# the commitment, the new address, the exact parse of a record from its payload bytes, and the reader's fold.
+# the commitment, the new address, a transaction read from its bytes (its txid and its record), and the reader's fold.
 # RIPEMD-160 is implemented here so the result does not depend on whether the local OpenSSL offers it.
 # Reads one JSON job on stdin, writes the answers on stdout. Used by keyrecord-crosslang.mjs.
-import sys, json, hashlib, struct
+import sys, json, hashlib, struct, re
 
 KEY_TOPIC = b"csd.key"
 KEY_TEXT = b"slh-dsa-sha2-128s"
@@ -81,65 +81,153 @@ def ripemd160(msg):
         h[0] = t
     return struct.pack("<5I", *h)
 
-def _pub32(hexs):
-    b = bytes.fromhex(hexs[2:] if hexs.startswith("0x") else hexs)
-    if len(b) != 32: raise ValueError("a public key is 32 bytes")
+# ---- inputs: hex as the node writes it, addresses, heights ----
+
+_HEX = re.compile(r"0x(?:[0-9a-f]{2})*")
+_ADDRESS = re.compile(r"0x[0-9a-f]{40}")
+SAFE_MAX = 2**53 - 1
+
+def unhex(s, size=None):
+    """Bytes from 0x and lower-case hex digits, nothing else (no whitespace, no upper case, no bare digits)."""
+    if not isinstance(s, str) or _HEX.fullmatch(s) is None:
+        raise ValueError("not 0x-prefixed lower-case hex")
+    b = bytes.fromhex(s[2:])
+    if size is not None and len(b) != size:
+        raise ValueError(f"expected {size} bytes")
     return b
 
-def key_commitment(pub_hex): return "0x" + tagged_hash(COMMIT_TAG, NEW_TAG + _pub32(pub_hex)).hex()
-def new_address(pub_hex): return "0x" + ripemd160(sha256(NEW_TAG + _pub32(pub_hex))).hex()
+def address(a):
+    if not isinstance(a, str) or _ADDRESS.fullmatch(a) is None:
+        raise ValueError("not an address as the node writes it")
+    return a
+
+def whole_number(v):
+    """A height or a position: an integer the JSON side can carry exactly."""
+    if type(v) is not int or not 0 <= v <= SAFE_MAX:
+        raise ValueError("not an integer from 0 to 2^53 - 1")
+    return v
+
+def key_commitment(pub_hex): return "0x" + tagged_hash(COMMIT_TAG, NEW_TAG + unhex(pub_hex, 32)).hex()
+def new_address(pub_hex): return "0x" + ripemd160(sha256(NEW_TAG + unhex(pub_hex, 32))).hex()
+
+# ---- a transaction from its bytes (bincode, fixed-width little-endian, as the frozen file's section 1 describes) ----
+
+class _Bytes:
+    def __init__(self, b): self.b, self.at = b, 0
+    def take(self, n):
+        if self.at + n > len(self.b): raise ValueError("the bytes end early")
+        v = self.b[self.at:self.at + n]; self.at += n; return v
+    def u32(self): return struct.unpack("<I", self.take(4))[0]
+    def u64(self): return struct.unpack("<Q", self.take(8))[0]
+    def blob(self): return self.take(self.u64())
+
+def read_payload(r):
+    """The record a transaction carries, as (kind, fields)."""
+    kind = r.u32()
+    if kind == 0: return ("none", None)
+    if kind == 1:
+        topic = r.blob(); topic.decode("utf-8")              # strict: the node refuses a string that is not UTF-8
+        payload_hash = r.take(32)
+        text = r.blob(); text.decode("utf-8")
+        return ("propose", (topic, payload_hash, text, r.u64()))
+    if kind == 2:
+        r.take(32); r.u32(); r.u32()
+        return ("attest", None)
+    raise ValueError("unknown payload variant")
+
+def key_record_of(payload):
+    """The commitment a payload names when it is a key record and nothing else: the topic and the text byte for byte, an
+    expiry that a 32-bit number holds."""
+    kind, fields = payload
+    if kind != "propose": return None
+    topic, payload_hash, text, expiry = fields
+    if topic == KEY_TOPIC and text == KEY_TEXT and expiry <= EXPIRY_MAX:
+        return "0x" + payload_hash.hex()
+    return None
 
 def record_commitment(app_hex):
-    # The app payload: u32 LE variant; for a Propose (1), u64 LE length + topic, 32-byte payload_hash, u64 LE length +
-    # text, u64 LE expiry. A key record is exactly the topic, exactly the text and an expiry that fits 32 bits.
-    b = bytes.fromhex(app_hex[2:])
-    if len(b) < 4 or struct.unpack("<I", b[:4])[0] != 1: return None
-    o = 4
-    def take(n):
-        nonlocal o
-        if o + n > len(b): raise ValueError("truncated payload")
-        v = b[o:o + n]; o += n; return v
-    topic = take(struct.unpack("<Q", take(8))[0])
-    commitment = take(32)
-    text = take(struct.unpack("<Q", take(8))[0])
-    expiry = struct.unpack("<Q", take(8))[0]
-    if o != len(b): raise ValueError("trailing payload bytes")
-    if topic != KEY_TOPIC or text != KEY_TEXT or expiry > EXPIRY_MAX: return None
-    return "0x" + commitment.hex()
+    r = _Bytes(unhex(app_hex))
+    payload = read_payload(r)
+    if r.at != len(r.b): raise ValueError("bytes after the payload")
+    return key_record_of(payload)
 
-def _is_height(v): return type(v) is int and v >= 0 and v <= 2**53 - 1
+def read_tx(tx_hex):
+    """A transaction's txid (sha256d of its encoding with every non-coinbase signature area emptied) and its record."""
+    r = _Bytes(unhex(tx_hex))
+    stripped = [r.take(4)]                                  # version
+    n_in = r.u64(); stripped.append(struct.pack("<Q", n_in))
+    for _ in range(n_in):
+        prev, vout = r.take(32), r.take(4)
+        area = r.blob()
+        coinbase = prev == bytes(32) and vout == b"\xff\xff\xff\xff"
+        kept = area if coinbase else b""
+        stripped += [prev, vout, struct.pack("<Q", len(kept)), kept]
+    n_out = r.u64(); stripped.append(struct.pack("<Q", n_out))
+    for _ in range(n_out): stripped.append(r.take(8 + 20))
+    stripped.append(r.take(4))                              # locktime
+    start = r.at
+    payload = read_payload(r)
+    stripped.append(r.b[start:r.at])
+    if r.at != len(r.b): raise ValueError("bytes after the transaction")
+    return "0x" + sha256(sha256(b"".join(stripped))).hex(), key_record_of(payload)
 
-def check_rules(k, h):
-    if not (k is None or _is_height(k)) or not (h is None or _is_height(h)): raise ValueError("K and H are heights or null")
-    if h is not None and (k is None or k == 0): raise ValueError("a named H needs K above 0")
-    if h is not None and k > h: raise ValueError("K above H")
+# ---- the rule (the node's keys.rs, in this file's words) ----
+#
+# K is the height from which key records count; H is the height from which the new signature rule holds. Unnamed, K
+# means records never count and H means the new rule never comes. A node build that names H names K too, above 0 and
+# not above H. A record that counts goes to its author, the owner of the coin its first input spends. While the new
+# rule has not come, the old curve key signed the record, and that key stops being the address's key once it has a
+# record: so a record only binds an address that has none. Once the new rule holds, only the bound key can sign, so
+# the record replaces. The next transaction, in the same block or later, already sees it.
 
-def fold(rules, entries):
+def rules_of(rules):
     k, h = rules["keyRecordsFrom"], rules["pqHeight"]
-    check_rules(k, h)
-    keys = {}
+    for v in (k, h):
+        if v is not None: whole_number(v)
+    if h is not None:
+        if k is None or k == 0: raise ValueError("a build that names H names K above 0")
+        if k > h: raise ValueError("K comes after H")
+    return k, h
+
+def counts(height, k): return k is not None and height >= k
+def new_rule_holds(height, h): return h is not None and height >= h
+
+def fold(rules, start, entries):
+    k, h = rules_of(rules)
+    bound = {}
+    for b in start["keys"]:
+        bound[address(b["address"])] = {"commitment": b["commitment"], "txid": b["txid"], "height": b["height"], "pos": b["pos"]}
+    at = None if start["last"] is None else (whole_number(start["last"]["height"]), whole_number(start["last"]["pos"]))
     for e in entries:
-        c = record_commitment(e["appBytes"])
-        if c is None or k is None or h is None or e["height"] < k: continue
-        if e["height"] < h and e["author"] in keys: continue
-        keys[e["author"]] = {"commitment": c, "txid": e["txid"], "height": e["height"]}
-    return [{"address": a, **keys[a]} for a in sorted(keys)]
+        here = (whole_number(e["height"]), whole_number(e["pos"]))
+        if at is not None and here <= at: raise ValueError("an entry does not come after the one before it")
+        at = here
+        who = address(e["author"])
+        tid, commitment = read_tx(e["txBytes"])
+        if commitment is None or not counts(here[0], k): continue
+        if who in bound and not new_rule_holds(here[0], h): continue
+        bound[who] = {"commitment": commitment, "txid": tid, "height": here[0], "pos": here[1]}
+    return {"keys": [{"address": a, **bound[a]} for a in sorted(bound)],
+            "last": None if at is None else {"height": at[0], "pos": at[1]}}
+
+def verdict(f):
+    try: f(); return "accepted"
+    except ValueError: return "refused"
 
 def main():
     job = json.load(sys.stdin)
+    def tx_answer(t):
+        try:
+            tid, c = read_tx(t); return {"txid": tid, "commitment": c}
+        except ValueError: return "refused"
     out = {
         "keys": [{"commitment": key_commitment(p), "newAddress": new_address(p)} for p in job["pubs"]],
-        "badPubs": [],
+        "badPubs": [[verdict(lambda: key_commitment(p)), verdict(lambda: new_address(p))] for p in job["badPubs"]],
         "records": [record_commitment(r) for r in job["records"]],
-        "folds": [fold(c["rules"], c["entries"]) for c in job["folds"]],
-        "refused": [],
+        "txs": [tx_answer(t) for t in job["txs"]],
+        "folds": [fold(c["rules"], c["start"], c["entries"]) for c in job["folds"]],
+        "refused": [verdict(lambda c=c: fold(c["rules"], c["start"], c["entries"])) for c in job["refusedFolds"]],
     }
-    for p in job["badPubs"]:
-        try: key_commitment(p); out["badPubs"].append("accepted")
-        except ValueError: out["badPubs"].append("refused")
-    for r in job["refusedRules"]:
-        try: fold(r, []); out["refused"].append("accepted")
-        except ValueError: out["refused"].append("refused")
     json.dump(out, sys.stdout)
 
 if __name__ == "__main__":

@@ -58,10 +58,13 @@ this directory, only the JS implementation existed, so the contract was asserted
 - **`keyrecord-crosslang.mjs`:** the key record of the node's post-quantum rule: csd-vectors' frozen key-record set
   (the commitment and the new address of keys A and B, their 84-byte records) and every fold case of
   `KEY_RECORD_FOLD_CASES`, through the JS (csd-crypto `keyCommitment` and `newAddress`, csd-light `keyRecordCommitment`
-  and `applyKeyRecords`) and `keyrecord_ref.py`, which parses each record from its payload bytes and carries its own
-  RIPEMD-160; keys that are not 32 bytes and rules no node build can have must be refused by both. It first requires
-  the vector file to be `gen-keyrecord-vectors.mjs --check`'s output: that generator writes the fold cases from
-  expectations written by hand, filling in only the txids and payload bytes the codec computes.
+  and `applyKeyRecords`) and `keyrecord_ref.py`, written from the node's rule: it reads each transaction from its
+  bytes, derives its txid and its record itself, and carries its own RIPEMD-160. Keys that are not 0x and 64
+  lower-case hex digits, transaction bytes with a byte too many or too few, and every case of
+  `KEY_RECORD_REFUSED_FOLDS` (rules no node build can have, entries out of order, authors and state keys not written as
+  the node writes an address) must be refused by both. It first requires the vector file to be
+  `gen-keyrecord-vectors.mjs --check`'s output: that generator writes the fold cases from expectations written by hand,
+  filling in only the txids, bytes and positions the codec and the order give.
 - **`gen-codes-vectors.mjs`** (JavaScript only, not a cross-language job): writes
   `packages/cairnx/test/vectors/codes.json`, the reason codes of CONVENTION section 40, from expectations written by
   hand per event and per record, after checking each against the built dist; it writes nothing when one fails.
