@@ -8,8 +8,10 @@ The L0 SDK monorepo of the CSD (Compute Substrate) chain: a pnpm and tsup TypeSc
 implementation of the chain's byte-level consensus surface (serialization, txid, sighash, header, PoW and LWMA math,
 merkle) and, in `cairnx-core`, of the CairnX convention (tokens, .csd names, DvP trades). Every consumer imports it or
 vendors a deterministic bundle of it. The one other implementation is the independent Python oracle in
-`conformance/`, used only for differential testing. Runtime dependencies are @noble/curves and @noble/hashes only,
-and no package uses `Buffer`, so the packages run in a browser and an MV3 extension.
+`conformance/`, used only for differential testing. Runtime dependencies are @noble/curves and @noble/hashes on the
+noble 1.x line, except csd-slh, which alone carries @noble/post-quantum and the noble 2.x line that library pins
+exactly (@noble/hashes and @noble/curves, with @noble/ciphers installed beside them); no other package depends on
+csd-slh. No package uses `Buffer`, so the packages run in a browser and an MV3 extension.
 
 ## Check
 
@@ -75,6 +77,8 @@ Per-package and per-module detail, the gate list and the consumers are in `docs/
   is the fail-closed fill fund boundary. The `./mm` export (`src/mm`) is the market maker's math and is not
   consensus: `resolve()` reads none of it and the root export does not include it.
 - `packages/siwc` (csd-siwc): Sign in with CSD, with its own Python reference.
+- `packages/slh` (csd-slh): SLH-DSA-SHA2-128s keys from 48 bytes, transaction signatures and the node's verify rule
+  under `csd/tx/v1`, and the post-quantum signature areas. ESM only; a leaf that no other package imports.
 - `conformance/`: the Python oracles, the cross-language differential and the report-only audit tools.
 - `scripts/`: the release and check scripts. `test/`: root tests of those scripts, of CI and the e2e suites.
 
