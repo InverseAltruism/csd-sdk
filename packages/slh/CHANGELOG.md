@@ -8,3 +8,5 @@
 - The key derivation, frozen on 2026-12-07: `deriveSecret` (stage 1, HKDF-SHA512 under `csd.secret/v1` from the
   64-byte BIP-39 seed, kind 1 for a new address's own key, kind 2 for every key an existing address gets),
   `signingSeed` (stage 2, upstream Doorway's HKDF-SHA256) and `deriveKey`, with `KIND_NEW_ADDRESS` and `KIND_ADDRESS`.
+- NIST's ACVP known answers for SLH-DSA-SHA2-128s (keyGen, sigGen and sigVer of the pure interface, and signatures of
+  the other two modes refused), through the one pure signer and verifier every signing function calls.

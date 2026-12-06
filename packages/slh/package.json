@@ -20,7 +20,7 @@
   ],
   "scripts": {
     "build": "tsup src/index.ts --format esm --dts --clean",
-    "test": "tsx test/slh.test.ts && tsx test/sigarea.test.ts && tsx test/derive.test.ts",
+    "test": "tsx test/slh.test.ts && tsx test/sigarea.test.ts && tsx test/derive.test.ts && tsx test/acvp.test.ts",
     "prepack": "pnpm build",
     "prepublishOnly": "node ../../scripts/publish-guard.mjs"
   },

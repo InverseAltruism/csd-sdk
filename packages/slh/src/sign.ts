@@ -25,13 +25,25 @@ export function slhKeygen(seed48: Uint8Array): SlhKeyPair {
   return { publicKey, secretKey };
 }
 
+/** FIPS 205 pure signing (the external interface, not pre-hashed) of `msg` under `context`. `rnd` is opt_rand:
+ *  undefined for fresh randomness (hedged), false for the deterministic variant, or the library's 16 bytes. The one
+ *  call into the library's signer: the fixed-context wrappers below and the NIST known answers both go through it, so
+ *  a change of mode or context shows in test/acvp.test.ts. Not exported from the package root. */
+export function signPure(msg: Uint8Array, secretKey: Uint8Array, context: Uint8Array, rnd?: Uint8Array | false): Uint8Array {
+  return rnd === undefined ? slh.sign(msg, secretKey, { context }) : slh.sign(msg, secretKey, { context, extraEntropy: rnd });
+}
+
+/** FIPS 205 pure verification of `sig` over `msg` under `context` by `pub`. The one call into the library's verifier.
+ *  Not exported from the package root. */
+export function verifyPure(sig: Uint8Array, msg: Uint8Array, pub: Uint8Array, context: Uint8Array): boolean {
+  return slh.verify(sig, msg, pub, { context });
+}
+
 function signUnder(digest: Uint8Array, secretKey: Uint8Array, deterministic: boolean, who: string): Uint8Array {
   // The library signs a message of any length; the node's message is the 32-byte sighash and nothing else.
   // A secret key of another length or type is refused by the library's own decode.
   if (!isBytes(digest, DIGEST_BYTES)) throw new Error(`${who}: the digest must be ${DIGEST_BYTES} bytes`);
-  return deterministic
-    ? slh.sign(digest, secretKey, { context: TX_CONTEXT, extraEntropy: false })
-    : slh.sign(digest, secretKey, { context: TX_CONTEXT });
+  return signPure(digest, secretKey, TX_CONTEXT, deterministic ? false : undefined);
 }
 
 /** A transaction signature (SLH_SIG_BYTES) over `digest = sighash(tx)`, hedged: fresh randomness in every call.
@@ -49,5 +61,5 @@ export function signTxDigestDeterministic(digest32: Uint8Array, secretKey64: Uin
  *  this 32-byte digest by this key. False, without a throw, for a wrong length or type of any argument. */
 export function verifyTxDigest(digest32: Uint8Array, sig: Uint8Array, pub32: Uint8Array): boolean {
   if (!isBytes(digest32, DIGEST_BYTES) || !isBytes(sig, SLH_SIG_BYTES) || !isBytes(pub32, SLH_PUB_BYTES)) return false;
-  return slh.verify(sig, digest32, pub32, { context: TX_CONTEXT });
+  return verifyPure(sig, digest32, pub32, TX_CONTEXT);
 }

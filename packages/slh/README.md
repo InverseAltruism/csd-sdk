@@ -77,5 +77,10 @@ signature areas and every refused shape; a new-form signature carried through cs
 deserialize and checked over the received transaction's sighash; and the derivation against csd-vectors'
 `KEY_DERIVATION_*` vectors value for value (three phrases, both kinds, both bounds of each number), its 21 refusals, and
 one whole binding with a derived key whose deterministic signature the node's fips205 made identically.
+NIST's ACVP known answers for SLH-DSA-SHA2-128s (`test/acvp.json`, written by `scripts/acvp-extract.mjs` from the
+ACVP-Server files whose sha256 it records) run through the same key generation, signer and verifier the transaction
+functions use: the 10 keyGen cases, the 14 sigGen cases of the pure interface (deterministic and with NIST's
+randomness, byte for byte), the 14 sigVer cases of the pure interface with NIST's verdicts, and four signatures NIST
+made by the internal interface and the pre-hash variant, each valid in its mode and refused as pure.
 `conformance/derive-crosslang.mjs` runs the same vectors, the refusals and 200 random slots against an independent
 Python reference with its own key generation.
