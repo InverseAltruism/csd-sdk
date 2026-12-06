@@ -60,6 +60,8 @@ export const SLH_TX_CONTEXT = "csd/tx/v1";
 /** Signature-area forms from H. Old: the 99 bytes of today, first byte 64. New: [1][pub32][sig] on the first input of
  *  an address in a transaction. Same: the single byte [2] on that address's later inputs in the same transaction. */
 export const SCRIPTSIG_OLD_BYTES = 99;
+/** The old form's first byte: the length of its compact secp256k1 signature. */
+export const SCRIPTSIG_OLD_TAG = 64;
 export const SCRIPTSIG_NEW_TAG = 1;
 export const SCRIPTSIG_NEW_BYTES = 1 + SLH_PUB_BYTES + SLH_SIG_BYTES; // 7,889
 export const SCRIPTSIG_SAME_TAG = 2;

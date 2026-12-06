@@ -2,10 +2,15 @@
 // (state/utxo.rs, the first input of an address and its later inputs). This module only classifies: the old form's
 // inner layout and signature check are csd-crypto's (recoverSigner), and whether a form is allowed on a given input
 // is the node's rule over the whole transaction.
-import { SCRIPTSIG_NEW_BYTES, SCRIPTSIG_NEW_TAG, SCRIPTSIG_OLD_BYTES, SCRIPTSIG_SAME_TAG, SLH_PUB_BYTES, SLH_SIG_BYTES } from "@inversealtruism/csd-codec";
-
-/** The old form's first byte: the length of its compact secp256k1 signature (csd-crypto buildScriptSig). */
-const OLD_FIRST_BYTE = 64;
+import {
+  SCRIPTSIG_NEW_BYTES,
+  SCRIPTSIG_NEW_TAG,
+  SCRIPTSIG_OLD_BYTES,
+  SCRIPTSIG_OLD_TAG,
+  SCRIPTSIG_SAME_TAG,
+  SLH_PUB_BYTES,
+  SLH_SIG_BYTES,
+} from "@inversealtruism/csd-codec";
 
 export type SigArea =
   | { form: "old" }
@@ -33,7 +38,7 @@ export function parseSigArea(area: Uint8Array): SigArea | null {
   if (area.length === SCRIPTSIG_NEW_BYTES && area[0] === SCRIPTSIG_NEW_TAG) {
     return { form: "new", pub: area.slice(1, 1 + SLH_PUB_BYTES), sig: area.slice(1 + SLH_PUB_BYTES) };
   }
-  if (area.length === SCRIPTSIG_OLD_BYTES && area[0] === OLD_FIRST_BYTE) return { form: "old" };
+  if (area.length === SCRIPTSIG_OLD_BYTES && area[0] === SCRIPTSIG_OLD_TAG) return { form: "old" };
   if (area.length === 1 && area[0] === SCRIPTSIG_SAME_TAG) return { form: "same" };
   return null;
 }

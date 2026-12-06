@@ -59,7 +59,7 @@ change adds a feature the audit fuel does not exercise, extend the fuel first (s
 
 ## History
 
-## csd-light, csd-tx, csd-crypto, csd-codec, csd-vectors (2026-12-06, Plan 94 wave 1; unreleased; new exports, dormant while K and H are unset) - the key record of the specification
+## csd-light, csd-tx, csd-crypto, csd-codec, csd-vectors, csd-slh (2026-12-06, Plan 94 wave 1; unreleased; new exports and a new private package, dormant while K and H are unset) - the key record of the specification
 
 The key record of the node's post-quantum rule, as frozen with the node's maintainer on 2026-12-04 (cairn
 `docs/Plans/93-evidence/key-record-draft-vectors-2026-12-04.md`, sections 1 to 5; he checked every value against his
@@ -69,8 +69,8 @@ height is named: no constant names K (the height key records count from) or H (t
 both as arguments, null while unnamed, in which case no record counts. No byte, txid, sighash or replay changes.
 
 - csd-codec: the constants of the specification (`SLH_PUB_BYTES`, `SLH_SIG_BYTES`, `SLH_TX_CONTEXT`, the three
-  signature-area forms, `KEY_RECORD_DOMAIN`, `KEY_RECORD_URI`, `KEY_RECORD_EXPIRY_MAX`, `KEY_COMMIT_TAG`), each pinned
-  against the frozen file in its test.
+  signature-area forms with the old form's first byte, `KEY_RECORD_DOMAIN`, `KEY_RECORD_URI`, `KEY_RECORD_EXPIRY_MAX`,
+  `KEY_COMMIT_TAG`), each pinned against the frozen file in its test.
 - csd-crypto: `keyCommitment(pub32)`, `taggedHash("CSD/key/v1", 0x01 || pub32)`, and `newAddress(pub32)`,
   `hash160(0x01 || pub32)`; both refuse a key that is not 32 bytes. Both equal the frozen values for keys A and B.
 - csd-light: `keyRecordCommitment(tx)` and `applyKeyRecords(state, entries, rules)`, the reader's fold, which mirrors the
@@ -85,6 +85,11 @@ both as arguments, null while unnamed, in which case no record counts. No byte, 
   `KEY_RECORD_REFUSED_RULES` (5), written by hand in `conformance/gen-keyrecord-vectors.mjs`: a record below K, at K,
   a second record before H (ignored), replacement from H, the expiry 2^32 that binds nothing, a wrong topic, each text
   of section 5, two addresses with one key, and K or H unnamed.
+- csd-slh (new, marked private): SLH-DSA-SHA2-128s keys from 48 bytes, signatures in pure FIPS 205 mode under
+  `csd/tx/v1` and the node's verify rule, and `parseSigArea`, which tells the three signature-area forms apart as
+  `src/state/utxo.rs` does. Its known answers equal the node's fixture (`tests/fixtures/pq_slh_noble.txt`) byte for
+  byte, compared locally and not committed. No reader decides anything by it yet; a Python mirror of the form
+  classification comes with the first one that does.
 - conformance: `keyrecord_ref.py`, an independent standard-library reference of the commitment, the new address, the
   exact parse from the payload bytes and the fold, run by `keyrecord-crosslang.mjs` in `test:crosslang` (90 checks, 0
   disagreements).
