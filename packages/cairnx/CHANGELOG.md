@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.12 (unreleased)
+
+- Pins `@inversealtruism/csd-codec` 0.1.20. The `ProposeEvent.proposer` comment says the address of the coin input 0
+  spends; the compiled JavaScript is byte-equal. `resolve()` is unchanged.
+
 ## 0.2.11
 
 - `isIndex` is exported from the root: a position or height as CONVENTION section 33 takes it, a safe integer >= 0.

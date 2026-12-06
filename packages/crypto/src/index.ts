@@ -5,8 +5,11 @@
 import { secp256k1 } from "@noble/curves/secp256k1";
 import { ripemd160 } from "@noble/hashes/ripemd160";
 import { sha256 } from "@noble/hashes/sha256";
-import { bytesToHex, randomBytes } from "@noble/hashes/utils";
-import { hb, hx, sighash, strip0x, type Tx } from "@inversealtruism/csd-codec";
+import { bytesToHex, concatBytes, randomBytes } from "@noble/hashes/utils";
+import {
+  hb, hx, isCoinbaseInput, isHeight, KEY_COMMIT_TAG, SCRIPTSIG_NEW_TAG, serialize, sighash, SLH_PUB_BYTES, strip0x, taggedHash,
+  txid, type Tx,
+} from "@inversealtruism/csd-codec";
 
 /** hash160(x) = ripemd160(sha256(x)) → 0x-hex (20 bytes). */
 export function hash160(bytes: Uint8Array): string { return hx(ripemd160(sha256(bytes))); }
@@ -143,6 +146,7 @@ export function recoverSigner(scriptSig: string | null | undefined, digestHex: s
  * every scriptSig, so a body served with another key's valid signature still matches its merkle root; the node
  * accepts the input only when hash160(pubkey) equals the spent output's script_pubkey, so the coin owner is the
  * author. `prevoutScriptPubkey` must be read from the source tx after recomputing its txid (the txid commits it).
+ * @deprecated Use `recordAuthor`, which checks the source transaction itself and applies the rule from the fork height.
  */
 export function authorOf(tx: Tx, prevoutScriptPubkey: string | null | undefined): string | null {
   const in0 = tx.inputs?.[0];
@@ -153,3 +157,64 @@ export function authorOf(tx: Tx, prevoutScriptPubkey: string | null | undefined)
   try { digest = sighash(tx); } catch { return null; }   // a tx the codec cannot encode has no signer
   return recoverSigner(in0.scriptSig, digest) === owner ? owner : null;
 }
+
+/** Where a record is read: its block's height, and H, the height from which the coin's owner alone is the author (null
+ *  while no height is named). */
+export interface AuthorAt { readonly height: number; readonly pqHeight: number | null }
+
+const TXID = /^0x[0-9a-f]{64}$/;
+
+/**
+ * The author of a mined record: the owner of the coin its first input spends. `sourceTx` is the transaction that
+ * created that coin; its txid is recomputed here and must be input 0's prevTxid, written as the codec writes a txid
+ * (0x and lowercase hex). Below `at.pqHeight`, or while it is null, the owner is returned only when input 0 carries the
+ * owner's signature over sighash(tx) in the 99-byte form, which is authorOf's rule, with two differences, both on
+ * bodies no node serves: the whole transaction must encode, so a later input whose scriptSig is not hex gives no
+ * author (authorOf hashes the stripped transaction and does not read it); and input 0's prevTxid in another spelling
+ * (upper case, no 0x) gives no author, where authorOf, given the coin's script_pubkey, never reads it. From
+ * `at.pqHeight` the owner is returned whatever input 0's signature
+ * area holds. From H the coinbase's signature root binds those bytes to the block, and checking them is that root's
+ * job once csd-light checks it (S1g, not built); nothing in this SDK checks them yet. null, never a throw, on a
+ * coinbase or missing input 0, a malformed outpoint, a tx that does not encode, a source whose txid cannot be
+ * computed or is not input 0's prevTxid, an output index past its outputs, or a height that is not a non-negative
+ * safe integer.
+ */
+export function recordAuthor(tx: Tx, sourceTx: Tx | null | undefined, at: AuthorAt): string | null {
+  if (!isHeight(at?.height) || !(at.pqHeight === null || isHeight(at.pqHeight))) return null;
+  const in0 = tx?.inputs?.[0];
+  if (!in0) return null;
+  // Explicit form of the txid check below: no source hashes to the coinbase's zero txid.
+  if (isCoinbaseInput(in0)) return null;
+  // Explicit form of the encode and txid checks below: only 0x and 64 lowercase hex digits can equal a recomputed txid.
+  if (typeof in0.prevTxid !== "string" || !TXID.test(in0.prevTxid)) return null;
+  // Explicit form of the encode check below: serialize refuses a vout outside [0, 2^32 - 1].
+  if (!Number.isSafeInteger(in0.vout) || in0.vout < 0 || in0.vout > 0xffff_ffff) return null;
+  if (!sourceTx) return null;
+  let sourceId: string;
+  try {
+    serialize(tx);
+    sourceId = txid(sourceTx);
+  } catch { return null; }   // a tx the codec cannot encode, or a source whose txid it cannot compute, has no author
+  if (sourceId !== in0.prevTxid) return null;
+  const spk = sourceTx.outputs[in0.vout]?.scriptPubkey;
+  const owner = addrFromScriptPubkey(spk);
+  if (!owner) return null;
+  if (at.pqHeight !== null && at.height >= at.pqHeight) return owner;
+  return authorOf(tx, spk);
+}
+
+const PUB32 = new RegExp(`^0x[0-9a-f]{${2 * SLH_PUB_BYTES}}$`);
+// The preimage of a new address and of a key record's commitment: SCRIPTSIG_NEW_TAG then the 32-byte SLH-DSA key. A
+// compressed secp256k1 key is also 33 bytes but begins 0x02 or 0x03, so an old and a new address never share one.
+const taggedPub = (pub32: string): Uint8Array => {
+  if (typeof pub32 !== "string" || !PUB32.test(pub32)) throw new Error(`an SLH-DSA public key is 0x and ${2 * SLH_PUB_BYTES} lower-case hex digits`);
+  return concatBytes(Uint8Array.of(SCRIPTSIG_NEW_TAG), hb(pub32));
+};
+
+/** The commitment a key record carries for an SLH-DSA-SHA2-128s public key: taggedHash(KEY_COMMIT_TAG, 0x01 || pub32).
+ *  Throws unless `pub32` is 0x and 64 lower-case hex digits. */
+export function keyCommitment(pub32: string): string { return hx(taggedHash(KEY_COMMIT_TAG, taggedPub(pub32))); }
+
+/** The address of an SLH-DSA-SHA2-128s public key with no key record: hash160(0x01 || pub32). Throws unless `pub32` is
+ *  0x and 64 lower-case hex digits. */
+export function newAddress(pub32: string): string { return hash160(taggedPub(pub32)); }

@@ -49,4 +49,18 @@ served as the node writes it (its `txid` field the id its body hashes to; each h
 lower-case hex; the app type `None`, `Propose` or `Attest`), else the result is `body-mismatch`. `verifyTxInclusion`
 runs through the same bind.
 
+## Key records
+
+`keyRecordCommitment(tx)` is the commitment a transaction names when its payload is exactly a key record of the node's
+post-quantum rule (a Propose in `csd.key` whose text is exactly `slh-dsa-sha2-128s` and whose expiry fits 32 bits), else
+null. `applyKeyRecords(state, entries, rules)` folds mined transactions, each at its position (height and place in the
+block) and with its author (csd-crypto `recordAuthor`), into the commitment each address is bound to: from the height
+`keyRecordsFrom` the first record of an address binds it, from the fork height `pqHeight` a record replaces the one
+before, and while `pqHeight` is null the first record from `keyRecordsFrom` binds for good, as the node gathers them.
+While `keyRecordsFrom` is null no record counts. The state (`emptyKeyRecordState()` to begin) carries the bindings
+and the position of the last transaction folded, so a fold can go on block by block. It is the reader's account, not
+the node's, and it refuses rules a node build cannot have (K at 0, K above H, or H named without K), entries that
+do not come strictly after the one before (or after the state's last position), and an author or state key that is
+not an address as the node writes it.
+
 See the [repo README](https://github.com/InverseAltruism/csd-sdk#readme) and [examples/quickstart.mjs](https://github.com/InverseAltruism/csd-sdk/blob/master/examples/quickstart.mjs) for usage. MIT.

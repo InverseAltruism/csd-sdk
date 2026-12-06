@@ -24,13 +24,14 @@
 //       that position; a row height that disagrees fails the scan, and a proof position that is not a safe integer
 //       >= 0 fails it as SOURCE_MALFORMED.
 //   (3) A record's own fields come from the node's raw body (boundPropose/boundAttest): the app payload, which the
-//       txid recompute binds, and the author (csd-crypto authorOf): the owner of the coin the first input spends,
-//       read from that coin's source tx after its txid is recomputed, when the first input's scriptSig is that
-//       owner's signature over the tx's sighash. A body with no author fails the scan, and a row field that
-//       disagrees fails the scan, apart from the uri of a body whose uri holds U+0000 (boundPropose).
+//       txid recompute binds, and the author (csd-crypto recordAuthor at the merkle-proven height): the owner of the
+//       coin the first input spends, read from that coin's source tx after its txid is recomputed; below
+//       ScanOptions.pqHeight, or while it is null, only when the first input's scriptSig is that owner's signature
+//       over the tx's sighash. A body with no author fails the scan, and a row field that disagrees fails the scan,
+//       apart from the uri of a body whose uri holds U+0000 (boundPropose).
 // None of these rules applies with the flag off.
-import { MAX_TX_OUTPUTS, verifyMerkleProof, txid as codecTxid, type App, type Tx } from "@inversealtruism/csd-codec";
-import { authorOf } from "@inversealtruism/csd-crypto";
+import { MAX_TX_OUTPUTS, isCoinbaseInput, isHeight, verifyMerkleProof, txid as codecTxid, type App, type Tx } from "@inversealtruism/csd-codec";
+import { recordAuthor } from "@inversealtruism/csd-crypto";
 import { ADDR_RE, DOMAIN, EPOCH_LEN, FINAL_DEPTH, isIndex, paidToFromOutputs, type AttestEvent, type ChainEvent, type ProposeEvent } from "@inversealtruism/cairnx-core";
 import { SourceError, messageOf } from "./errors.js";
 import { either, waitMaxOf, waitingOut } from "./http.js";
@@ -154,6 +155,10 @@ export interface ScanOptions {
   verifiedTipHeight?: () => Promise<number>;
   // Min confirmations a tx needs before its outputs feed a payment/fee check. Default 12.
   confDepth?: number;
+  // H, the fork height from which a record's author is the owner of the coin input 0 spends whatever its signature
+  // area holds (csd-crypto recordAuthor), read with verifyInclusion on. null (the default) while no height is named:
+  // every record then needs the owner's 99-byte signature, as below H.
+  pqHeight?: number | null;
   // The longest Retry-After (ms) a 429 or 503 is waited out before the same request goes again (http.ts waitingOut);
   // a full pull then keeps what it read across a stop (scan()). A whole number from 0 to 300,000, else
   // ReplicaConfigError. Default 0: a 429 or 503 throws, as any other status.
@@ -225,6 +230,7 @@ export class Scanner {
   private merkleProofAt: (txid: string) => Promise<{ block_height: number; pos: number; merkle: string[]; merkle_root: string }>;
   private verifiedTipHeight?: () => Promise<number>;
   private confDepth: number;
+  private pqHeight: number | null;
   private waitMaxMs: number;
   private run: ScanRun = {};
   /** The full pull in progress, or one a stop suspended, which the next scan resumes (scan()). */
@@ -261,6 +267,9 @@ export class Scanner {
     this.merkleProofAt = opts.merkleProofAt ?? ((txid) => this.getJson(`/tx/${txid}/merkle-proof`));
     this.verifiedTipHeight = opts.verifiedTipHeight;
     this.confDepth = opts.confDepth ?? Scanner.FINALITY;
+    this.pqHeight = opts.pqHeight ?? null;
+    if (this.pqHeight !== null && !isHeight(this.pqHeight))
+      throw new Error(`scan: pqHeight ${String(this.pqHeight)} is not a height or null`);
     this.waitMaxMs = waitMaxOf(opts.waitMaxMs ?? 0, "Scanner");
     if (this.verifyInclusion && (!this.headerMerkleAt || !this.rawTxAt || !this.verifiedTipHeight))
       throw new Error("scan: verifyInclusion requires headerMerkleAt (header merkle source) + rawTxAt (raw tx for txid recompute) + verifiedTipHeight (depth reference)");
@@ -386,18 +395,17 @@ export class Scanner {
     const rawTx = await this.rawTxAt!(txid);
     if (codecTxid(rawTx).toLowerCase() !== txid.toLowerCase())
       throw new Error(`F4: raw tx for ${txid} recomputes to a different txid (forged body)`);
-    // The proposer or attester: the owner of the coin input 0 spends (authorOf). The txid strips scriptSigs, so the
-    // signature alone could be any key's; the coin's script_pubkey is read from its source tx, which the input's
-    // prevTxid commits once that tx recomputes to it: one more node read per record verified, cached with its TxInfo.
+    // The proposer or attester is the owner of the coin input 0 spends (recordAuthor, below). The txid strips
+    // scriptSigs, so the signature alone could be any key's; the coin's script_pubkey is read from its source tx, which
+    // the input's prevTxid commits once that tx recomputes to it: one more node read per record verified, cached with
+    // its TxInfo. A coinbase input spends no coin, so nothing is read for it.
     const in0 = rawTx.inputs[0];
-    let signer: string | null = null;
-    if (in0) {
-      const source = await this.rawTxAt!(in0.prevTxid);
+    let source: Tx | null = null;
+    if (in0 && !isCoinbaseInput(in0)) {
+      source = await this.rawTxAt!(in0.prevTxid);
       if (codecTxid(source).toLowerCase() !== in0.prevTxid.toLowerCase())
         throw new Error(`F4: source tx ${in0.prevTxid} of ${txid} recomputes to a different txid (forged body)`);
-      signer = authorOf(rawTx, source.outputs[in0.vout]?.scriptPubkey);
     }
-    if (!signer) throw new Error(`F4: tx ${txid} has no author: input 0 carries no signature over its sighash by the owner of the coin it spends (node misreporting)`);
     const outputs: { addr: string; value: number }[] = [];
     // NOTE: deliberately NOT shared with tx()'s output loop, tx() enforces strict `typeof value === "number"`
     // on indexer JSON while this loop must accept the codec's number|bigint, and scriptPubkey is 0x-optional.
@@ -431,6 +439,9 @@ export class Scanner {
     const depth = this.depthTip - proof.block_height;
     if (!Number.isSafeInteger(depth) || depth < this.confDepth)
       throw new Error(`F4: tx ${txid} verified at ${proof.block_height} is shallower than confDepth ${this.confDepth} (verified tip ${this.depthTip})`);
+    // The author is read by the rule of the height the merkle proof proves.
+    const signer = recordAuthor(rawTx, source, { height: proof.block_height, pqHeight: this.pqHeight });
+    if (!signer) throw new Error(`F4: tx ${txid} has no author: input 0 at height ${proof.block_height} is a coinbase, spends an output its source does not hold, or, below the fork height, is not signed in the 99-byte form by the coin's owner (node misreporting)`);
     // The divergence signal: with verifyInclusion on this is the exact tell that the indexer fed
     // outputs the consensus-bound recompute rejected. Compare the full {addr,value} multiset, not just the
     // count, so a same-count value/addr substitution is also caught. The verified `outputs` win regardless.

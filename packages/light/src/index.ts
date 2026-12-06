@@ -29,6 +29,7 @@ import { expectedBitsFromWindow, powOkMemo, workForBitsMemo } from "./lwma.js";
 export { expectedBits, expectedBitsFromWindow, powOkMemo, workForBitsMemo } from "./lwma.js";
 export { tipHeaderPowOk, contenderPlausible, type ContenderPlausibleOpts } from "./route.js";
 export { bindBlockBody, bindBlockTxs, type BlockBind, type BoundTx, type BoundTxBody, type UnprovenScriptSig } from "./bind.js";
+export { applyKeyRecords, emptyKeyRecordState, keyRecordCommitment, type KeyBinding, type KeyRecordEntry, type KeyRecordPosition, type KeyRecordRules, type KeyRecordState } from "./keyrecords.js";
 import { bindBlockTxs } from "./bind.js";
 
 /** Cumulative chainwork add, saturating at u128: matches the node's `chainwork.saturating_add` (A-S4). */

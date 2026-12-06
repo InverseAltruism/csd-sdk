@@ -1,0 +1,68 @@
+# @inversealtruism/csd-slh
+
+SLH-DSA-SHA2-128s (FIPS 205) for Compute Substrate: keys made from 48 bytes, transaction signatures made and
+checked as the node makes and checks them, and the signature areas of an input from the post-quantum height.
+
+The height is not named yet: the node carries the rule dormant, and nothing in this package reads a height. Making a
+key or a signature here changes nothing on chain until a release of the node names it.
+
+The package is marked private and is not on npm: it is published with the wallet release that signs in the new form,
+after its use of the library has had an outside review.
+
+## Install
+
+```bash
+pnpm add @inversealtruism/csd-slh
+```
+
+ESM only, Node 20.19 or later, no `Buffer`: it runs in a browser and an MV3 extension. It depends on
+`@noble/post-quantum` and the noble 2.x line that library pins exactly (`@noble/hashes` and `@noble/curves`, with
+`@noble/ciphers` installed beside them), plus `@inversealtruism/csd-codec`. The other csd-sdk packages stay on noble
+1.x, so an application that installs this package next to them carries both lines. Exact versions are in
+`package.json`.
+
+## API
+
+All bytes are `Uint8Array`. The lengths and the context come from csd-codec (`SLH_PUB_BYTES`, `SLH_SIG_BYTES`,
+`SLH_TX_CONTEXT`, `SCRIPTSIG_*`).
+
+| Export | What it does |
+|---|---|
+| `slhKeygen(seed48)` | The key pair FIPS 205 derives from 48 bytes, read as SK.seed, SK.prf and PK.seed (16 bytes each, in that order), as the node's `slh_keypair_from_seed`. Returns `{ publicKey, secretKey }`: 32 bytes (PK.seed, PK.root) and 64 bytes (the seed, then PK.root). Throws on anything but 48 bytes. |
+| `signTxDigest(digest32, secretKey64)` | A 7,856-byte signature over `sighash(tx)`: pure FIPS 205 under the context `csd/tx/v1`, hedged (fresh randomness in every call, so two calls give two different valid signatures). Throws on a digest other than 32 bytes or a secret key other than 64. |
+| `verifyTxDigest(digest32, sig, pub32)` | The node's rule (`verify_slh_digest`): true only for a pure signature under `csd/tx/v1` over these 32 bytes by this key. False, never a throw, for another context, a signature made by the internal interface or the pre-hash variant, a flipped bit, a wrong length or a wrong type. |
+| `newSigArea(pub32, sig)` | The new form, `[1][pub32][sig]`, 7,889 bytes: the area of the first input that spends from an address in a transaction. Throws on a wrong length. |
+| `sameSigArea()` | The same form, the single byte `[2]`, a fresh array on each call: the area of every later input of that address in the same transaction. |
+| `parseSigArea(bytes)` | `{ form: "new", pub, sig }`, `{ form: "same" }`, `{ form: "old" }` (99 bytes whose first byte is 64 and byte 65 is 33, the node's `parse_scriptsig` layout; its signature check is csd-crypto's `recoverSigner`), the key and signature of the new form as copies, or `null` for anything else. Never throws. |
+| `SLH_SEED_BYTES`, `SLH_SECRET_BYTES` | 48 and 64. |
+
+A transaction signature, in the shape a wallet sends it:
+
+```ts
+import { hb, hx, sighash } from "@inversealtruism/csd-codec";
+import { newSigArea, signTxDigest, slhKeygen } from "@inversealtruism/csd-slh";
+
+const { publicKey, secretKey } = slhKeygen(seed48);
+const sig = signTxDigest(hb(sighash(tx)), secretKey);   // sighash leaves every scriptSig out
+tx.inputs[0].scriptSig = hx(newSigArea(publicKey, sig));
+```
+
+Which form an input may carry (the new form on an address's first input, the same form on its later ones, the old
+form only for an address without a key record) is the node's rule over the whole transaction; this package writes and
+reads the forms and checks a signature, nothing more.
+
+## What it does not do
+
+- No derivation of the 48 bytes from a mnemonic or another secret: that is specified separately.
+- No deterministic signing in the public API. FIPS 205's deterministic variant is kept for the package's known-answer
+  tests and is not exported.
+- No constant-time claim: the library makes none.
+
+## Tests
+
+`pnpm test` (offline): keys A (seed bytes 0 to 47), B (`0xff` x 48), the Doorway key and ERC-8499's SLH-DSA-SHA2-128s
+key against their public keys; the deterministic signature over `sha256("csd pq test digest")` by key A against its
+committed bytes; hedged signatures that verify and differ; signatures under the empty context, by the internal
+interface and by the pre-hash variant, each refused; flipped bits and wrong lengths refused without a throw; the
+signature areas and every refused shape; and a new-form signature carried through csd-codec's serialize and
+deserialize and checked over the received transaction's sighash.

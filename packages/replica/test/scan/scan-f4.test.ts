@@ -3,7 +3,7 @@
 // gap. Non-self-fulfilling: the proposal txid is the REAL codec txid of a constructed tx, the merkle
 // proof is built with the codec's own merkle primitives, and each attack mutates exactly one input.
 import assert from "node:assert/strict";
-import { txid as codecTxid, merkleRoot, merkleBranch } from "@inversealtruism/csd-codec";
+import { txid as codecTxid, merkleRoot, merkleBranch, COINBASE_TXID, COINBASE_VOUT, SLH_SIG_BYTES } from "@inversealtruism/csd-codec";
 import { deploy } from "@inversealtruism/cairnx-core";
 import { Scanner } from "../../src/scanner.js";
 import { DOMAIN, EPOCH_LEN, ACTIVATION_HEIGHT } from "@inversealtruism/cairnx-core";
@@ -129,11 +129,47 @@ await (async () => {
   if (warned.length !== 1) console.error("    warned:", warned);
 })();
 
+// (i) the author from the fork height H (ScanOptions.pqHeight): the owner of the coin input 0 spends, whatever input 0's
+// signature area holds. Below H, or with H unnamed (the default), today's rule: the owner's 99-byte signature.
+const NEW_FORM = "01" + "20".repeat(32) + "ab".repeat(SLH_SIG_BYTES);           // 7,889 bytes, as rawTxAt returns hex
+const newForm = { ...tx, inputs: [{ ...tx.inputs[0]!, scriptSig: NEW_FORM }] };   // the same txid: it strips scriptSigs
+const scanWith = async (o: Partial<typeof baseOpts> & { pqHeight?: number | null }) => {
+  try { return { events: (await new Scanner({ ...baseOpts, ...o }).scan()).events, err: "" }; } catch (e) { return { events: [], err: String((e as Error).message) }; }
+};
+const proposerOf = (r: { events: readonly object[] }) => (r.events as { kind?: string; id?: string; proposer?: string }[]).find((e) => e.kind === "propose" && e.id === PID)?.proposer;
+await (async () => {
+  const at = await scanWith({ pqHeight: H, rawTxAt: async (t: string) => (t === SOURCE ? source : newForm) as any });
+  ok("from H a 7,889-byte new-form input 0 spending A's coin gives A", proposerOf(at) === A && at.err === "");
+  const noAuthor = /^F4: tx 0x[0-9a-f]+ has no author: /;
+  const below = await scanWith({ pqHeight: H + 1, rawTxAt: async (t: string) => (t === SOURCE ? source : newForm) as any });
+  const unnamed = await scanWith({ rawTxAt: async (t: string) => (t === SOURCE ? source : newForm) as any });
+  ok("the same body below H and with H unnamed has no author: the scan fails", noAuthor.test(below.err) && noAuthor.test(unnamed.err));
+  ok("paired: the honest 99-byte body gives A below H, from H and with H unnamed",
+    proposerOf(await scanWith({ pqHeight: H + 1 })) === A && proposerOf(await scanWith({ pqHeight: H })) === A && proposerOf(await scanWith({})) === A);
+  // A record whose input 0 is a coinbase input: no source is read, and there is no author at either setting.
+  const cbTx = { ...tx, inputs: [{ prevTxid: COINBASE_TXID, vout: COINBASE_VOUT, scriptSig: "00" }] };
+  const CB = codecTxid(cbTx as any), cbRoot = merkleRoot([CB]);
+  const reads: string[] = [];
+  const cbFetch = (async (url: string) => {
+    const p = decodeURIComponent(new URL(url).pathname);
+    if (p === `/domain/${DOMAIN}/proposals`) return { ok: true, status: 200, json: async () => [{ ...proposals[0], txid: CB }] } as any;
+    if (p === `/tx/${CB}`) return { ok: true, status: 200, json: async () => ({ txid: CB, height: H, pos: 0, outputs: [{ addr: A, value: 1 }] }) } as any;
+    return (mockFetch as any)(url);
+  }) as unknown as typeof fetch;
+  const cbOpts = { fetch: cbFetch, headerMerkleAt: async () => cbRoot, merkleProofAt: async () => ({ block_height: H, pos: 0, merkle: merkleBranch([CB], 0), merkle_root: cbRoot }),
+    rawTxAt: async (t: string) => { reads.push(t); return (t === CB ? cbTx : source) as any; } };
+  const cb = [await scanWith({ ...cbOpts }), await scanWith({ ...cbOpts, pqHeight: H })];
+  ok("a coinbase input 0 has no author with H unnamed and from H, and its zero txid is never read",
+    cb.every((r) => noAuthor.test(r.err)) && reads.every((t) => t === CB));
+  ok("a pqHeight that is not a height or null throws at construction",
+    [-1, 1.5, Number.NaN].every((pqHeight) => { try { new Scanner({ ...baseOpts, pqHeight }); return false; } catch { return true; } }));
+})();
+
 // (e) misconfiguration: verifyInclusion without ALL required sources → constructor throws
 ok("verifyInclusion without any sources throws at construction",
   (() => { try { new Scanner({ indexerUrl: "http://idx", verifyInclusion: true }); return false; } catch { return true; } })());
 ok("verifyInclusion missing verifiedTipHeight throws at construction",
   (() => { try { new Scanner({ indexerUrl: "http://idx", verifyInclusion: true, headerMerkleAt: async () => ROOT, rawTxAt: async () => tx as any }); return false; } catch { return true; } })());
 
-console.log(`\nF4 verified-inclusion: ${pass}/10`);
+console.log(`\nF4 verified-inclusion: ${pass}/15`);
 assert.equal(process.exitCode ?? 0, 0, "F4 test failed");

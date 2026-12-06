@@ -48,6 +48,35 @@ export const MAX_URI_BYTES = 512;
 /** Largest u128: the node clamps per-block work to u128 and saturating_adds cumulative chainwork. */
 export const MAX_U128 = (1n << 128n) - 1n;
 
+// The post-quantum rule change, dormant: the node's section of the same name. The fork height H and the height key
+// records count from are not constants here: none is named, so every reader takes them as arguments, null while
+// unnamed.
+
+/** SLH-DSA-SHA2-128s (FIPS 205), the one new signature: public key and signature lengths. */
+export const SLH_PUB_BYTES = 32;
+export const SLH_SIG_BYTES = 7_856;
+/** The FIPS 205 context (ASCII) of every transaction signature in the new form. */
+export const SLH_TX_CONTEXT = "csd/tx/v1";
+/** Signature-area forms from H. Old: the 99 bytes of today, first byte 64. New: [1][pub32][sig] on the first input of
+ *  an address in a transaction. Same: the single byte [2] on that address's later inputs in the same transaction. */
+export const SCRIPTSIG_OLD_BYTES = 99;
+/** The old form's first byte: the length of its compact secp256k1 signature. */
+export const SCRIPTSIG_OLD_TAG = 64;
+/** The old form's byte 65 (after the tag and the 64 signature bytes): the length of its compressed public key. */
+export const SCRIPTSIG_OLD_PUB_TAG = 33;
+export const SCRIPTSIG_NEW_TAG = 1;
+export const SCRIPTSIG_NEW_BYTES = 1 + SLH_PUB_BYTES + SLH_SIG_BYTES; // 7,889
+export const SCRIPTSIG_SAME_TAG = 2;
+/** A key record: a Propose in this domain whose uri is exactly KEY_RECORD_URI, whose expiry fits 32 bits and whose
+ *  payload_hash is the key's commitment, taggedHash(KEY_COMMIT_TAG, 0x01 || pub32). */
+export const KEY_RECORD_DOMAIN = "csd.key";
+export const KEY_RECORD_URI = "slh-dsa-sha2-128s";
+export const KEY_RECORD_EXPIRY_MAX = 0xffff_ffff;
+export const KEY_COMMIT_TAG = "CSD/key/v1";
+
+/** A block height, or a transaction's position in its block: a non-negative safe integer. */
+export const isHeight = (n: unknown): n is number => typeof n === "number" && Number.isSafeInteger(n) && n >= 0;
+
 /** block_reward(height): INITIAL_REWARD halved every HALVING_INTERVAL, 0 after MAX_HALVINGS. */
 export function blockReward(height: number): number {
   const halvings = Math.floor(height / HALVING_INTERVAL);

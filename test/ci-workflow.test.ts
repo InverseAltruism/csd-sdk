@@ -59,7 +59,7 @@ ok("CI runs the exit check once, offline, from packed tarballs", exitCheck.lengt
 
 // The block scripts read a node (the differential also the indexer) over a whole height range: maintainer tools,
 // run by hand, in no CI step and no package script.
-const LIVE_SCRIPTS = ["capture-events-fixture.mjs", "events-live-differential.mjs", "scan-repeated-txids.mjs"];
+const LIVE_SCRIPTS = ["capture-events-fixture.mjs", "events-live-differential.mjs", "scan-repeated-txids.mjs", "record-author-chain.mjs"];
 const manifests = ["package.json", ...readdirSync(new URL("../packages", import.meta.url)).map((p) => `packages/${p}/package.json`)];
 const runners = [ci, ...manifests.map((f) => Object.values(scripts(f)).join("\n"))];
 const runAnywhere = LIVE_SCRIPTS.filter((s) => runners.some((text) => text.includes(s)));

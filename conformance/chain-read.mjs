@@ -1,5 +1,5 @@
 // Reading the chain from a node for the block scripts (capture-events-fixture.mjs, events-live-differential.mjs,
-// scan-repeated-txids.mjs, and the pin generator, packages/pin/scripts/generate-pin.mjs): complete blocks, each header checked by csd-light (proof of work, LWMA bits, time rules,
+// scan-repeated-txids.mjs, record-author-chain.mjs, and the pin generator, packages/pin/scripts/generate-pin.mjs): complete blocks, each header checked by csd-light (proof of work, LWMA bits, time rules,
 // the link to the header before) and each body bound to its header's merkle root (bindBlockTxs), and the author of a
 // transaction bound by csd-crypto authorOf. Read-only GETs; every request of a process shares one bound on requests
 // in flight.
@@ -100,7 +100,7 @@ export async function* verifiedBlocks(client, from, to) {
 
 const sources = new Map();
 /** The source transaction `id`, its txid recomputed from the body the node serves. */
-function sourceTx(client, id) {
+export function sourceTx(client, id) {
   const key = id.toLowerCase();
   if (!sources.has(key)) {
     const p = client.tx(id).then((info) => {

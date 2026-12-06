@@ -103,5 +103,29 @@ await at("the same body with the coin's source tx served paying KC does not reco
   await rejects(scan({ [T0]: { proposer: KC } }, nodeServes(T0, resigned, KC)), /^F4: source tx 0x[0-9a-f]+ of 0x[0-9a-f]+ recomputes to a different txid/);
 });
 
+// From the fork height H (ScanOptions.pqHeight) the author is the coin's owner whatever input 0's signature area
+// holds: the re-signed body above is KA's, so a row naming KC fails at the row check and a row naming KA resolves.
+// Below H, or with H unnamed, the cases above stand unchanged.
+const fromH = <T extends object>(node: T, pqHeight: number | null) => ({ ...node, pqHeight });
+await at("from H: a body re-signed by KC is KA's; the row naming KC fails at the row check", async () => {
+  await rejects(scan({ [T0]: { proposer: KC } }, fromH(nodeServes(T0, resigned), H0)), /^F4: proposal proposer for 0x[0-9a-f]+ differs from the node's transaction body/);
+});
+await at("from H: the re-signed body with the row naming KA resolves as the honest one", async () => {
+  const [a, b] = [await scan({}, fromH(nodeServes(T0, resigned), H0)), await off()];
+  assert.deepEqual(a.events, b.events);
+  assert.equal(ev(a.events, T0)?.proposer, KA);
+});
+await at("from H: an empty signature area on input 0 gives the coin's owner", async () => {
+  const a = await scan({}, fromH(nodeServes(T0, ""), H0));
+  assert.equal(ev(a.events, T0)?.proposer, KA);
+});
+await at("H one block above the record: the re-signed body has no author, as with H unnamed", async () => {
+  await rejects(scan({ [T0]: { proposer: KC } }, fromH(nodeServes(T0, resigned), H0 + 1)), /^F4: tx 0x[0-9a-f]+ has no author: /);
+});
+await at("paired: honest records with H named at the first record resolve exactly as with the flag off", async () => {
+  const [a, b] = [await scan({}, fromH(chain.verified({ verifiedTip: TIP }), H0)), await off()];
+  assert.deepEqual(a.events, b.events);
+});
+
 console.log(`scan-verify-signer: ${passed} passed, ${failed.length} failed`);
 assert.deepEqual(failed, []);

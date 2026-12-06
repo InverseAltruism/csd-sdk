@@ -315,8 +315,8 @@ const tx = buildPropose({ domain: DOMAIN, uri: built.uri, payloadHash: built.pay
 
 // RESOLVE the chain. CONVENTION §33 turns blocks into events: blockMembers(height, txs, sofar) names the txs
 // that need an author, blockEvents(height, txs, sofar, authors) returns the block's events, and eventOfTx maps
-// one tx. The author is an input: bind it with csd-crypto's authorOf(tx, scriptPubkey) over the coin the first
-// input spends, read from its source tx. csd-light's bindBlockTxs checks a block's txs against a verified header.
+// one tx. The author is an input: bind it with csd-crypto's recordAuthor(tx, sourceTx, { height, pqHeight }), the
+// owner of the coin the first input spends, read from its source tx. csd-light's bindBlockTxs checks a block's txs against a verified header.
 const state = resolve(events, tipHeight);
 console.log(state.names, state.tokens.CAIRN, state.balances.CAIRN);
 ```

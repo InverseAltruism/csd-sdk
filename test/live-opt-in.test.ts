@@ -50,6 +50,7 @@ const BLOCK_SCRIPTS: [string, string[]][] = [
   ["conformance/capture-events-fixture.mjs", ["--to", "117000"]],
   ["conformance/events-live-differential.mjs", []],
   ["conformance/scan-repeated-txids.mjs", []],
+  ["conformance/record-author-chain.mjs", []],
   ["packages/replica/scripts/capture-node-blocks.mjs", ["--from", "29860", "--to", "29860", "--out", "/dev/null"]],
   ["packages/pin/scripts/generate-pin.mjs", ["--anchor", `143359:0x${"0".repeat(64)}`, "--check"]],
 ];
