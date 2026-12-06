@@ -149,6 +149,59 @@ export const GOLDEN_ATTEST_TX: TxVector = {
   expectedSighash: "0xcc12bb2b9b79e2cbfb76398d41304ed948b7318a1fe1d06bb5031204c96a03c3",
 };
 
+/** The coin each record above spends: its source transaction as the node serves it (GET /tx/:id, read from a node
+ *  on 2026-12-06), so a reader can bind the record's author, the owner of the output input 0 spends. Each source's
+ *  txid is the record's input 0 prevTxid (asserted in csd-crypto's test). */
+export interface SourceVector {
+  tx: VTx;
+  /** The height the source was mined at. */
+  height: number;
+  /** The address of the output the record spends: the record's author. */
+  owner: string;
+}
+
+/** The cairnx:v1 offer Propose mined at 65,503 whose output 0 GOLDEN_PROPOSE_TX spends. */
+export const GOLDEN_PROPOSE_SOURCE_TX: SourceVector = {
+  height: 65_503,
+  owner: "0x44d92872a5b65d37d60ed532f41efe7c5aed59ec",
+  tx: {
+    version: 1,
+    inputs: [{
+      prevTxid: "0x994ce1c9b9055b12dac938c99a2effdf1ca54575e1913f74da6e2d98e5802258", vout: 0,
+      scriptSig: "0x40645ff0d8d867d7ce0bc3f001f7ac9565defd19291940677b924349247752599e12fd183064cac3da25b243ebe9ef905dd2fb53ad588123cde142cd0c2b87f00721038e2468cae294322e242d476f20b581cd06def39782a4e76a12139b150338a35d",
+    }],
+    outputs: [{ value: 14_900_000_000, scriptPubkey: "0x44d92872a5b65d37d60ed532f41efe7c5aed59ec" }],
+    locktime: 0,
+    app: {
+      type: "Propose",
+      domain: "cairnx:v1",
+      payloadHash: "0x518d721fa0568c1eb15ae68c32471ff3e7f612edfe51ef769b92e72acac139a6",
+      uri: "{\"give\":{\"amount\":\"1\",\"ticker\":\"PRBX2\"},\"memo\":\"plan75 fclaim evidence\",\"t\":\"offer\",\"v\":1,\"want\":{\"value\":\"1000000\"}}",
+      expiresEpoch: 2189,
+    },
+  },
+};
+
+/** The cairnx:v1 Attest mined at 104,648 whose output 2 GOLDEN_ATTEST_TX spends. */
+export const GOLDEN_ATTEST_SOURCE_TX: SourceVector = {
+  height: 104_648,
+  owner: "0x6a0bda7544ced9b468143b82546acbc73b98a4ea",
+  tx: {
+    version: 1,
+    inputs: [{
+      prevTxid: "0xb207342f741c60e54971b0d4995c07378756db13bebb06a267fe1b95487ec2df", vout: 2,
+      scriptSig: "0x4046d94e7e7570ba96f69365db61d2d63e0d009c69512c2f2fb63b7ccd31f4d3823bd2a60db7e110fe7d03644165ef3476e6a6e4b275f1d701f2affe98221490d0210253148f745f7e2120af0c40111eced3b6d7f35bfcc6ec0a7166010d89df58982e",
+    }],
+    outputs: [
+      { value: 728_500_000, scriptPubkey: "0x04c1ed8f11ec4bf805e7a323561d5c9c8688f7da" },
+      { value: 10_500_000, scriptPubkey: "0x6b09ce74e6070ebc982ab0fb793a211c4d24f016" },
+      { value: 2_309_000_000, scriptPubkey: "0x6a0bda7544ced9b468143b82546acbc73b98a4ea" },
+    ],
+    locktime: 0,
+    app: { type: "Attest", proposalId: "0xe05d01702f69750e342f681614434724550214e01c0f910f1a349b80b262a18d", score: 100, confidence: 100 },
+  },
+};
+
 export const HEADER_VECTORS: HeaderVector[] = [GOLDEN_HEADER];
 export const TX_VECTORS: TxVector[] = [GOLDEN_TX, GOLDEN_PROPOSE_TX, GOLDEN_ATTEST_TX];
 

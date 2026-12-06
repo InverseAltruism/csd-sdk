@@ -108,9 +108,13 @@ read. The scanner's "has no author" error no longer says the input lacked a sign
 No replay changes below H. Over the recorded node captures in this repo (`packages/replica/test/fixtures`, blocks 29,815
 to 30,300), `recordAuthor` with H null and with H at 0 equals `authorOf` on all 80 transactions past the coinbase whose
 source the captures hold (80 with an author, 0 differ; `packages/replica/test/record-author.test.ts`). The replay corpus
-and the recorded-blocks fixture of cairnx-core hold no transaction inputs, so they cannot be compared offline. The
-whole-chain comparison is `conformance/record-author-chain.mjs` (read-only GETs to a node); it has not been run for
-this entry.
+and the recorded-blocks fixture of cairnx-core hold no transaction inputs, so they cannot be compared offline. Over the
+whole chain, `conformance/record-author-chain.mjs` (read-only GETs to a node; run on 2026-12-06 against a node at tip
+157,440, blocks 1 to 157,392, end hash `0x0000000000003a48e76b2c69a9e0d1a5c6651d37aaa0dcabfc1cb14e05333714`) compared
+all 41,175 transactions past the coinbase (6,091 of them with an app payload) out of 198,567: 41,175 with an author,
+0 differ, with H null and with H at 0. The two mined records of csd-vectors give their known author through
+`recordAuthor` below H, with H null and from H, with their source transactions now in csd-vectors
+(`GOLDEN_PROPOSE_SOURCE_TX`, `GOLDEN_ATTEST_SOURCE_TX`).
 
 ## csd-codec 0.1.19, csd-client 0.1.21, csd-crypto 0.1.22, csd-light 0.1.28, csd-tx 0.1.25, csd-siwc 0.1.23, cairnx-core 0.2.11, cairnx-api 1.0.1, cairnx-replica 0.2.2 (2026-11-24 to 2026-11-28, Plan 91 closing review; unreleased; reject-more in the merkle proof check; consensus-surface files edited (comments only), no rule change) - a merkle proof proves the position
 

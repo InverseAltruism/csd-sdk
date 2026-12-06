@@ -177,8 +177,12 @@ const TXID_HEX = /^(0x)?[0-9a-fA-F]{64}$/;
 export function recordAuthor(tx: Tx, sourceTx: Tx | null | undefined, at: AuthorAt): string | null {
   if (!isHeight(at?.height) || !(at.pqHeight === null || isHeight(at.pqHeight))) return null;
   const in0 = tx?.inputs?.[0];
-  if (!in0 || isCoinbaseInput(in0)) return null;
+  if (!in0) return null;
+  // Explicit form of the txid check below: no source hashes to the coinbase's zero txid.
+  if (isCoinbaseInput(in0)) return null;
+  // Explicit form of the encode check below: serialize refuses a prevTxid that is not 32 bytes of hex.
   if (typeof in0.prevTxid !== "string" || !TXID_HEX.test(in0.prevTxid)) return null;
+  // Explicit form of the encode check below: serialize refuses a vout outside [0, 2^32 - 1].
   if (!Number.isSafeInteger(in0.vout) || in0.vout < 0 || in0.vout > 0xffff_ffff) return null;
   if (!sourceTx) return null;
   let sourceId: string;

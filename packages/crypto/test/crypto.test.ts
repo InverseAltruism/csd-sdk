@@ -2,7 +2,7 @@
 // node's funded key (block-21043 era) + property checks.
 import { hash160, pubFromPriv, addrFromPriv, addrFromPub, isValidAddr, isValidPriv, keygen, signDigest, verifyDigest, buildScriptSig, parseScriptSig, signerAddrFromScriptSig, recoverSigner, authorOf, recordAuthor, keyCommitment, newAddress } from "../src/index.js";
 import { hb, sighash, txid, merkleRoot, COINBASE_TXID, COINBASE_VOUT, SCRIPTSIG_NEW_BYTES, SCRIPTSIG_NEW_TAG, SCRIPTSIG_SAME_TAG, SLH_SIG_BYTES, type Tx } from "@inversealtruism/csd-codec";
-import { GOLDEN_TX, GOLDEN_PROPOSE_TX, GOLDEN_ATTEST_TX, SIG_VECTORS, KEY_RECORD_KEYS, KEY_RECORD_BINDING_TX } from "@inversealtruism/csd-vectors";
+import { GOLDEN_TX, GOLDEN_PROPOSE_TX, GOLDEN_ATTEST_TX, GOLDEN_PROPOSE_SOURCE_TX, GOLDEN_ATTEST_SOURCE_TX, SIG_VECTORS, KEY_RECORD_KEYS, KEY_RECORD_BINDING_TX } from "@inversealtruism/csd-vectors";
 
 let pass = 0, fail = 0;
 const ok = (n: string, c: boolean) => { c ? pass++ : fail++; console.log(`  ${c ? "✅" : "❌"} ${n}`); };
@@ -194,6 +194,18 @@ for (const v of SIG_VECTORS) {
   ok("recordAuthor: H at 0 makes every height from H", recordAuthor(newForm, source, { height: 0, pqHeight: 0 }) === addrA);
   ok("recordAuthor: a prevTxid in upper case or without 0x names the same source",
     recordAuthor({ ...honest, inputs: [{ ...honest.inputs[0]!, prevTxid: txid(source).slice(2).toUpperCase() }] }, source, AT) === addrA);
+}
+
+// Honest path on the mined mainnet records: each with the source transaction the node serves for its input 0, the
+// call shape of a reader. Their author is their coin's owner below H, with H unnamed and from H, as authorOf says.
+for (const [name, rec, src] of [["Propose", GOLDEN_PROPOSE_TX, GOLDEN_PROPOSE_SOURCE_TX], ["Attest", GOLDEN_ATTEST_TX, GOLDEN_ATTEST_SOURCE_TX]] as const) {
+  const tx = rec.tx as Tx, in0 = tx.inputs[0]!, height = src.height + 4;
+  ok(`${name} vector: its source recomputes to input 0's prevTxid and output ${in0.vout} pays the owner`,
+    txid(src.tx as Tx) === in0.prevTxid && src.tx.outputs[in0.vout]!.scriptPubkey === src.owner);
+  ok(`${name} vector: recordAuthor names the owner below H, with H unnamed and from H`,
+    [{ height, pqHeight: height + 1 }, { height, pqHeight: null }, { height, pqHeight: height }, { height, pqHeight: 0 }]
+      .every((at) => recordAuthor(tx, src.tx as Tx, at) === src.owner));
+  ok(`${name} vector: authorOf names the same owner`, authorOf(tx, src.owner) === src.owner);
 }
 
 // The node's key record: the commitment and the new address of an SLH-DSA-SHA2-128s key (frozen vectors, sections 1-2).
