@@ -76,6 +76,9 @@ const refusedHere = (f: () => unknown): boolean => { try { f(); return false; } 
 ok("a Uint16Array or Uint8ClampedArray of 64 that names itself Uint8Array: refused as the secret key by both signers, before the library",
   [named(new Uint16Array(64)), named(Uint8ClampedArray.from(key.secretKey))].every((k) =>
     refusedHere(() => signTxDigest(digest, k)) && refusedHere(() => signSignInDigest(digest, k))));
+ok("a secret key of 63 or 65 bytes: refused as the secret key by both signers, before the library",
+  [key.secretKey.slice(0, 63), Uint8Array.of(...key.secretKey, 0)].every((k) =>
+    refusedHere(() => signTxDigest(digest, k)) && refusedHere(() => signSignInDigest(digest, k))));
 const dvNoCtor = Object.defineProperty(new DataView(new ArrayBuffer(32)), "constructor", { value: undefined }) as unknown as Uint8Array;
 ok("a DataView without a constructor: false from both verifiers, null from parseSigArea, no throw",
   calm(() => verifyTxDigest(dvNoCtor, sig, key.publicKey)) === false && calm(() => verifySignInDigest(dvNoCtor, si, key.publicKey)) === false &&

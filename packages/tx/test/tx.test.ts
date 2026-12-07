@@ -444,6 +444,33 @@ console.log("\nthe signer callback:");
       signed.every((r) => r.ok === true && r.tx?.outputs.at(-1)?.scriptPubkey === OTHER) && asked.n === 3);
   }
 
+  // Every Verified builder reads the options' signer, the signer's addr and its signInputs once each.
+  {
+    const reads = { signer: 0, addr: 0, signInputs: 0 };
+    const counted = (): TxSigner => ({
+      get addr() { reads.addr++; return OTHER; },
+      get signInputs() { reads.signInputs++; return other.signInputs; },
+    }) as TxSigner;
+    const opts = <T extends object>(base: T): T & SignWith => {
+      const s = counted();
+      return Object.defineProperty(base, "signer", { enumerable: true, get: () => { reads.signer++; return s; } }) as T & SignWith;
+    };
+    const runs = [
+      () => buildSendVerified(opts({ outputs: outs, fee: 1_000, utxos: coins, verify: others })),
+      () => buildProposeVerified(opts({ ...prop, utxos: coins, verify: others })),
+      () => buildAttestVerified(opts({ ...att, utxos: coins, outputs: outs, verify: others })),
+      () => buildKeyRecordVerified(opts({ pub32: KEY_RECORD_KEY_A.pub32, next: { height: 160_000, keyRecordsFrom: 160_000 }, utxos: coins, verify: others })),
+    ];
+    const each: string[] = [];
+    for (const run of runs) {
+      reads.signer = 0; reads.addr = 0; reads.signInputs = 0;
+      const r = await run();
+      each.push(`${r.ok}:${reads.signer}${reads.addr}${reads.signInputs}`);
+    }
+    ok(`Send, Propose, Attest and a key record each read the options' signer, its addr and its signInputs once, and sign (${each.join(" ")})`,
+      each.every((x) => x === "true:111"));
+  }
+
   // The signer's method runs with the signer as `this`: a signer that keeps its state on the instance signs.
   {
     class Held implements TxSigner {

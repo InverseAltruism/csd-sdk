@@ -368,6 +368,7 @@ console.log("isBytes and isBytesOf (a Uint8Array from any realm, nothing else, n
   const lookalikes: unknown[] = [
     new Uint16Array(32), new Int8Array(32), new Uint8ClampedArray(32), new DataView(new ArrayBuffer(32)), runInNewContext("new Uint16Array(32)"),
     named(new Uint16Array(32)), named(new Int8Array(32)), named(new Uint8ClampedArray(32)), dvNoCtor,
+    Object.defineProperty(new Uint16Array(32), Symbol.toStringTag, { value: "Uint8Array" }),
     { constructor: { name: "Uint8Array" }, length: 32, BYTES_PER_ELEMENT: 1 }, new Proxy(new Uint8Array(32), {}), [0, 1], "00", 32, null, undefined,
   ];
   ok("other typed arrays and DataViews, whatever their constructor says, a plain object, a proxy, an array, a string, a number, null: refused without a throw",
