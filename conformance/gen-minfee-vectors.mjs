@@ -40,7 +40,7 @@ const voided = (st, id) => st.events.some((e) => e.id === id && e.code === "FEE_
 
 // a token AAA of 1000 held by A, every record at the minimum
 const issuer = (ticker) => R.deploy({ ticker, decimals: 0, supply: "1000", mint: "issuer" });
-const roots = (h, fee = MIN_P) => [
+const roots = (h, fee) => [
   P(issuer("AAA"), h - 20, A, fee, { paid: { [T]: String(R.DEPLOY_FEE) } }),
   P(R.mint({ ticker: "AAA", amount: "1000" }), h - 19, A, fee),
 ];
@@ -69,12 +69,12 @@ stateCase("minfee-deploy-above-minimum", [P(issuer("FEE"), H, A, 100_000_000n, {
 // a bid that paid under the minimum is no bid
 {
   const b = P(R.bid({ want: { ticker: "AAA", amount: "5" }, give: { value: "1000" } }), H, B, MIN_P - 1n);
-  stateCase("minfee-bid-below-minimum", [...roots(H), b], H + 5, H, (s) => s.bids[b.id] === undefined && voided(s, b.id));
+  stateCase("minfee-bid-below-minimum", [...roots(H, MIN_P), b], H + 5, H, (s) => s.bids[b.id] === undefined && voided(s, b.id));
 }
 // a void offer locks nothing, and a fill paid on it delivers nothing
 {
   const o = P(csdOffer(), H, A, MIN_P - 1n);
-  const ev = [...roots(H), o];
+  const ev = [...roots(H, MIN_P), o];
   ev.push(X(o.id, H + 1, B, R.SCORE_FILL, MIN_A, { paid: { [A]: String(WANT), [T]: String(R.tradeFee(WANT, R.FEE_BPS_V16)) } }));
   stateCase("minfee-offer-below-minimum-fill-ignored", ev, H + 5, H,
     (s) => s.offers[o.id] === undefined && s.balances.AAA[A].available === "1000" && s.balances.AAA[B] === undefined && voided(s, o.id));
@@ -83,7 +83,7 @@ stateCase("minfee-deploy-above-minimum", [P(issuer("FEE"), H, A, 100_000_000n, {
 // ── an Attest: a fill and a cancel at the minimum apply, under it they are void ──
 {
   const o = P(csdOffer(), H, A, MIN_P);
-  const base = [...roots(H), o];
+  const base = [...roots(H, MIN_P), o];
   const pay = payFor(base, o.id, H);
   stateCase("minfee-fill-at-minimum", [...base, X(o.id, H + 1, B, R.SCORE_FILL, MIN_A, { paid: pay })], H + 5, H,
     (s) => s.offers[o.id].status === "filled" && s.balances.AAA[B].available === "10");
@@ -94,7 +94,7 @@ stateCase("minfee-deploy-above-minimum", [P(issuer("FEE"), H, A, 100_000_000n, {
 // a cancel that paid under the minimum leaves the offer open, to be filled (an untaken offer: a taker-bound one is a firm quote)
 {
   const o = P(R.offer({ give: { ticker: "AAA", amount: "10" }, want: { value: String(WANT), payto: A } }), H, A, MIN_P);
-  const base = [...roots(H), o];
+  const base = [...roots(H, MIN_P), o];
   const c = X(o.id, H + 1, A, R.SCORE_CANCEL, MIN_A - 1n);
   stateCase("minfee-cancel-below-minimum", [...base, c], H + 5, H, (s) => s.offers[o.id].status === "open" && voided(s, c.txid));
   stateCase("minfee-cancel-at-minimum", [...base, X(o.id, H + 1, A, R.SCORE_CANCEL, MIN_A)], H + 5, H, (s) => s.offers[o.id].status === "cancelled");
@@ -114,12 +114,14 @@ stateCase("minfee-deploy-above-minimum", [P(issuer("FEE"), H, A, 100_000_000n, {
 
 // ── no fee: taken below H and with H unnamed, not decided from H ──
 {
-  const ev = roots(H, undefined);
-  stateCase("minfee-absent-below-h", ev, H - 1, H, (s) => s.balances.AAA[A].available === "1000");
-  stateCase("minfee-absent-h-unnamed", [...ev, P(R.transfer({ ticker: "AAA", to: B, amount: "1" }), H + 1, A, undefined)], H + 5, null,
-    (s) => s.balances.AAA[B].available === "1");
-  errorCase("minfee-absent-propose-at-h", [...ev, P(R.transfer({ ticker: "AAA", to: B, amount: "1" }), H, A, undefined)], H + 5, H, "absent");
-  const o = P(csdOffer(), H - 5, A, undefined);
+  const ev = roots(H, undefined);                                  // fee-less, at H - 20 and H - 19
+  const xfer = (h) => P(R.transfer({ ticker: "AAA", to: B, amount: "1" }), h, A, undefined);
+  stateCase("minfee-absent-below-h", [...ev, xfer(H - 1)], H + 5, H, (s) => s.balances.AAA[B].available === "1");
+  stateCase("minfee-absent-h-unnamed", [...ev, xfer(H + 1)], H + 5, null, (s) => s.balances.AAA[B].available === "1");
+  errorCase("minfee-absent-propose-at-h", [...ev, xfer(H)], H + 5, H, "absent");
+  const o = P(R.offer({ give: { ticker: "AAA", amount: "10" }, want: { value: String(WANT), payto: A } }), H - 5, A, undefined);
+  stateCase("minfee-absent-attest-below-h", [...ev, o, X(o.id, H - 1, A, R.SCORE_CANCEL, undefined)], H + 5, H, (s) => s.offers[o.id].status === "cancelled");
+  errorCase("minfee-absent-attest-at-h", [...ev, o, X(o.id, H, A, R.SCORE_CANCEL, undefined)], H + 5, H, "absent");
   errorCase("minfee-absent-attest-above-h", [...ev, o, X(o.id, H + 3, A, R.SCORE_CANCEL, undefined)], H + 5, H, "absent");
   // nothing below activation is read, its fee neither
   stateCase("minfee-absent-below-activation-not-read", [P(issuer("OLD"), R.ACTIVATION_HEIGHT - 1, A, undefined)], R.ACTIVATION_HEIGHT + 5, 1,
@@ -128,7 +130,7 @@ stateCase("minfee-deploy-above-minimum", [P(issuer("FEE"), H, A, 100_000_000n, {
 
 // ── a fee that is not a decimal u64 is not taken, at any height ──
 for (const [label, fee] of [["leading-zero", "025000000"], ["negative", "-1"], ["empty", ""], ["exponent", "2.5e7"], ["hex", "0x17d7840"],
-  ["number", 25_000_000], ["null", null], ["two-to-the-64", "18446744073709551616"]]) {
+  ["number", 25_000_000], ["null", null], ["two-to-the-64", "18446744073709551616"], ["4301-digits", "1".repeat(4301)]]) {
   errorCase(`minfee-malformed-${label}`, [P(issuer("BAD"), H - 100, A, fee, { paid: { [T]: String(R.DEPLOY_FEE) } })], H, null, "malformed");
 }
 stateCase("minfee-largest-u64", [P(issuer("BIG"), H, A, "18446744073709551615", { paid: { [T]: String(R.DEPLOY_FEE) } })], H + 5, H, (s) => s.tokens.BIG !== undefined);
@@ -138,6 +140,12 @@ stateCase("minfee-largest-u64", [P(issuer("BIG"), H, A, "18446744073709551615", 
   stateCase("minfee-repeat-dropped-before-its-fee", [d, { ...d, fee: "not a fee" }], H + 5, H, (s) => s.tokens.DUP !== undefined);
 }
 
+// A case named for a missing fee holds an event without one, and one named for below H holds one at H - 1 that applies.
+for (const c of built) {
+  const feeless = c.events.filter((e) => !("fee" in e));
+  if (c.name.includes("absent") && feeless.length === 0) fails.push(`${c.name}: no event without a fee`);
+  if (c.name.endsWith("-below-h") && !(c.expect.state && feeless.some((e) => e.height === H - 1))) fails.push(`${c.name}: no fee-less event at H - 1 taken`);
+}
 if (fails.length) { for (const f of fails) console.error(`  EXPECTATION FAILED ${f}`); console.error(`\n${fails.length} failed: cases-minfee.json not written`); process.exit(1); }
 const path = new URL("../packages/cairnx/test/vectors/cases-minfee.json", import.meta.url);
 writeFileSync(path, `{"format":1,"generatedFrom":"conformance/gen-minfee-vectors.mjs; states from the shipping JS resolver, properties and errors by hand",\n"cases":[\n${built.map((c) => JSON.stringify(c)).join(",\n")}\n]}\n`);

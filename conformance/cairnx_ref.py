@@ -231,7 +231,7 @@ def record_void_by_fee(ev, pq_height):
             raise FeeUnknown("absent")
         return False
     f = ev["fee"]
-    if not isinstance(f, str) or AMOUNT_RE.fullmatch(f) is None or int(f) >= 1 << 64:
+    if not isinstance(f, str) or len(f) > 20 or AMOUNT_RE.fullmatch(f) is None or int(f) >= 1 << 64:
         raise FeeUnknown("malformed")
     return int(f) < (CONVENTION_MIN_FEE_PROPOSE if ev["kind"] == "propose" else CONVENTION_MIN_FEE_ATTEST)
 
