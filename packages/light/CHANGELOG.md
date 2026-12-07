@@ -4,6 +4,7 @@ Releases before 0.1.27 are recorded in the repo's `CONSENSUS_CHANGES.md`.
 
 ## 0.1.30 (unreleased)
 
+- `keyRecordCommitment` lives in csd-codec, which csd-slh's `verifyTx` also reads; csd-light re-exports it, unchanged.
 - The rules of the fork height H, given as `LightClient`'s option `pqHeight` (csd-codec `PQ_HEIGHT` when omitted,
   null until a release names it; explicit null keeps today's rules; a value that is not a height above 0 throws). From H a header's version must be 2 (live sync,
   `tryReorg`, seeds and restores); a fresh header may be at most 600 s ahead of the clock or exactly its parent's time

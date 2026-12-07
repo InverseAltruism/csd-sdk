@@ -2,6 +2,7 @@
 
 ## 0.1.24 (unreleased)
 
+- The address parser's `str::trim` twin is csd-codec's `rustTrim`, which csd-slh's `verifyTx` also reads; unchanged.
 - `recordAuthor` refuses an H of 0 (null, as for any H that is not a height above 0, csd-codec `isPqHeight`).
 - `recordAuthor` checks an old-form input 0 at every height: from the fork height the coin's owner alone is the
   author only when input 0 has the new form's shape (csd-codec `isNewSigArea`); before, any area gave the owner from H.

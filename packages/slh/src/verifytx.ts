@@ -11,7 +11,7 @@ import { addrFromPub, keyCommitment, newAddress, parseScriptSig, verifyDigest } 
 import { parseSigArea } from "./sigarea.js";
 import { verifyTxDigest } from "./sign.js";
 
-/** Every reason verifyTx refuses for, one per refusal the node makes, in the node's order of checks. The package
+/** Every reason verifyTx refuses for, one per refusal the node makes, grouped by the node's stages. The package
  *  README's table gives each one's rule. */
 export const TX_REFUSALS = [
   // Mempool admission, and a block for every transaction after its first.
@@ -39,8 +39,8 @@ export interface SpentCoin { readonly address: string; readonly value: bigint; r
 /**
  * Where a transaction is judged. `height`: the block it is judged for (a waiting transaction: the next block).
  * `pqHeight`: H, null while unnamed (csd-codec isPqHeight). `coins[i]`: the coin input i spends, null when there is
- * none. `keys`: an address's key record commitment (0x and 64 lower-case hex digits) for each address that has one at
- * this place in the chain; read from H only.
+ * none. `keys`: for each address that has a key record at this place in the chain, keyed by the address as a coin
+ * writes it, the record's commitment (0x and 64 lower-case hex digits); read from H only.
  */
 export interface VerifyTxContext {
   readonly height: number;
