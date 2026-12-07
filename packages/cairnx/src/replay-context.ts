@@ -5,7 +5,7 @@
 // ran, outside the other two applyOrder is no consistent order, so a sort of one block alone could order it differently
 // from resolve()'s sort of the whole stream. It refuses the rest, and the caller replays with resolve().
 import { isIndex } from "./events.js";
-import { applyOrder, createFold, eventId } from "./resolve.js";
+import { applyOrder, createFold, eventId, type ResolveOptions } from "./resolve.js";
 import { isChainHeight, type BidState, type CairnXState, type ChainEvent, type OfferState } from "./types.js";
 
 export type ReplayContextRefusalCode = "domain" | "order" | "tip" | "broken" | "sloppy";
@@ -41,9 +41,11 @@ export interface ReplayContext {
 // the fold, and a write the fold makes to one of them must throw (and break the context), not be dropped silently.
 const strictCode = (function (this: unknown) { return this === undefined; })();
 
-export function newReplayContext(): ReplayContext {
+/** `opts.pqHeight` is resolve()'s (csd-codec PQ_HEIGHT when omitted). An advance whose events hold a fee the fold cannot
+ *  take throws resolve()'s FeeUnknownError before it writes anything, so the caller can give the block again. */
+export function newReplayContext(opts: ResolveOptions = {}): ReplayContext {
   if (!strictCode) throw new ReplayContextRefusal("sloppy", "this build runs cairnx-core in sloppy mode, where a write to a frozen object is ignored");
-  const fold = createFold();
+  const fold = createFold({ pqHeight: opts.pqHeight });
   let height = -1;
   let broken = false;
   const live = () => { if (broken) throw new ReplayContextRefusal("broken", "the replay threw inside advance or stateAt; replay with resolve()"); };
@@ -64,6 +66,7 @@ export function newReplayContext(): ReplayContext {
         if (e.height <= height || e.height > toHeight) throw new ReplayContextRefusal("order", `event height ${e.height} is outside (${height}, ${toHeight}]`);
       }
       batch.sort(applyOrder);
+      fold.checkFees(batch);
       try {
         for (const e of batch) fold.apply(e);
       } catch (err) {

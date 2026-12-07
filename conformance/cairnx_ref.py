@@ -158,6 +158,11 @@ V29_HEIGHT = 88000
 FCLAIM_MAX_EPOCH_AHEAD = 2   # a grant may request an expiry at most this many epochs ahead (anti-squat; hold <= 89 blocks)
 FILL_TIP_MARGIN = 4          # client policy (NOT consensus): refuse to broadcast a fill within this many blocks of holdEnd (widened 2->4, Plan 70 R2 L1)
 RESERVED_NAMES = {"csd", "treasury", "admin", "official", "root", "www", "support"}
+# §42, the convention's minimum fee, at every height. Written from the text of §42: a record whose transaction paid
+# less than 0.25 CSD (a Propose) or 0.05 CSD (an Attest) is void; a fee given that is not a decimal u64 is not taken;
+# no fee is taken only below H, the fork height, where every node refuses such a transaction.
+CONVENTION_MIN_FEE_PROPOSE = 25_000_000
+CONVENTION_MIN_FEE_ATTEST = 5_000_000
 
 TICKER_RE = re.compile(r"^[A-Z][A-Z0-9]{2,11}$")
 ADDR_RE = re.compile(r"^0x[0-9a-f]{40}$")
@@ -209,6 +214,26 @@ def is_safe_int(n):
 # use; byte-identical for every canonical scanner value, converges instead of value-vs-throw otherwise.
 def _pt(v):
     return int(v) if isinstance(v, str) and AMOUNT_RE.fullmatch(v) else 0
+
+
+class FeeUnknown(ValueError):
+    """resolve() decides nothing on a record whose fee it cannot take (§42): `reason` is "absent" or "malformed"."""
+    def __init__(self, reason):
+        super().__init__(f"fee {reason}")
+        self.reason = reason
+
+def is_pq_height(h):
+    return h is None or (is_safe_int(h) and h > 0)
+
+def record_void_by_fee(ev, pq_height):
+    if "fee" not in ev:
+        if pq_height is not None and ev["height"] >= pq_height:
+            raise FeeUnknown("absent")
+        return False
+    f = ev["fee"]
+    if not isinstance(f, str) or AMOUNT_RE.fullmatch(f) is None or int(f) >= 1 << 64:
+        raise FeeUnknown("malformed")
+    return int(f) < (CONVENTION_MIN_FEE_PROPOSE if ev["kind"] == "propose" else CONVENTION_MIN_FEE_ATTEST)
 
 
 # ── record validation gate (mirror records.ts parseRecord) ──────────────────────────────────────────
@@ -393,7 +418,9 @@ def is_name_give(g): return isinstance(g.get("name"), str)
 def is_token_want(w): return isinstance(w.get("ticker"), str)
 
 # ── the full resolver: resolve(events, tip) → the canonical DATA surface per CONVENTION.md (no event log) ──
-def resolve(events, tip_height):
+def resolve(events, tip_height, pq_height=None):
+    if not is_pq_height(pq_height):
+        raise ValueError("pq_height must be None or a height above 0")
     def sort_key(e):
         ident = e["id"] if e["kind"] == "propose" else e["txid"]
         return (e["height"], 1 if e["kind"] == "attest" else 0, e["pos"], u16key(ident))
@@ -519,9 +546,11 @@ def resolve(events, tip_height):
 
     for ev in ordered:
         if ev["height"] < ACTIVATION_HEIGHT: continue
+        void_by_fee = record_void_by_fee(ev, pq_height)   # raises before this event changes anything
         if ev["height"] != pending_block[0]:
             apply_pending(); pending_block[0] = ev["height"]
         sweep_expired(ev["height"])
+        if void_by_fee: continue
         v11 = ev["height"] >= V11_HEIGHT
         v12 = ev["height"] >= V12_HEIGHT
         v15 = ev["height"] >= V15_HEIGHT
@@ -1313,7 +1342,13 @@ def main():
     if "records" in job:
         out["records"] = [record_keys_ok(r) for r in job["records"]]
     if "resolve" in job:
-        out["resolve"] = [canonical_state(resolve(j["events"], j["tipHeight"])) for j in job["resolve"]]
+        out["resolve"] = [canonical_state(resolve(j["events"], j["tipHeight"], j.get("pqHeight"))) for j in job["resolve"]]
+    if "resolveFee" in job:
+        # §42 over packages/cairnx/test/vectors/cases-minfee.json: the canonical state, or the reason no state is given.
+        out["resolveFee"] = []
+        for j in job["resolveFee"]:
+            try: out["resolveFee"].append(canonical_state(resolve(j["events"], j["tipHeight"], j.get("pqHeight"))))
+            except FeeUnknown as e: out["resolveFee"].append({"error": e.reason})
     if "parseFull" in job:
         # FULL parse_record cross-check (canonical uri + hash + the per-record schema): stronger than
         # the `records` job, which uses the simplified onlyKeys gate. Used by the nprofile vectors.

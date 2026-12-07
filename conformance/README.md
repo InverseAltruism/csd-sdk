@@ -36,6 +36,10 @@ this directory, only the JS implementation existed, so the contract was asserted
   below V11); an implementation of the earlier text fails each.
   Real-chain co-sign: `cairnx/scripts/conformance-crosslang.mjs` scans the live indexer and replays
   the ACTUAL on-chain event stream through both impls at every pinned height.
+- **`minfee-crosslang.mjs`:** CONVENTION §42, the minimum fee: the 28 cases of `cases-minfee.json`
+  (`gen-minfee-vectors.mjs`; each case gives H and expects a state or the reason no state is given) through both
+  implementations, and the committed corpus with each event's fee (`replay-corpus-fees.json`) at every pinned height:
+  the pinned state hashes, Python == JS, the same result as without fees, and 0 records void.
 - **`replay-corpus-crosslang.mjs`:** the same co-sign offline, over the committed on-chain corpus
   (`packages/cairnx/test/vectors/replay-corpus.json`, fclaim and V29 included): JS == Python and
   sha256(JS) == `replay-hashes.json` at every pinned height.

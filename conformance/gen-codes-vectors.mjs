@@ -444,6 +444,16 @@ Rec("profile-value-over-256-bytes", profRec({ url: "x".repeat(257) }), "RECORD_P
   Case("invalid-reserved-name", M + 5, [raw(R.canonicalJson(reserved), R.payloadHash(reserved), M, ["invalid", "RECORD_NAME_RESERVED"])]);
 }
 
+// ── the convention's minimum fee (§42, src/resolve.ts): a record whose transaction paid under it is void ──
+{
+  const paying = (item, txFee) => ({ ...item, event: { ...item.event, fee: String(txFee) } });
+  const MIN_P = R.CONVENTION_MIN_FEE_PROPOSE, MIN_A = R.CONVENTION_MIN_FEE_ATTEST;
+  Case("fee-at-minimum-propose", H + 5, [paying(P(issuer("FEE"), H, A, DEPLOYED, { paid: fee(R.DEPLOY_FEE) }), MIN_P)]);
+  Case("fee-below-minimum-propose", H + 5, [paying(P(issuer("FEE"), H, A, ["propose", "FEE_BELOW_MINIMUM"], { paid: fee(R.DEPLOY_FEE) }), MIN_P - 1n)]);
+  const o = paying(P(csdOffer(), M, A, ["offer", "OFFER_CREATED"]), MIN_P);
+  Case("fee-below-minimum-attest", M + 10, [tok("AAA", A, M - 10), o, paying(X(o, M + 1, A, R.SCORE_CANCEL, ["attest", "FEE_BELOW_MINIMUM"]), MIN_A - 1n)]);
+}
+
 // ── check every expectation against the built dist, then write ──
 const outcome = (code) => R.REASON_CODE_OUTCOME[code];
 const fails = [];
