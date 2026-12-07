@@ -44,6 +44,9 @@ console.log("the new form, a bound address:");
   check("another key than the record's: key-mismatch, and the verifier is not asked",
     reason(verifySiwcWithKeyRecord({ message, pub32: otherPub32, sig }, exp(bound, commitment, H - 10, unasked.v))) === "key-mismatch" && unasked.calls.length === 0);
   check("the record's key but a signature the verifier refuses: bad-signature", reason(verifySiwcWithKeyRecord({ message, pub32, sig: otherSig }, exp(bound, commitment, H - 10, s.v))) === "bad-signature");
+  const truthy: SlhSignInVerifier[] = [(() => Promise.resolve(true)) as unknown as SlhSignInVerifier, (() => 1) as unknown as SlhSignInVerifier, (() => "true") as unknown as SlhSignInVerifier];
+  check("a verifier that answers a promise of true, 1 or \"true\" is no verdict: bad-signature",
+    truthy.every((v) => reason(verifySiwcWithKeyRecord({ message, pub32, sig }, exp(bound, commitment, H - 10, v))) === "bad-signature"));
   check("a commitment given in upper case is the same record", verifySiwcWithKeyRecord({ message, pub32, sig }, exp(bound, commitment.toUpperCase().replace("0X", "0x"), H - 10, s.v)).ok);
   check("a key or signature not 0x and lower-case hex of its length: bad-key, bad-signature",
     reason(verifySiwcWithKeyRecord({ message, pub32: pub32.toUpperCase(), sig }, exp(bound, commitment, H, s.v))) === "bad-key" &&

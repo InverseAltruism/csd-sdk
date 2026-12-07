@@ -10,7 +10,7 @@ import {
   SLH_PUB_BYTES, SLH_SIG_BYTES, SLH_TX_CONTEXT, SCRIPTSIG_OLD_BYTES, SCRIPTSIG_OLD_TAG, SCRIPTSIG_OLD_PUB_TAG, SCRIPTSIG_NEW_TAG, isHeight, SCRIPTSIG_NEW_BYTES, SCRIPTSIG_SAME_TAG,
   KEY_RECORD_DOMAIN, KEY_RECORD_URI, KEY_RECORD_EXPIRY_MAX, KEY_COMMIT_TAG, hx, u64, utf8ToBytes,
   wtxid, sigTreeRoot, sigTreeRootOfEntries, sha256d, HEADER_VERSION_PQ, MAX_FUTURE_DRIFT_SECS_PQ, COINBASE_VERSION_PQ, COINBASE_FIXED_BYTES_PQ,
-  MAX_COINBASE_SCRIPTSIG_BYTES_PQ, PQ_HEIGHT, KEY_RECORDS_FROM, type Tx,
+  MAX_COINBASE_SCRIPTSIG_BYTES_PQ, PQ_HEIGHT, KEY_RECORDS_FROM, SLH_SIGNIN_CONTEXT, type Tx,
 } from "../src/index.js";
 import { sha256 } from "@noble/hashes/sha256";
 import { GOLDEN_HEADER, GOLDEN_TX, GOLDEN_POW, GOLDEN_GENESIS, TX_VECTORS, HEADER_VECTORS, LIVE_BLOCKS, KEY_RECORD_FIXED, KEY_RECORD_BINDING_TX, KEY_RECORD_KEYS, KEY_RECORD_NEW_FORM_SIG, SIG_TREE_RFC9162, PQ_BLOCK_PARAMS } from "@inversealtruism/csd-vectors";
@@ -243,6 +243,7 @@ eq("epochOf(V29 = 88,000) floors to 2,933", epochOf(88_000), 2_933);
   ok("KEY_RECORD_DOMAIN and KEY_RECORD_URI are the frozen topic and text bytes",
     hx(utf8ToBytes(KEY_RECORD_DOMAIN)) === F.topicBytes && hx(utf8ToBytes(KEY_RECORD_URI)) === F.textBytes && KEY_RECORD_URI.length === 17);
   ok("SLH_TX_CONTEXT is the frozen context bytes", hx(utf8ToBytes(SLH_TX_CONTEXT)) === F.txContextBytes);
+  ok("SLH_SIGNIN_CONTEXT is the 11 bytes of csd/siwc/v1", hx(utf8ToBytes(SLH_SIGNIN_CONTEXT)) === "0x6373642f736977632f7631");
   ok("the frozen expiry encodes as its 8 bytes; KEY_RECORD_EXPIRY_MAX is 2^32 - 1", hx(u64(F.expiry)) === F.expiryBytes && KEY_RECORD_EXPIRY_MAX === 2 ** 32 - 1);
   ok("SLH-DSA-SHA2-128s lengths: a 32-byte key (the frozen keys) and a 7,856-byte signature",
     SLH_PUB_BYTES === 32 && KEY_RECORD_KEYS.every((k) => hb(k.pub32).length === SLH_PUB_BYTES) && SLH_SIG_BYTES === 7_856);
@@ -285,8 +286,8 @@ eq("epochOf(V29 = 88,000) floors to 2,933", epochOf(88_000), 2_933);
   const ok = (n: string, c: boolean) => eq(n, c, true);
   ok("PQ_HEIGHT and KEY_RECORDS_FROM are null while the node names neither", PQ_HEIGHT === null && KEY_RECORDS_FROM === null);
   const k = KEY_RECORDS_FROM as number | null, h = PQ_HEIGHT as number | null;
-  ok("a named K is a height above 0; a named H needs a named K at or below it",
-    (k === null || (isHeight(k) && k > 0)) && (h === null || (isHeight(h) && k !== null && k <= h)));
+  ok("K and H are named together (a node reports K only with H): both null, or K a height above 0 at or below H",
+    (k === null) === (h === null) && (k === null || (isHeight(k) && k > 0 && isHeight(h) && k <= h)));
 }
 
 console.log(`\n${fail === 0 ? "ALL PASS" : "FAILURES"}: ${pass} passed, ${fail} failed`);

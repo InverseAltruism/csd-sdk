@@ -35,6 +35,8 @@ ok("the signature verifies under the sign-in context, and is pure FIPS 205 under
 const r = verifySiwcWithKeyRecord({ message, pub32, sig: hx(s) }, expected);
 ok("verifySiwcWithKeyRecord with csd-slh's verifier: ok, keyForm new, from H", r.ok && r.keyForm === "new" && r.account === address);
 ok("it is no transaction signature: verifyTxDigest refuses it", verifyTxDigest(digest, s, key.publicKey) === false);
+const s2 = signSignInDigest(digest, key.secretKey);
+ok("hedged: a second sign-in over the same digest with the same key differs, and both verify", hx(s2) !== hx(s) && verifySignInDigest(digest, s2, key.publicKey));
 
 console.log("a transaction signature over the same 32 bytes is no sign-in:");
 const t = signTxDigest(digest, key.secretKey);

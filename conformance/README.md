@@ -75,7 +75,7 @@ this directory, only the JS implementation existed, so the contract was asserted
 - **`pqblock-crosslang.mjs`:** the block rule of the post-quantum height that a reader checks: RFC 9162's tree over
   csd-vectors' reference entries and 60 seeded random entry lists, a block's signature root over 40 seeded random
   blocks, and the coinbase rule of H (a coinbase of version 1, a signature area of 41 to 256 bytes, the height, the
-  version byte, the root) over 64 honest and broken coinbases, through csd-codec `sigTreeRootOfEntries` and
+  version byte, the root) over 65 honest and broken coinbases, through csd-codec `sigTreeRootOfEntries` and
   `sigTreeRoot`, csd-light `bindBlockTxs` and `pqblock_ref.py`, written from the node's rule, which reads each
   transaction from its bytes.
 - **`gen-codes-vectors.mjs`** (JavaScript only, not a cross-language job): writes

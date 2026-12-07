@@ -58,6 +58,9 @@ for (let k = 0; k < 30; k++) {
   add("an area of 257 bytes", [coinbase(areaOf(H, root, 216)), ...rest], H, "area-length");
   add("an area of 256 bytes", [coinbase(areaOf(H, root, 215)), ...rest], H, "ok");
   add("the first transaction not a coinbase", [...rest], H, "not-coinbase");
+  const twoIn = coinbase(areaOf(H, root));
+  twoIn.inputs.push({ prevTxid: hx(rbytes(32)), vout: 0, scriptSig: "0x" });
+  add("a coinbase with a second input", [twoIn, ...rest], H, "not-coinbase");
   add("a coinbase alone", [coinbase(areaOf(H, SIG_TREE_RFC9162.empty))], H, "ok");
 }
 const key = (r) => r.ok ? "ok" : /not a coinbase/.test(r.reason) ? "not-coinbase" : /coinbase's version is/.test(r.reason) ? "coinbase-version"

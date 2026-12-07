@@ -157,6 +157,10 @@ const tamper = (json: RpcTxJson[]) => json.map((j, i) => i === 1 ? { ...j, input
   ok("a coinbase version byte of 2 is refused", refused(bind(v2.json, v2.verified), /version byte is 2, not 1/));
   const txv2 = block(coinbase(areaOf(BH, honestRoot), 2));
   ok("a coinbase transaction of version 2 is refused", refused(bind(txv2.json, txv2.verified), /coinbase's version is 2, not 1/));
+  const twoIn = coinbase(areaOf(BH, honestRoot));
+  twoIn.inputs.push({ prevTxid: leTxid(9), vout: 0, scriptSig: "0x" });
+  const cbTwo = block(twoIn);
+  ok("a coinbase with a second input is refused at H", refused(bind(cbTwo.json, cbTwo.verified), /tx 0 is not a coinbase/));
   const noCb = block(a, [b]);
   ok("a block whose first transaction is not a coinbase is refused at H", refused(bind(noCb.json, noCb.verified), /tx 0 is not a coinbase/));
   for (const badH of [0, -1, "200000"]) ok(`bindBlockTxs refuses H ${JSON.stringify(badH)}`, /H must be a height above 0 or null/.test(errOf(() => bindBlockTxs(good.json, good.verified, badH as never))));

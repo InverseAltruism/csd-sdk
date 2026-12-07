@@ -92,11 +92,12 @@ applies only when the caller names H, and with H null (every default) no byte, v
   `parseSigArea` now uses the same shape test.
 - csd-codec: `PQ_HEIGHT` and `KEY_RECORDS_FROM`, H and K, both `null` until the node release that names them: the one
   home a caller takes over any server's value once set. The readers still take H and K as arguments; the codec's test
-  holds them to a pair a node build can have (K above 0, H named only with K at or below it), and csd-light's test
+  holds them to a pair a node reports (both null, or both named with K above 0 and at most H: a node gives K only with
+  H), and csd-light's test
   passes them to the light client, the key-record fold and the block bind.
 - conformance: `pqblock_ref.py`, an independent standard-library reference of the tree, a block's root from each
   transaction's bytes and the coinbase rule read from the coinbase's bytes, run by `pqblock-crosslang.mjs` in
-  `test:crosslang` over the reference entries, 60 random entry lists, 40 random blocks and 64 coinbase cases.
+  `test:crosslang` over the reference entries, 60 random entry lists, 40 random blocks and 65 coinbase cases.
 - H gets one rule and one default: csd-codec `isPqHeight` (null, or a height above 0, since K is above 0 and at most H)
   is checked by csd-light, csd-crypto `recordAuthor`, csd-siwc and cairnx-replica, all of which refuse an H of 0, and
   `LightClient`, `bindBlockTxs`, `bindBlockBody`, the replica's `bindServed`, `readBound` and Scanner take csd-codec
