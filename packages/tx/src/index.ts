@@ -1,7 +1,8 @@
 // @inversealtruism/csd-tx: Compute Substrate transaction builder. p2pkh-only (no scripts), so far simpler
 // than Bitcoin: one sighash signs ALL inputs (CSD blanks every input in the sighash), change
 // always returns to the sender. Coin selection is hardened against a hostile/buggy RPC.
-import { type Tx, type TxOutput, type App, serialize, txid, sighash, isWellFormedUtf16, strip0x, hb, MAX_TX_INPUTS, MAX_TX_OUTPUTS, MAX_DOMAIN_BYTES, MAX_URI_BYTES, MIN_FEE_PROPOSE, MIN_FEE_ATTEST, KEY_RECORD_DOMAIN, KEY_RECORD_URI, KEY_RECORD_EXPIRY_MAX, epochOf, isHeight, isPqHeight, PQ_HEIGHT, COINBASE_MATURITY, MIN_OUTPUT_VALUE, DEFAULT_MIN_FEE_TX, rulesFeeFloor, nodeFeeFloor } from "@inversealtruism/csd-codec";
+import { type Tx, type TxOutput, type App, serialize, txid, sighash, isWellFormedUtf16, strip0x, hb, MAX_TX_INPUTS, MAX_TX_OUTPUTS, MAX_DOMAIN_BYTES, MAX_URI_BYTES, MIN_FEE_PROPOSE, MIN_FEE_ATTEST, KEY_RECORD_DOMAIN, KEY_RECORD_URI, KEY_RECORD_EXPIRY_MAX, epochOf, isHeight, isPqHeight, PQ_HEIGHT, COINBASE_MATURITY, MIN_OUTPUT_VALUE, MAX_TX_BYTES, SCRIPTSIG_OLD_BYTES, rulesFeeFloor, nodeFeeFloor } from "@inversealtruism/csd-codec";
+import { LEAST_CHANGE, pricedTake, shapeOf } from "./price.js";
 import { addrFromPriv, addrFromScriptPubkey, signDigest, buildScriptSig, isValidAddr, keyCommitment } from "@inversealtruism/csd-crypto";
 
 export interface Utxo { txid: string; vout: number; value: number; confirmations?: number; coinbase?: boolean }
@@ -25,10 +26,7 @@ function rulesAt(at: BuildAt): { pq: boolean } | { error: string } {
   return { pq: height >= h };
 }
 
-/** From H the least change a builder keeps: a node's default flat price and the output floor together (csd-codec
- *  DEFAULT_MIN_FEE_TX + MIN_OUTPUT_VALUE, 110,000 base units), so the change can later be spent alone at that price.
- *  Smaller change is added to the fee, except where the change is the transaction's one output. */
-export const LEAST_CHANGE = DEFAULT_MIN_FEE_TX + MIN_OUTPUT_VALUE;
+export { LEAST_CHANGE } from "./price.js";
 
 /**
  * Greedy largest-first coin selection. Prefers mature non-coinbase coins; HARDENED against a
@@ -53,8 +51,29 @@ export function selectInputs(utxos: Utxo[], need: number, exclude?: ReadonlySet<
 
 /** selectInputs under known rules: `pq` when the rules from H bind the transaction. */
 function select(utxos: Utxo[], need: number, exclude: ReadonlySet<string> | undefined, pq: boolean): Selection | null {
+  const take = (pool: Utxo[]): Selection | null => {
+    const inputs: { txid: string; vout: number; value: number }[] = []; let total = 0;
+    for (const x of [...pool].sort((a, b) => Number(b.value) - Number(a.value))) {
+      const v = Number(x.value); total += v;
+      if (!Number.isSafeInteger(total)) return null;
+      inputs.push({ txid: x.txid, vout: Number(x.vout), value: v });
+      if (inputs.length > MAX_TX_INPUTS) return null;
+      if (total >= need) return { inputs, total };
+    }
+    return null;
+  };
+  return inPools(spendable(utxos, exclude, pq), take);
+}
+
+/** selectInputs' two pools in its order: the coins that are not block rewards, then every coin. */
+function inPools<T>(coins: Utxo[], take: (pool: Utxo[]) => T | null): T | null {
+  return take(coins.filter((x) => !x.coinbase)) ?? take(coins);
+}
+
+/** The coins selectInputs may spend, each once. */
+function spendable(utxos: Utxo[], exclude: ReadonlySet<string> | undefined, pq: boolean): Utxo[] {
   const seen = new Set<string>();
-  const confirmed = utxos.filter((x) => {
+  return utxos.filter((x) => {
     // maturity gate: an immature/0-conf coin is unspendable. Use Number.isFinite so a hostile RPC
     // returning confirmations:"abc"→NaN or "1e9999"→Infinity (NaN<1 and Infinity<1 are both false)
     // can't slip an unconfirmed coin past the filter (audit L4).
@@ -70,18 +89,6 @@ function select(utxos: Utxo[], need: number, exclude: ReadonlySet<string> | unde
     if (seen.has(key)) return false; seen.add(key);
     return true;
   });
-  const take = (pool: Utxo[]): Selection | null => {
-    const inputs: { txid: string; vout: number; value: number }[] = []; let total = 0;
-    for (const x of [...pool].sort((a, b) => Number(b.value) - Number(a.value))) {
-      const v = Number(x.value); total += v;
-      if (!Number.isSafeInteger(total)) return null;
-      inputs.push({ txid: x.txid, vout: Number(x.vout), value: v });
-      if (inputs.length > MAX_TX_INPUTS) return null;
-      if (total >= need) return { inputs, total };
-    }
-    return null;
-  };
-  return take(confirmed.filter((x) => !x.coinbase)) ?? take(confirmed);
 }
 
 /** Exact serialized byte size of a tx (deterministic: no scripts/witness). */
@@ -172,12 +179,12 @@ export type SignWith = { priv: string; signer?: undefined } | { signer: TxSigner
 /** The signer a builder uses and the owner it requires of every coin, or why there is none. A supplied signer's coins
  *  must pay its own address (canonical); the curve key of `priv` requires none, as the node checks its coins against
  *  that key. A bad `priv` throws here, as addrFromPriv always has. */
-function signerOf(p: SignWith): { signer: TxSigner; owner: string | undefined } | { error: string } {
+function signerOf(p: SignWith): { signer: TxSigner; owner: string | undefined; areas?: readonly [number, number] } | { error: string } {
   const { priv, signer } = p as { priv?: unknown; signer?: unknown };
   if (priv !== undefined && signer !== undefined) return { error: "pass priv or signer, not both" };
   if (signer === undefined) {
     if (typeof priv !== "string") return { error: "a builder needs priv (a secp256k1 key) or signer" };
-    return { signer: curveSigner(priv), owner: undefined };
+    return { signer: curveSigner(priv), owner: undefined, areas: [SCRIPTSIG_OLD_BYTES, SCRIPTSIG_OLD_BYTES] };
   }
   const s = signer as Partial<TxSigner> | null;
   const sign = s?.signInputs, addr = s?.addr;
@@ -254,12 +261,12 @@ function assemble(sel: Selection, total: number, outs: TxOutput[], sumOut: numbe
     return { ok: false, error: `fee ${fee} exceeds the max-fee backstop (${cap}); pass maxFee to override if this is intentional` };
   }
   if (pq && outs.length === 0 && change < MIN_OUTPUT_VALUE)
-    return { ok: false, error: `the change of ${change} base units is the transaction's one output, and from the fork height an output holds at least ${MIN_OUTPUT_VALUE}: it needs another coin. Nothing was signed.` };
+    return { ok: false, error: `the change of ${change} base units is the transaction's one output, and from the fork height an output holds at least ${MIN_OUTPUT_VALUE}: it needs another coin. No transaction was signed.` };
   if (pq && outs.length > 0 && change > 0 && change < LEAST_CHANGE) {
     // Change under the least change goes to the fee, within the backstop; past it, change that is a valid output stays.
     if (paid + change <= cap) { paid += change; change = 0; }
     else if (change < MIN_OUTPUT_VALUE)
-      return { ok: false, error: `the change of ${change} base units is under the output floor of ${MIN_OUTPUT_VALUE}, and added to the fee it passes the max-fee backstop (${cap}). Nothing was signed.` };
+      return { ok: false, error: `the change of ${change} base units is under the output floor of ${MIN_OUTPUT_VALUE}, and added to the fee it passes the max-fee backstop (${cap}). No transaction was signed.` };
   }
   const outputs: TxOutput[] = [...outs];
   if (change > 0) outputs.push({ value: change, scriptPubkey: signer.addr });
@@ -279,6 +286,7 @@ function assemble(sel: Selection, total: number, outs: TxOutput[], sumOut: numbe
     return { ok: false, error: `fee ${paid} below the node feerate floor (need ≥ ${Math.ceil(bytes / 1_000_000)} for a ${bytes}-byte tx)` };
   }
   if (!pq) return { ok: true, ...signed, change, inTotal: total, fee };
+  if (bytes > MAX_TX_BYTES) return { ok: false, error: `the signed transaction is ${bytes} bytes, over MAX_TX_BYTES (${MAX_TX_BYTES}): the node refuses it` };
   // From H the floor is of the final shape, signatures and the change decision included.
   const floor = rulesFeeFloor(bytes), price = nodeFeeFloor(bytes);
   if (paid < floor) return { ok: false, error: `fee ${paid} is below the rules' floor of ${floor} for this ${bytes}-byte transaction from the fork height` };
@@ -292,9 +300,18 @@ function selectAndAssemble(utxos: Utxo[], outs: TxOutput[], fee: number, app: Ap
   const v = validateOuts(outs, fee, maxFee, pq, false);
   if ("ok" in v) return v;
   if ((key as { signer?: unknown }).signer !== undefined) return { ok: false, error: "a signer needs a Verified builder, whose verifier names each coin's owner; this builder takes priv" };
-  const sel = select(utxos, needOf(outs, v.sumOut, fee, pq), undefined, pq);
+  const need = needOf(outs, v.sumOut, fee, pq);
+  let sel = select(utxos, need, undefined, pq);
   if (!sel) return { ok: false, error: "insufficient confirmed balance for outputs + fee" };
+  if (strandedChange(sel.total, outs, v.sumOut, fee, maxFee, pq)) sel = select(utxos, need + MIN_OUTPUT_VALUE, undefined, pq) ?? sel;
   return assemble(sel, sel.total, outs, v.sumOut, fee, app, curveSigner(key.priv), maxFee, pq);
+}
+
+/** From H, whether `total` leaves change that is under the output floor and cannot go to the fee within the backstop,
+ *  which assemble refuses: a builder selects once more for MIN_OUTPUT_VALUE more before it does. */
+function strandedChange(total: number, outs: TxOutput[], sumOut: number, fee: number, maxFee: number | undefined, pq: boolean): boolean {
+  const change = total - sumOut - fee;
+  return pq && outs.length > 0 && change > 0 && change < MIN_OUTPUT_VALUE && fee + change > (maxFee ?? feeCap(total));
 }
 
 /** Callback that verifies the REAL value of each selected input against the chain (fail-closed). */
@@ -308,20 +325,19 @@ export type InputVerifier = (inputs: { txid: string; vout: number }[]) => Promis
 /** Max exclude-and-retry rounds when the verifier names bad inputs (mirrors the wallet's node.ts). */
 const MAX_SELECT_ROUNDS = 3;
 
-/** Shared select + verify with exclude-and-retry. Returns the selection + VERIFIED total, or an error. With `owner`
- *  (a signer's address, canonical), every selected coin must pay it by the verifier's `owners`: a coin of another
- *  address is excluded like an unverifiable one, and a verifier that names no owners signs nothing. */
+/** Shared select + verify with exclude-and-retry. `pick` selects by reported values from the coins not excluded.
+ *  Returns the selection + VERIFIED total, or an error. With `owner` (a signer's address, canonical), every selected
+ *  coin must pay it by the verifier's `owners`: a coin of another address is excluded like an unverifiable one, and a
+ *  verifier that names no owners signs nothing. */
 async function selectAndVerify(
-  utxos: Utxo[],
-  need: number,
+  pick: (exclude: ReadonlySet<string>) => Selection | null,
   verify: InputVerifier,
   owner: string | undefined,
-  pq: boolean,
 ): Promise<{ sel: Selection; total: number } | { error: string }> {
   const exclude = new Set<string>();
   let foreign = 0;
   for (let round = 0; ; round++) {
-    const sel = select(utxos, need, exclude, pq);          // selection by REPORTED values
+    const sel = pick(exclude);          // selection by REPORTED values
     // M1 QC: after exclusions a short remainder must not report a bare "insufficient confirmed
     // balance": the user's displayed balance contradicts it. Name the excluded coins.
     if (!sel) return { error: exclude.size > 0
@@ -347,29 +363,71 @@ async function selectAndVerify(
   }
 }
 
-/** The most selections a Verified builder makes to settle a fee it computes. */
-const MAX_FEE_ROUNDS = 6;
-
-/** The Verified builders' common path: select by reported values, verify, assemble from the verified total. From H a
- *  `fee` left undefined is a node's default price for the final shape (csd-codec nodeFeeFloor): the coins, the change
- *  and the signatures fix the size and the size the price, so the fee is raised and the coins selected again until
- *  the transaction pays the price of its own bytes, in MAX_FEE_ROUNDS selections at most. */
+/** The Verified builders' common path: select by reported values, verify, assemble from the verified total. With
+ *  no `fee` (a send or a key record from H) the fee is computedFee's. */
 async function verifiedBuild(
   p: { utxos: Utxo[]; verify: InputVerifier }, outs: TxOutput[], sumOut: number, fee: number | undefined, app: App,
-  so: { signer: TxSigner; owner: string | undefined }, maxFee: number | undefined, pq: boolean,
+  so: { signer: TxSigner; owner: string | undefined; areas?: readonly [number, number] }, maxFee: number | undefined, pq: boolean,
 ): Promise<BuildResult> {
-  let f = fee ?? DEFAULT_MIN_FEE_TX;
-  for (let round = 0; ; round++) {
-    const sv = await selectAndVerify(p.utxos, needOf(outs, sumOut, f, pq), p.verify, so.owner, pq);
-    if ("error" in sv) return { ok: false, error: sv.error };
-    const r = assemble(sv.sel, sv.total, outs, sumOut, f, app, so.signer, maxFee, pq);
-    if (fee !== undefined || !r.ok || r.tx === undefined) return r;
-    const price = nodeFeeFloor(serialize(r.tx).length);
-    if ((r.fee ?? 0) >= price) return r;
-    if (round >= MAX_FEE_ROUNDS - 1)
-      return { ok: false, error: `the fee did not settle at a node's default price in ${MAX_FEE_ROUNDS} selections (last ${f}, the transaction asks ${price}); pass fee. Nothing was signed.` };
-    f = price;
+  if (fee === undefined) return computedFee(p, outs, sumOut, app, so, maxFee, pq);
+  const need = needOf(outs, sumOut, fee, pq);
+  let sv = await selectAndVerify((ex) => select(p.utxos, need, ex, pq), p.verify, so.owner);
+  if ("error" in sv) return { ok: false, error: sv.error };
+  if (strandedChange(sv.total, outs, sumOut, fee, maxFee, pq)) {
+    const more = await selectAndVerify((ex) => select(p.utxos, need + MIN_OUTPUT_VALUE, ex, pq), p.verify, so.owner);
+    if (!("error" in more)) sv = more;
   }
+  return assemble(sv.sel, sv.total, outs, sumOut, fee, app, so.signer, maxFee, pq);
+}
+
+const DRY_DIGEST = `0x${"00".repeat(32)}`;
+
+/** The signature areas' lengths a signer writes, on a first input and on a later one: known for the curve signer of
+ *  `priv`, else measured once by asking the signer for two areas over a digest of zeros, which signs no transaction. */
+function areasOf(so: { signer: TxSigner; areas?: readonly [number, number] }): readonly [number, number] | { error: string } {
+  if (so.areas) return so.areas;
+  let a: unknown;
+  try { a = so.signer.signInputs(DRY_DIGEST, 2); }
+  catch (e) { return { error: `no transaction was signed: the signer failed to give its areas' lengths (${e instanceof Error ? e.message : String(e)})` }; }
+  if (!Array.isArray(a) || a.length !== 2 || !a.every((x) => typeof x === "string" && AREA_HEX.test(x)))
+    return { error: "the signer must return one 0x-hex signature area for each of the 2 inputs asked for its areas' lengths" };
+  return [(a[0].length - 2) / 2, (a[1].length - 2) / 2];
+}
+
+/**
+ * From H, the fee of a send or key record whose caller gives none: a node's default price for the transaction's own
+ * bytes, found from its shape before signing (price.ts pricedTake over every coin selectInputs may spend, largest
+ * first, a mature block reward a coin like any other; the change output
+ * kept at LEAST_CHANGE or more, or dropped and the remainder added to the fee). The coins are then verified and the
+ * transaction signed once; if the verified values or the signer's areas give other bytes than the shape and the fee
+ * no longer pays their price, no transaction is returned.
+ */
+async function computedFee(
+  p: { utxos: Utxo[]; verify: InputVerifier }, outs: TxOutput[], sumOut: number, app: App,
+  so: { signer: TxSigner; owner: string | undefined; areas?: readonly [number, number] }, maxFee: number | undefined, pq: boolean,
+): Promise<BuildResult> {
+  const areas = areasOf(so);
+  if ("error" in areas) return { ok: false, error: areas.error };
+  const shape = shapeOf(outs, app, areas), sole = outs.length === 0;
+  const cap = (total: number) => maxFee ?? feeCap(total);
+  const fees = new Map<Selection, number>();
+  const pick = (ex: ReadonlySet<string>): Selection | null => {
+    const coins = spendable(p.utxos, ex, pq).map((x) => ({ txid: x.txid, vout: Number(x.vout), value: Number(x.value) }));
+    const r = pricedTake(coins, shape, sumOut, sole, cap);
+    if (!r) return null;
+    const sel = { inputs: r.inputs, total: r.total };
+    fees.set(sel, r.fee);
+    return sel;
+  };
+  const sv = await selectAndVerify(pick, p.verify, so.owner);
+  if ("error" in sv) return { ok: false, error: sv.error === "insufficient confirmed balance for outputs + fee" ? "insufficient confirmed balance for outputs and a node's default price of the transaction's bytes" : sv.error };
+  const fee = fees.get(sv.sel)!;
+  const r = assemble(sv.sel, sv.total, outs, sumOut, fee, app, so.signer, maxFee, pq);
+  if (!r.ok || r.tx === undefined) return r;
+  const price = nodeFeeFloor(serialize(r.tx).length);
+  if ((r.fee ?? 0) < price)
+    return { ok: false, error: `the computed fee ${r.fee} does not pay a node's default price ${price} for the signed transaction's bytes (its verified coins or its signer's areas differ from what it was computed for); pass fee. No transaction was returned.` };
+  return r;
 }
 
 /**
@@ -379,7 +437,8 @@ async function verifiedBuild(
  * and computes change from the VERIFIED total. A hostile/buggy RPC that under-reports an input can no
  * longer make change too small and silently burn the difference as an implicit fee. Fail-CLOSED: if any
  * source can't be verified, or the verified total is short, it returns an error and signs nothing.
- * RPC-facing callers (wallet, cairn-sdk) should prefer this over the pure `buildSend`.
+ * RPC-facing callers (wallet, cairn-sdk) should prefer this over the pure `buildSend`. From H a `fee` left out is a
+ * node's default price of the transaction's shape (computedFee).
  */
 export async function buildSendVerified(p: { outputs: { to: string; value: number }[]; fee?: number; utxos: Utxo[]; verify: InputVerifier; maxFee?: number } & BuildAt & SignWith): Promise<BuildResult> {
   const rules = rulesAt(p);
@@ -441,7 +500,10 @@ const proposeCapError = (domain: string, uri: string): string | null => {
   return null;
 };
 
-/** Build + sign a Propose. Optional `outputs` ride in the SAME tx (atomic payment + record). `maxFee` overrides the backstop. */
+/** Build + sign a Propose. Optional `outputs` ride in the SAME tx (atomic payment + record). `maxFee` overrides the backstop.
+ *  The record builders take the caller's fee at every height: at least MIN_FEE_PROPOSE (MIN_FEE_ATTEST) below H, at
+ *  least the rules' floor from H (csd-codec rulesFeeFloor). A `cairnx:v1` record pays the convention's minimum,
+ *  cairnx-core CONVENTION_MIN_FEE_PROPOSE (CONVENTION_MIN_FEE_ATTEST), which these builders do not check. */
 export function buildPropose(p: { domain: string; payloadHash: string; uri: string; expiresEpoch: number; fee: number; utxos: Utxo[]; priv: string; outputs?: { to: string; value: number }[]; maxFee?: number } & BuildAt): BuildResult {
   const rules = rulesAt(p);
   if ("error" in rules) return { ok: false, error: rules.error };
@@ -454,7 +516,8 @@ export function buildPropose(p: { domain: string; payloadHash: string; uri: stri
 }
 
 /**
- * Build + sign an Attest (fee = weight). Optional `outputs` ride in the SAME tx (atomic DvP).
+ * Build + sign an Attest (fee = weight). Optional `outputs` ride in the SAME tx (atomic DvP). The fee is the caller's,
+ * as buildPropose's.
  * Here the fee IS the user's deliberate attestation weight (stake) and is the SIGNED fee, so the
  * default backstop is the generous max(explicit weight, cap): the explicit weight is always
  * honored as intent, and any larger implied burn (e.g. from an under-reporting RPC) is still caught
@@ -478,14 +541,21 @@ export function buildAttest(p: { proposalId: string; score: number; confidence: 
 }
 
 /**
- * F9-C: the input-value-VERIFIED Propose (the UTXO-VALUE-1 fund-burn cure applied to a money-out board
+ * F9-C: the input-value-VERIFIED Propose (the fee is the caller's, as buildPropose's; the UTXO-VALUE-1 fund-burn cure applied to a money-out board
  * post). Mirrors buildSendVerified: select by REPORTED utxo values, VERIFY the selected inputs' real value
  * against the chain via `verify` (fail-closed), then assemble the Propose from the VERIFIED total, so an
  * under-reporting/lying RPC can no longer collapse change and burn the surplus as an implicit fee. Optional
  * `outputs` ride in the SAME tx (atomic fee-bearing record / DvP). Same fee-floor + max-fee-backstop checks
  * as the pure `buildPropose`. RPC-facing callers (the cairn server-post + treasury paths) should prefer this.
  */
-export async function buildProposeVerified(p: { domain: string; payloadHash: string; uri: string; expiresEpoch: number; fee?: number; utxos: Utxo[]; verify: InputVerifier; outputs?: { to: string; value: number }[]; maxFee?: number } & BuildAt & SignWith): Promise<BuildResult> {
+export async function buildProposeVerified(p: ProposeArgs<number>): Promise<BuildResult> {
+  return proposeVerified(p, false);
+}
+
+type ProposeArgs<Fee> = { domain: string; payloadHash: string; uri: string; expiresEpoch: number; fee: Fee; utxos: Utxo[]; verify: InputVerifier; outputs?: { to: string; value: number }[]; maxFee?: number } & BuildAt & SignWith;
+
+/** buildProposeVerified; with `computed` (the key record), from H a fee left undefined is computedFee's. */
+async function proposeVerified(p: ProposeArgs<number | undefined>, computed: boolean): Promise<BuildResult> {
   const rules = rulesAt(p);
   if ("error" in rules) return { ok: false, error: rules.error };
   if (!rules.pq && (p.fee as number) < MIN_FEE_PROPOSE) return { ok: false, error: `propose fee must be ≥ ${MIN_FEE_PROPOSE} (0.25 CSD)` };
@@ -493,7 +563,7 @@ export async function buildProposeVerified(p: { domain: string; payloadHash: str
   if (capErr) return { ok: false, error: capErr };
   const outs = valueOuts(p.outputs);
   if ("error" in outs) return { ok: false, error: outs.error };
-  const v = validateOuts(outs, p.fee, p.maxFee, rules.pq, rules.pq);
+  const v = validateOuts(outs, p.fee, p.maxFee, rules.pq, computed && rules.pq);
   if ("ok" in v) return v;
   const so = signerOf(p);
   if ("error" in so) return { ok: false, error: so.error };
@@ -501,21 +571,21 @@ export async function buildProposeVerified(p: { domain: string; payloadHash: str
 }
 
 /**
- * F9-C: the input-value-VERIFIED Attest (fee = weight). Mirrors buildProposeVerified; the attest weight is
+ * F9-C: the input-value-VERIFIED Attest (fee = weight, the caller's, as buildPropose's). Mirrors buildProposeVerified; the attest weight is
  * the user's deliberate stake so the default backstop honors it (max(weight, backstop)), while change is
  * still computed from the RPC-VERIFIED input total so a lying RPC can't burn the surplus. Optional `outputs`
  * ride in the SAME tx (atomic DvP). Same score/confidence + fee-floor checks as the pure `buildAttest`.
  */
-export async function buildAttestVerified(p: { proposalId: string; score: number; confidence: number; fee?: number; utxos: Utxo[]; verify: InputVerifier; outputs?: { to: string; value: number }[]; maxFee?: number } & BuildAt & SignWith): Promise<BuildResult> {
+export async function buildAttestVerified(p: { proposalId: string; score: number; confidence: number; fee: number; utxos: Utxo[]; verify: InputVerifier; outputs?: { to: string; value: number }[]; maxFee?: number } & BuildAt & SignWith): Promise<BuildResult> {
   const rules = rulesAt(p);
   if ("error" in rules) return { ok: false, error: rules.error };
-  if (!rules.pq && (p.fee as number) < MIN_FEE_ATTEST) return { ok: false, error: `attest fee must be ≥ ${MIN_FEE_ATTEST} (0.05 CSD)` };
+  if (!rules.pq && p.fee < MIN_FEE_ATTEST) return { ok: false, error: `attest fee must be ≥ ${MIN_FEE_ATTEST} (0.05 CSD)` };
   if (!Number.isSafeInteger(p.score) || p.score < 0 || p.score > 0xffff_ffff) return { ok: false, error: `score ${p.score} out of u32 range` };
   if (!Number.isSafeInteger(p.confidence) || p.confidence < 0 || p.confidence > 0xffff_ffff) return { ok: false, error: `confidence ${p.confidence} out of u32 range` };
   const outs = valueOuts(p.outputs);
   if ("error" in outs) return { ok: false, error: outs.error };
-  const maxFee = p.maxFee !== undefined ? p.maxFee : Math.max(p.fee ?? 0, MAX_FEE_BACKSTOP);
-  const v = validateOuts(outs, p.fee, maxFee, rules.pq, rules.pq);
+  const maxFee = p.maxFee !== undefined ? p.maxFee : Math.max(p.fee, MAX_FEE_BACKSTOP);
+  const v = validateOuts(outs, p.fee, maxFee, rules.pq, false);
   if ("ok" in v) return v;
   const so = signerOf(p);
   if ("error" in so) return { ok: false, error: so.error };
@@ -584,11 +654,11 @@ export async function buildKeyRecordVerified(p: {
   let payloadHash: string;
   try { payloadHash = keyCommitment(p.pub32); } catch { return { ok: false, error: "key record: pub32 must be 0x and 64 lower-case hex digits" }; }
   const fee = p.fee === undefined && !rules.pq ? MIN_FEE_PROPOSE : p.fee;
-  return buildProposeVerified({
-    domain: KEY_RECORD_DOMAIN, payloadHash, uri: KEY_RECORD_URI, expiresEpoch, ...(fee === undefined ? {} : { fee }), ...at,
+  return proposeVerified({
+    domain: KEY_RECORD_DOMAIN, payloadHash, uri: KEY_RECORD_URI, expiresEpoch, fee, ...at,
     utxos: p.utxos, verify: p.verify, ...(p.maxFee === undefined ? {} : { maxFee: p.maxFee }),
     ...({ priv: p.priv, signer: p.signer } as SignWith),
-  });
+  }, true);
 }
 
 export type { Tx, TxInput, TxOutput, App } from "@inversealtruism/csd-codec";

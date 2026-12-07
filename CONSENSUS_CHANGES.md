@@ -65,13 +65,16 @@ What csd-tx builds for a block at or above the node's post-quantum height H (ups
 `src/state/utxo.rs`: the output floor in `validate_tx_structure_noncoinbase`, the reward wait in `check_inputs_pq`, the
 fee floor in `enforce_app_fee_floor`; a node's default price in `src/net/mempool.rs`). Each builder and `selectInputs`
 take the height of the block the transaction is built for and H (csd-codec `PQ_HEIGHT`, null, when omitted); with H
-null they make the bytes they made at 70b03db, proved by a differential over every transaction the existing tests
-build. From H: the fee of the final transaction is at least csd-codec's new `rulesFeeFloor` of its bytes (the larger of
-`MIN_FEE_TX` and `MIN_FEE_PER_BYTE` a byte), records included, whose 0.25 and 0.05 CSD floors hold below H only; every
+null they make the bytes they made at 70b03db. The tests that pin it: `packages/tx/test/tx.test.ts` (sha256d of every
+builder's signed bytes as made before the signer callback, and the frozen 279-byte key record) and `pqrules.test.ts`
+(H null builds the same txid as no H, whatever the height says). From H: the fee of the final transaction is at least
+csd-codec's new `rulesFeeFloor` of its bytes (the larger of `MIN_FEE_TX` and `MIN_FEE_PER_BYTE` a byte), records
+included, whose fee is always the caller's and whose 0.25 and 0.05 CSD floors hold below H only; every
 output holds at least `MIN_OUTPUT_VALUE`; change under `LEAST_CHANGE` (csd-codec's new `DEFAULT_MIN_FEE_TX`, a node's
 default flat price, plus `MIN_OUTPUT_VALUE`) is added to the fee, except a transaction's one output, which holds at
 least the floor; a block reward needs `COINBASE_MATURITY` confirmations; a fee under `nodeFeeFloor` builds with a
-warning; and a Verified builder given no fee pays `nodeFeeFloor` of the final transaction. csd-slh's `verifyTx` reads
+warning; the signed transaction is at most `MAX_TX_BYTES`; and `buildSendVerified` and `buildKeyRecordVerified`
+given no fee pay `nodeFeeFloor` of the transaction's shape, found before it is signed once. csd-slh's `verifyTx` reads
 the floor from `rulesFeeFloor` (no verdict changes). csd-client types the node's refusal `code` on `/tx/submit`. The
 CairnX convention's 0.25 and 0.05 CSD stay cairnx-core's `CONVENTION_MIN_FEE_*`; no replay changes.
 

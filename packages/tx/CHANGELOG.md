@@ -12,16 +12,23 @@
     `rulesFeeFloor` of its bytes (10,000, or 1 a byte above 10,000 bytes), else `ok: false`; a fee under a node's
     default price (`nodeFeeFloor`) builds with `warning`;
   - `buildPropose`, `buildAttest` and their Verified forms take that floor in place of 0.25 and 0.05 CSD, which stay
-    their floors below H;
+    their floors below H. Their fee is the caller's at every height and they compute none; a `cairnx:v1` record pays
+    cairnx-core's `CONVENTION_MIN_FEE_*`, which they do not check;
   - every output holds at least `MIN_OUTPUT_VALUE` (10,000), else `ok: false`;
   - change under the new `LEAST_CHANGE` (a node's flat price and the output floor, 110,000) is added to the fee, within
-    the max-fee backstop; past the backstop change that is a valid output stays one, and smaller change is refused. A
+    the max-fee backstop; past the backstop change that is a valid output stays one, and for smaller change the builder
+    selects once more for `MIN_OUTPUT_VALUE` more and refuses only if no coin is left. A
     transaction with no other output keeps its change as its one output, which holds at least `MIN_OUTPUT_VALUE`: the
     selection takes another coin for it, and a verified total that leaves less is refused;
   - `selectInputs` and every builder skip a block reward with fewer than `COINBASE_MATURITY` (100) confirmations;
-  - the Verified builders take `fee` as optional: left out, the fee is a node's default price for the final
-    transaction, raised and the coins selected again until it pays the price of its own bytes (six selections at
-    most, else `ok: false`). `buildKeyRecordVerified`'s default fee is that price from H and `MIN_FEE_PROPOSE` below.
+  - the signed transaction is at most `MAX_TX_BYTES`, else `ok: false` (reachable only with a custom signer);
+  - `buildSendVerified` takes `fee` as optional: left out, the fee is a node's default price for the transaction's
+    bytes, computed from its shape before signing (`src/price.ts`): one pass over the coins largest first, as
+    `selectInputs` orders them, a mature block reward a coin like any other, each taken while it adds more than its bytes cost, both shapes tried at each (a change output of at least
+    `LEAST_CHANGE`, or none with the remainder to the fee), then the coins verified and the transaction signed once.
+    A custom signer is asked once for its areas' lengths over a digest of zeros; if the signed bytes then cost more
+    than the fee, no transaction is returned. `buildKeyRecordVerified`'s default fee is that price from H and
+    `MIN_FEE_PROPOSE` below.
 - `BuildResult` gains `warning?: string`, set from H only.
 - Pins `@inversealtruism/csd-codec` 0.1.22 and `@inversealtruism/csd-crypto` 0.1.24.
 
