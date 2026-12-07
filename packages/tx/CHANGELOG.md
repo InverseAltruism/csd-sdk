@@ -2,10 +2,27 @@
 
 ## 0.1.28 (unreleased)
 
-- `selectInputs(utxos, need, exclude, height, pqHeight)`: from the fork height H a block reward needs
-  `COINBASE_MATURITY` (100) confirmations, judged by `height`, the block the transaction is built for, and `pqHeight`,
-  H (csd-codec `PQ_HEIGHT` when omitted). While H is null nothing changes and `height` is not read; with H named and no
-  height it throws a `RangeError`, since the rules differ on the two sides of H.
+- The rules from the fork height H, judged by the height of the block a transaction is built for. Every builder takes
+  `height` (that block, for a transaction sent now the next one) and `pqHeight` (H, csd-codec `PQ_HEIGHT` when
+  omitted); `buildKeyRecordVerified` takes `pqHeight` and reads the height from `next`. `selectInputs` takes them as
+  its fourth and fifth arguments. While H is null nothing changes and `height` is not read: every builder makes the
+  bytes it made before. With H named and no height a builder returns `ok: false` and `selectInputs` throws a
+  `RangeError`, since the rules differ on the two sides of H. From H:
+  - the fee of the final transaction, signatures and the change decision included, must be at least csd-codec
+    `rulesFeeFloor` of its bytes (10,000, or 1 a byte above 10,000 bytes), else `ok: false`; a fee under a node's
+    default price (`nodeFeeFloor`) builds with `warning`;
+  - `buildPropose`, `buildAttest` and their Verified forms take that floor in place of 0.25 and 0.05 CSD, which stay
+    their floors below H;
+  - every output holds at least `MIN_OUTPUT_VALUE` (10,000), else `ok: false`;
+  - change under the new `LEAST_CHANGE` (a node's flat price and the output floor, 110,000) is added to the fee, within
+    the max-fee backstop; past the backstop change that is a valid output stays one, and smaller change is refused. A
+    transaction with no other output keeps its change as its one output, which holds at least `MIN_OUTPUT_VALUE`: the
+    selection takes another coin for it, and a verified total that leaves less is refused;
+  - `selectInputs` and every builder skip a block reward with fewer than `COINBASE_MATURITY` (100) confirmations;
+  - the Verified builders take `fee` as optional: left out, the fee is a node's default price for the final
+    transaction, raised and the coins selected again until it pays the price of its own bytes (six selections at
+    most, else `ok: false`). `buildKeyRecordVerified`'s default fee is that price from H and `MIN_FEE_PROPOSE` below.
+- `BuildResult` gains `warning?: string`, set from H only.
 - Pins `@inversealtruism/csd-codec` 0.1.22 and `@inversealtruism/csd-crypto` 0.1.24.
 
 ## 0.1.27

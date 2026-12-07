@@ -59,6 +59,22 @@ change adds a feature the audit fuel does not exercise, extend the fuel first (s
 
 ## History
 
+## csd-codec 0.1.22, csd-tx 0.1.28, csd-client 0.1.24 (2026-12-07, Plan 94 S1f; unreleased; no byte of any builder changes while H is null) - the builders under the rules from H
+
+What csd-tx builds for a block at or above the node's post-quantum height H (upstream's rules at `f4a47b3`,
+`src/state/utxo.rs`: the output floor in `validate_tx_structure_noncoinbase`, the reward wait in `check_inputs_pq`, the
+fee floor in `enforce_app_fee_floor`; a node's default price in `src/net/mempool.rs`). Each builder and `selectInputs`
+take the height of the block the transaction is built for and H (csd-codec `PQ_HEIGHT`, null, when omitted); with H
+null they make the bytes they made at 70b03db, proved by a differential over every transaction the existing tests
+build. From H: the fee of the final transaction is at least csd-codec's new `rulesFeeFloor` of its bytes (the larger of
+`MIN_FEE_TX` and `MIN_FEE_PER_BYTE` a byte), records included, whose 0.25 and 0.05 CSD floors hold below H only; every
+output holds at least `MIN_OUTPUT_VALUE`; change under `LEAST_CHANGE` (csd-codec's new `DEFAULT_MIN_FEE_TX`, a node's
+default flat price, plus `MIN_OUTPUT_VALUE`) is added to the fee, except a transaction's one output, which holds at
+least the floor; a block reward needs `COINBASE_MATURITY` confirmations; a fee under `nodeFeeFloor` builds with a
+warning; and a Verified builder given no fee pays `nodeFeeFloor` of the final transaction. csd-slh's `verifyTx` reads
+the floor from `rulesFeeFloor` (no verdict changes). csd-client types the node's refusal `code` on `/tx/submit`. The
+CairnX convention's 0.25 and 0.05 CSD stay cairnx-core's `CONVENTION_MIN_FEE_*`; no replay changes.
+
 ## cairnx-core 0.2.14, cairnx-api 1.0.4, cairnx-replica 0.2.6 (2026-12-07, Plan 94 S1c; unreleased; reject-more at every height, no replay change on the chain's history) - the convention's minimum fee
 
 Gate file: [`docs/gates/v2.10.md`](docs/gates/v2.10.md).
