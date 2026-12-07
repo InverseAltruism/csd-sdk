@@ -1,17 +1,22 @@
 # @inversealtruism/csd-slh
 
-SLH-DSA-SHA2-128s (FIPS 205) for Compute Substrate: keys made from 48 bytes, transaction signatures made and
-checked as the node makes and checks them, and the signature areas of an input from the post-quantum height.
+SLH-DSA-SHA2-128s (FIPS 205) for Compute Substrate, the signature of the chain's post-quantum rule. It makes keys
+from 48 bytes or from a wallet's BIP-39 seed (the frozen derivation), signs and checks transaction signatures as the
+node makes and checks them, writes and reads the signature areas of an input, and gives csd-tx's builders a
+transaction signer (`slhTxSigner`).
+
+It signs two things, each under its own FIPS 205 context, so that a signature of one kind never passes as the other:
+
+- a transaction, over its 32-byte sighash, under `csd/tx/v1` (csd-codec `SLH_TX_CONTEXT`), the context the node
+  checks;
+- a sign-in, over csd-siwc's 32-byte digest of the message, under `csd/siwc/v1` (csd-codec `SLH_SIGNIN_CONTEXT`),
+  which no node reads.
+
+Every signature is pure FIPS 205 and hedged: fresh randomness goes into each one, so two signatures of the same
+message differ and both verify.
 
 The height is not named yet: the node carries the rule dormant, and nothing in this package reads a height. Making a
 key or a signature here changes nothing on chain until a release of the node names it.
-
-Not on npm yet. Its first version is published once three conditions hold: this package's code has been read by
-models of three vendors with no high or medium finding left open; its suite passes in CI, with its own known answers,
-NIST's ACVP file (`test/acvp.json`) and the known answers of the node's library, fips205 0.5.0, committed in
-csd-vectors `FIPS205_KAT` (made by `conformance/gen-fips205-vectors.mjs`, which a maintainer runs, not CI); and the
-maintainer's release run of the opt-in test against the node's own fixture files (`test:upstream`, `docs/release.md`)
-passes, then the npm window.
 
 ## Install
 
