@@ -13,7 +13,8 @@ It signs two things, each under its own FIPS 205 context, so that a signature of
   which no node reads.
 
 Every signature is pure FIPS 205 and hedged: fresh randomness goes into each one, so two signatures of the same
-message differ and both verify.
+message differ and both verify. A signature is checked before it is returned: verified under the same context by the
+public key that ends the secret key; one that does not verify is never returned, and the call throws.
 
 The height is not named yet: the node carries the rule dormant, and only `verifyTx` reads a height, the one its caller
 passes. Making a key or a signature here changes nothing on chain until a release of the node names it.
@@ -38,8 +39,8 @@ All bytes are `Uint8Array`. The lengths and the context come from csd-codec (`SL
 | Export | What it does |
 |---|---|
 | `slhKeygen(seed48)` | The key pair FIPS 205 derives from 48 bytes, read as SK.seed, SK.prf and PK.seed (16 bytes each, in that order), as the node's `slh_keypair_from_seed`. Returns `{ publicKey, secretKey }`: 32 bytes (PK.seed, PK.root) and 64 bytes (the seed, then PK.root). Throws on anything but 48 bytes. |
-| `signTxDigest(digest32, secretKey64)` | A 7,856-byte signature over `sighash(tx)`: pure FIPS 205 under the context `csd/tx/v1`, hedged (fresh randomness in every call, so two calls give two different valid signatures). Throws on a digest other than 32 bytes or a secret key other than 64. |
-| `verifyTxDigest(digest32, sig, pub32)` | The node's rule (`verify_slh_digest`): true only for a pure signature under `csd/tx/v1` over these 32 bytes by this key. False, never a throw, for another context, a signature made by the internal interface or the pre-hash variant, a flipped bit, a wrong length or a wrong type. |
+| `signTxDigest(digest32, secretKey64)` | A 7,856-byte signature over `sighash(tx)`: pure FIPS 205 under the context `csd/tx/v1`, hedged (fresh randomness in every call, so two calls give two different valid signatures), and verified under the key before it is returned. Throws on a digest other than 32 bytes, a secret key other than 64, or a signature that does not verify. |
+| `verifyTxDigest(digest32, sig, pub32)` | The node's rule (`verify_slh_digest`): true only for a pure signature under `csd/tx/v1` over these 32 bytes by this key. False, never a throw, for another context, a signature made by the internal interface or the pre-hash variant, a flipped bit, a wrong length or a wrong type, and for any throw of the library's verifier. |
 | `newSigArea(pub32, sig)` | The new form, `[1][pub32][sig]`, 7,889 bytes: the area of the first input that spends from an address in a transaction. Throws on a wrong length. |
 | `sameSigArea()` | The same form, the single byte `[2]`, a fresh array on each call: the area of every later input of that address in the same transaction. |
 | `parseSigArea(bytes)` | `{ form: "new", pub, sig }`, `{ form: "same" }`, `{ form: "old" }` (99 bytes whose first byte is 64 and byte 65 is 33, the node's `parse_scriptsig` layout; its signature check is csd-crypto's `recoverSigner`), the key and signature of the new form as copies, or `null` for anything else. Never throws. |
@@ -142,6 +143,11 @@ deserialize and checked over the received transaction's sighash; and the derivat
 `KEY_DERIVATION_*` vectors value for value (three phrases, both kinds, both bounds of each number), its 21 refusals, and
 one whole binding with a derived key whose deterministic signature the node's fips205 made identically; the public key
 and deterministic signature of each of the 30 derived seeds against fips205 0.5.0's (csd-vectors `FIPS205_KAT`).
+`test/check.test.ts` runs the signer over a copy of the library that changes one bit of each signature or throws in
+verify (a module hook, Node 22.15 or later): `signTxDigest`, `signSignInDigest`, the deterministic variant and
+`slhTxSigner` throw and give nothing out, a throw in verify is a false verdict, and with no fault the same calls sign.
+`test/realm.test.ts` passes bytes made in another realm (a `vm` context) to every function that takes bytes, each with
+the same result as this realm's, and refuses what only looks like bytes.
 `test/txsigner.test.ts` runs `slhTxSigner` through csd-tx's builders: section 3's key record signed in the new form
 by key A against section 4's area and signature, one signature then the byte 2 on three coins, hedged signatures that
 differ and verify, a signature that does not verify (a changed bit, another key's) refused with nothing signed, a

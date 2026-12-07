@@ -6,6 +6,7 @@
 import { hkdf } from "@noble/hashes/hkdf.js";
 import { sha256, sha512 } from "@noble/hashes/sha2.js";
 import { utf8ToBytes } from "@inversealtruism/csd-codec";
+import { isBytesOf } from "./bytes.js";
 import { slhKeygen, SLH_SEED_BYTES, type SlhKeyPair } from "./sign.js";
 
 /** Kind 1 makes the new-form address of an index of this seed, hash160(0x01 || pub), at generation 0 only. */
@@ -28,7 +29,6 @@ const SALT_SECRET = utf8ToBytes("csd.secret/v1");
 const SALT_SIGN = utf8ToBytes("csd.sign");
 const INFO_SIGN = utf8ToBytes("csd.sign/v1 slh-dsa-sha2-128s");
 
-const isBytes = (b: unknown, n: number): b is Uint8Array => b instanceof Uint8Array && b.length === n;
 const isU32 = (x: unknown): x is number => typeof x === "number" && Number.isInteger(x) && x >= 0 && x <= 0xffff_ffff;
 const be32 = (out: Uint8Array, at: number, x: number): void => new DataView(out.buffer, out.byteOffset).setUint32(at, x, false);
 
@@ -47,7 +47,7 @@ function slotInfo(slot: KeySlot): Uint8Array {
     if (isU32(generation) && generation !== 0) throw new Error("deriveSecret: kind 1 takes generation 0 only");
     address = null;
   } else if (s.kind === KIND_ADDRESS) {
-    if (!isBytes(s.address, ADDRESS_BYTES)) throw new Error(`deriveSecret: kind 2 takes a ${ADDRESS_BYTES}-byte address`);
+    if (!isBytesOf(s.address, ADDRESS_BYTES)) throw new Error(`deriveSecret: kind 2 takes a ${ADDRESS_BYTES}-byte address`);
     index = s.index === undefined ? 0 : s.index;
     if (isU32(index) && index !== 0) throw new Error("deriveSecret: kind 2 takes index 0");
     generation = s.generation;
@@ -68,14 +68,14 @@ function slotInfo(slot: KeySlot): Uint8Array {
 /** Stage 1: the 32-byte secret of `slot`, HKDF-SHA512(ikm = seed64, salt = "csd.secret/v1", info, 32). `seed64` is the
  *  BIP-39 seed of the canonical mnemonic. Throws on a seed other than 64 bytes and on every slot slotInfo refuses. */
 export function deriveSecret(seed64: Uint8Array, slot: KeySlot): Uint8Array {
-  if (!isBytes(seed64, SEED_BYTES)) throw new Error(`deriveSecret: the seed must be ${SEED_BYTES} bytes`);
+  if (!isBytesOf(seed64, SEED_BYTES)) throw new Error(`deriveSecret: the seed must be ${SEED_BYTES} bytes`);
   return hkdf(sha512, seed64, SALT_SECRET, slotInfo(slot), SECRET_BYTES);
 }
 
 /** Stage 2, upstream Doorway's: the 48 bytes of key generation from a 32-byte secret, HKDF-SHA256(ikm = secret32,
  *  salt = "csd.sign", info = "csd.sign/v1 slh-dsa-sha2-128s", 48). Throws on a secret other than 32 bytes. */
 export function signingSeed(secret32: Uint8Array): Uint8Array {
-  if (!isBytes(secret32, SECRET_BYTES)) throw new Error(`signingSeed: the secret must be ${SECRET_BYTES} bytes`);
+  if (!isBytesOf(secret32, SECRET_BYTES)) throw new Error(`signingSeed: the secret must be ${SECRET_BYTES} bytes`);
   return hkdf(sha256, secret32, SALT_SIGN, INFO_SIGN, SLH_SEED_BYTES);
 }
 

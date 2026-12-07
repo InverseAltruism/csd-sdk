@@ -1,7 +1,7 @@
 // Compute Substrate consensus constants, frozen, lifted from the node's src/params/mod.rs
 // (compute-substrate). These are NOT tunable;
 // they define the chain. Verified against the node's golden vectors.
-import { hexToBytes } from "@noble/hashes/utils";
+import { hexToBytes, isBytes } from "@noble/hashes/utils";
 
 /** CHAIN_ID = "compute-substrate-mainnet". */
 export const CHAIN_ID = "compute-substrate-mainnet";
@@ -89,9 +89,10 @@ export const SCRIPTSIG_SAME_TAG = 2;
 /** The same form's length: the single byte SCRIPTSIG_SAME_TAG. */
 export const SCRIPTSIG_SAME_BYTES = 1;
 /** Whether a signature area has the new form's shape: SCRIPTSIG_NEW_BYTES long, the first byte SCRIPTSIG_NEW_TAG. The
- *  shape only; whether the key and signature are valid is the node's (and csd-slh's) check. */
+ *  shape only; whether the key and signature are valid is the node's (and csd-slh's) check. A Uint8Array made in
+ *  another realm is bytes too (noble's isBytes). */
 export const isNewSigArea = (area: Uint8Array): boolean =>
-  area instanceof Uint8Array && area.length === SCRIPTSIG_NEW_BYTES && area[0] === SCRIPTSIG_NEW_TAG;
+  isBytes(area) && area.length === SCRIPTSIG_NEW_BYTES && area[0] === SCRIPTSIG_NEW_TAG;
 /** A key record: a Propose in this domain whose uri is exactly KEY_RECORD_URI, whose expiry fits 32 bits and whose
  *  payload_hash is the key's commitment, taggedHash(KEY_COMMIT_TAG, 0x01 || pub32). */
 export const KEY_RECORD_DOMAIN = "csd.key";

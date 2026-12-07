@@ -9,10 +9,12 @@ import {
   isNewSigArea,
   SCRIPTSIG_OLD_PUB_TAG,
   SCRIPTSIG_OLD_TAG,
+  SCRIPTSIG_SAME_BYTES,
   SCRIPTSIG_SAME_TAG,
   SLH_PUB_BYTES,
   SLH_SIG_BYTES,
 } from "@inversealtruism/csd-codec";
+import { isBytes, isBytesOf } from "./bytes.js";
 
 export type SigArea =
   | { form: "old" }
@@ -21,8 +23,8 @@ export type SigArea =
 
 /** The new form, [SCRIPTSIG_NEW_TAG][pub32][sig]: SCRIPTSIG_NEW_BYTES. Throws on a wrong length of either part. */
 export function newSigArea(pub32: Uint8Array, sig: Uint8Array): Uint8Array {
-  if (!(pub32 instanceof Uint8Array) || pub32.length !== SLH_PUB_BYTES) throw new Error(`newSigArea: the public key must be ${SLH_PUB_BYTES} bytes`);
-  if (!(sig instanceof Uint8Array) || sig.length !== SLH_SIG_BYTES) throw new Error(`newSigArea: the signature must be ${SLH_SIG_BYTES} bytes`);
+  if (!isBytesOf(pub32, SLH_PUB_BYTES)) throw new Error(`newSigArea: the public key must be ${SLH_PUB_BYTES} bytes`);
+  if (!isBytesOf(sig, SLH_SIG_BYTES)) throw new Error(`newSigArea: the signature must be ${SLH_SIG_BYTES} bytes`);
   const out = new Uint8Array(SCRIPTSIG_NEW_BYTES);
   out[0] = SCRIPTSIG_NEW_TAG;
   out.set(pub32, 1);
@@ -35,14 +37,14 @@ export function newSigArea(pub32: Uint8Array, sig: Uint8Array): Uint8Array {
 export const sameSigArea = (): Uint8Array => Uint8Array.of(SCRIPTSIG_SAME_TAG);
 
 /** Which form a signature area is in, with the new form's key and signature as copies (a Node Buffer's slice would be
- *  a view of the caller's bytes); null for any other bytes or a non-Uint8Array. The old form is the node's
+ *  a view of the caller's bytes); null for any other bytes or anything that is not a Uint8Array (one made in another realm is one). The old form is the node's
  *  parse_scriptsig layout: 99 bytes, the first SCRIPTSIG_OLD_TAG and byte 65 SCRIPTSIG_OLD_PUB_TAG. Never throws. */
 export function parseSigArea(area: Uint8Array): SigArea | null {
-  if (!(area instanceof Uint8Array)) return null;
+  if (!isBytes(area)) return null;
   if (isNewSigArea(area)) {
     return { form: "new", pub: new Uint8Array(area.subarray(1, 1 + SLH_PUB_BYTES)), sig: new Uint8Array(area.subarray(1 + SLH_PUB_BYTES)) };
   }
   if (area.length === SCRIPTSIG_OLD_BYTES && area[0] === SCRIPTSIG_OLD_TAG && area[1 + SCRIPTSIG_OLD_TAG] === SCRIPTSIG_OLD_PUB_TAG) return { form: "old" };
-  if (area.length === 1 && area[0] === SCRIPTSIG_SAME_TAG) return { form: "same" };
+  if (area.length === SCRIPTSIG_SAME_BYTES && area[0] === SCRIPTSIG_SAME_TAG) return { form: "same" };
   return null;
 }

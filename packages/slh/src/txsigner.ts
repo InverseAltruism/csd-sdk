@@ -3,6 +3,7 @@
 // on the first input, which is the address's first, and the same form on every later one, as the node reads an
 // address's inputs from H (state/utxo.rs, check_inputs_pq).
 import { SLH_PUB_BYTES, hb, hx } from "@inversealtruism/csd-codec";
+import { isBytesOf } from "./bytes.js";
 import { newSigArea, sameSigArea } from "./sigarea.js";
 import { SLH_SECRET_BYTES, signTxDigest, verifyTxDigest, type SlhKeyPair } from "./sign.js";
 
@@ -18,8 +19,8 @@ type SignFn = (digest32: Uint8Array, secretKey64: Uint8Array) => Uint8Array;
  *  known answers. Not exported from the package root. */
 export function txSignerWith(key: SlhKeyPair, addr: string, sign: SignFn): SlhTxSigner {
   const pub = key?.publicKey, secret = key?.secretKey;
-  if (!(pub instanceof Uint8Array) || pub.length !== SLH_PUB_BYTES) throw new Error(`slhTxSigner: the public key must be ${SLH_PUB_BYTES} bytes`);
-  if (!(secret instanceof Uint8Array) || secret.length !== SLH_SECRET_BYTES) throw new Error(`slhTxSigner: the secret key must be ${SLH_SECRET_BYTES} bytes`);
+  if (!isBytesOf(pub, SLH_PUB_BYTES)) throw new Error(`slhTxSigner: the public key must be ${SLH_PUB_BYTES} bytes`);
+  if (!isBytesOf(secret, SLH_SECRET_BYTES)) throw new Error(`slhTxSigner: the secret key must be ${SLH_SECRET_BYTES} bytes`);
   // FIPS 205's secret key ends with the public key: a pair that does not match signs for another key.
   if (hx(secret.subarray(SLH_SECRET_BYTES - SLH_PUB_BYTES)) !== hx(pub)) throw new Error("slhTxSigner: the secret key is not the public key's");
   if (typeof addr !== "string") throw new Error("slhTxSigner: the address must be 0x hex text");
