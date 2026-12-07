@@ -59,6 +59,19 @@ change adds a feature the audit fuel does not exercise, extend the fuel first (s
 
 ## History
 
+## csd-tx 0.1.28, csd-slh 0.1.1 (2026-12-07, Plan 94 C9; unreleased; no byte of an existing builder changes; the new form is dormant while H is null) - the signer callback
+
+csd-tx's builders and `signTx` sign through a `TxSigner` `{ addr, signInputs(digest, inputs) }`. The curve signer of
+`priv` stays the default and makes the bytes of csd-tx 0.1.27 for every builder: the test pins sha256d of each
+builder's signed bytes as 0.1.27 made them, and the frozen 279-byte key record of the key-record set. The signer's
+address takes the change and is an input, never derived from a key, since a bound address signs with a key that does
+not hash to it. csd-slh's `slhTxSigner(key, addr)` writes the areas the node requires from H for one address's inputs
+(upstream `state/utxo.rs`, `check_inputs_pq`): the new form `[1][pub32][sig]` on the first input and the single byte 2
+on every later one, the signature hedged under `csd/tx/v1` over the unchanged sighash and verified under the key
+before it is returned. Pinned: section 4 of the key-record set (section 3's record signed in the new form by key A,
+the area's sha256), and, opt-in, the kit's transaction `pq_kit_tx` from the node's fixtures made again byte for byte.
+Which form an address may use at a height is the caller's choice; a wrong one costs a refused transaction, not funds.
+
 ## csd-codec 0.1.21, csd-light 0.1.30, csd-crypto 0.1.24, cairnx-replica 0.2.5, csd-vectors 0.1.19 (2026-12-07, Plan 94 wave 2; unreleased; dormant while H is null) - the light client's rules of H
 
 What a light client checks of the node's post-quantum height H (upstream's rule at `adb01e2`): every rule below

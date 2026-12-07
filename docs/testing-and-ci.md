@@ -26,13 +26,15 @@ differential is described in `conformance/README.md` and the audit method in `co
   `conformance/events-live-differential.mjs` (needs `CSD_RPC` and `CSD_INDEXER`: the events from blocks through the
   rule against csd-indexer's chain-order feeds, to a tip at least 48 deep by default) and
   `conformance/scan-repeated-txids.mjs` (transaction ids mined at more than one height or position),
-  `conformance/record-author-chain.mjs` (csd-crypto `recordAuthor` against `authorOf` over every transaction), and
+  `conformance/record-author-chain.mjs` (csd-crypto `recordAuthor` against `authorOf` over every transaction),
+  `conformance/pq-testnet-run.mjs` (sends: the signer's five steps on a test network of upstream's candidate; CI runs
+  `test/pq-testnet-run.test.ts`, the same steps against a stand-in node, offline), and
   `packages/pin/scripts/generate-pin.mjs` (the next pin and delta from a node and a released anchor; its package
   test runs its refusals against the replica's recorded node, offline) and
   `packages/anchors/scripts/generate-anchors.mjs` (the next anchors table from cairn's three-source input and a
   headers source, and `--check`, which re-walks the committed table against a headers source and a second RPC; its
   package test runs every refusal against stub sources, offline).
-  `conformance/README.md` describes the first four, `packages/pin/README.md` the pin generator and
+  `conformance/README.md` describes the first five, `packages/pin/README.md` the pin generator and
   `packages/anchors/README.md` the anchors generator.
 - Cross-language differential (`pnpm test:crosslang`, the CI fork gate, needs python3): crosscheck.mjs,
   crosscheck-regex.mjs (raw regex differential, the C1 class), crosscheck-resolve.mjs, replay-corpus-crosslang.mjs

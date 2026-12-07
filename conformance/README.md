@@ -148,6 +148,15 @@ csd-crypto `authorOf`, at most 8 requests in flight. Compare the end hash each p
   with its txid recomputed; prints the counts, split by app payload, and exits 1 on any difference. The whole-chain
   form of `packages/replica/test/record-author.test.ts`, which compares the recorded captures offline.
 
+- **`pq-testnet-run.mjs`:** `--rpc <node> --phrase-file <file> --priv-file <file> --coin <txid:vout>`: the signer on a
+  test network of upstream's post-quantum candidate (its `scripts/height.sh` with `KEEP=1` and a K below H). It sends
+  transactions: before H the test address's key record in the old form, counted from K; from H a payment from it in
+  the new form; an old-form spend of it, which the node must refuse for its key record; the first new-form spend of the
+  phrase's new address; and a change of key signed by the current key. Each step is read back from `/key`, `/tx` and
+  the block, whose body is bound to its header (from H through the coinbase's signature root). It refuses a node whose
+  tip is at or above 10,000 or that names no H and K. `test/pq-testnet-run.test.ts` runs it against a stand-in node,
+  offline.
+
 Run: `pnpm test:crosslang` (primitives + resolve); in `cairnx`, `npm run test:integration` (real chain).
 
 **Status:** META-1 is co-signed across the determinism-critical primitives AND the complete `resolve()`
