@@ -39,6 +39,9 @@ export const MIN_FEE_ATTEST = 5_000_000; // 0.05 CSD
 export const MAX_TX_BYTES = 100_000; // 100 KB (node params: MAX_TX_BYTES)
 export const MAX_TX_INPUTS = 512;
 export const MAX_TX_OUTPUTS = 512;
+/** The largest block the node takes from the post-quantum height H, consensus bytes (node params: MAX_BLOCK_BYTES_PQ);
+ *  2 MiB before H. Of it, at most 2 MiB is anything but signature areas. */
+export const MAX_BLOCK_BYTES_PQ = 8 * 1024 * 1024;
 // App-payload byte caps the node enforces (node params/mod.rs: MAX_DOMAIN_BYTES / MAX_URI_BYTES; UTF-8
 // byte lengths, not code points). B8-sdklow: exported so builders can refuse at build time what the node
 // would reject at submit time (reject-more; a build-success/broadcast-failure is a silent trap).

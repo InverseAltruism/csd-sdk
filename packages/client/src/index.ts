@@ -3,7 +3,7 @@
 // and a pluggable fetch (for tests / non-DOM runtimes). Read + broadcast; no trust assumptions
 // (the light client in @inversealtruism/csd-light verifies what this returns).
 import type { Tx, BlockHeader } from "@inversealtruism/csd-codec";
-import { txid as codecTxid } from "@inversealtruism/csd-codec";
+import { MAX_BLOCK_BYTES_PQ, txid as codecTxid } from "@inversealtruism/csd-codec";
 
 export interface RpcHeaderJson { version: number; prev: string; merkle: string; time: number; bits: number; nonce: number }
 export interface RpcTxJson {
@@ -57,7 +57,7 @@ export interface ClientOptions {
    * Hard ceiling (bytes) on a response body before it is parsed. A lying/malicious node can
    * otherwise stream a multi-hundred-MB body that the verifier buffers (`await r.json()`) and
    * OOM-crashes BEFORE any PoW/merkle/LWMA check runs: a remote DoS of the trusted light-client
-   * path (audit M2). Default 16 MiB ≫ any real block; raise it for an unusually large block source.
+   * path (audit M2). Default DEFAULT_MAX_RESPONSE_BYTES, which holds the node's JSON of the largest valid block.
    */
   maxResponseBytes?: number;
   /** JSON body parser; default `parseJsonExact`, so a u64 above 2^53 survives to the txid recompute. */
@@ -78,7 +78,10 @@ export function parseJsonExact(text: string): unknown {
   return JSON.parse(text, exactIntReviver as (this: unknown, key: string, value: unknown) => unknown);
 }
 
-const DEFAULT_MAX_RESPONSE_BYTES = 16 * 1024 * 1024;
+/** The default response cap: 4 x csd-codec MAX_BLOCK_BYTES_PQ, 32 MiB. The node serves a block as JSON with every
+ *  signature area in hex (2 bytes each) and the rest, at most 2 MiB of the block, at most about 6 bytes each (an escaped
+ *  control character), plus well under 1 MB per block of txids and field names: at most about 25 MiB. */
+export const DEFAULT_MAX_RESPONSE_BYTES = 4 * MAX_BLOCK_BYTES_PQ;
 /** The most bytes of a non-2xx body an HTTP error carries. The node's refusal texts run to a few hundred bytes (its
  *  longest error format, with 66-character arguments, is under 200 characters); a proxy's short HTML page fits too. */
 export const ERROR_BODY_MAX_BYTES = 4096;

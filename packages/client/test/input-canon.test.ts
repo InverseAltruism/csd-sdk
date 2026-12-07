@@ -1,14 +1,14 @@
 // Option canon of CsdClient: a non-finite maxResponseBytes or retries falls back to a safe value instead of
 // disabling the byte cap or the retry bound; the default body parser keeps u64 literals exact. Offline, scripted fetch.
 import assert from "node:assert/strict";
-import { txid, type Tx } from "@inversealtruism/csd-codec";
-import { CsdClient, rpcTxToTx, type ClientOptions } from "../src/index.js";
+import { MAX_BLOCK_BYTES_PQ, txid, type Tx } from "@inversealtruism/csd-codec";
+import { CsdClient, DEFAULT_MAX_RESPONSE_BYTES, rpcTxToTx, type ClientOptions } from "../src/index.js";
 
 let pass = 0;
 const check = async (name: string, fn: () => Promise<void>) => { await fn(); pass++; console.log(`  ok ${name}`); };
 
 const TIP = { tip: "0x" + "0".repeat(64), height: 7, chainwork: "1" };
-const DEFAULT_CAP = 16 * 1024 * 1024;
+const DEFAULT_CAP = DEFAULT_MAX_RESPONSE_BYTES;
 const sized = (contentLength: number) => () => new Response(JSON.stringify(TIP), { status: 200, headers: { "content-length": String(contentLength) } });
 const scripted = (...handlers: (() => Response)[]) => {
   const f = Object.assign(async (): Promise<Response> => { f.calls++; return handlers[Math.min(f.calls - 1, handlers.length - 1)]!(); }, { calls: 0 });
@@ -32,6 +32,23 @@ await check("finite caps keep their meaning (default, explicit, and the floor of
   assert.equal((await mk(scripted(sized(DEFAULT_CAP))).tip()).height, 7);
   await assert.rejects(mk(scripted(sized(1001)), { maxResponseBytes: 1000 }).tip(), /too large/);
   await assert.rejects(mk(scripted(sized(2)), { maxResponseBytes: 0 }).tip(), /too large/);
+});
+
+console.log("the default cap holds a full block from the post-quantum height:");
+await check("it is 4 x MAX_BLOCK_BYTES_PQ (32 MiB)", async () => {
+  assert.equal(DEFAULT_MAX_RESPONSE_BYTES, 4 * MAX_BLOCK_BYTES_PQ);
+  assert.equal(DEFAULT_MAX_RESPONSE_BYTES, 32 * 1024 * 1024);
+});
+// A reviewer's model of a full block from H: 1,049 one-input new-form transactions, 8,380,694 consensus bytes, served
+// as 16,931,646 bytes of JSON, above the old 16 MiB default. Read by its length header and as a streamed body.
+const MODELLED = 16_931_646;
+const padded = (n: number) => { const t = JSON.stringify(TIP); return t + " ".repeat(n - t.length); };
+await check("a 16,931,646-byte block body is read, by its content-length and streamed without one", async () => {
+  assert.equal((await mk(scripted(sized(MODELLED))).tip()).height, 7);
+  assert.equal((await mk(scripted(() => new Response(padded(MODELLED), { status: 200 }))).tip()).height, 7);
+});
+await check("a body one byte over the default is refused, streamed as well", async () => {
+  await assert.rejects(mk(scripted(() => new Response(padded(DEFAULT_CAP + 1), { status: 200 }))).tip(), /too large|exceeded 33554432 bytes/);
 });
 
 console.log("retries: a non-finite count falls back to the default (0 retries)");
