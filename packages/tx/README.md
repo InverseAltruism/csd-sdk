@@ -6,6 +6,8 @@ The Verified builders and `signTx` sign through a signer: `priv`, a 32-byte secp
 
 The Verified builders take a `verify` callback (for example `verifyInputValues` from `@inversealtruism/csd-client`) that checks each selected input's real value on chain and compute change from the verified total, so an RPC that under-reports a coin cannot burn the difference as fee. `buildSend` trusts the reported values and is deprecated.
 
+`selectInputs(utxos, need, exclude, height, pqHeight)` applies the rules from the fork height H by the height of the block the transaction is built for (`height`, for a transaction sent now the next block) and H (`pqHeight`, csd-codec `PQ_HEIGHT` when omitted, null while unnamed): from H a block reward needs `COINBASE_MATURITY` confirmations. While H is null nothing changes; with H named a height is required.
+
 Part of the [Compute Substrate SDK](https://github.com/InverseAltruism/csd-sdk) (L0). Zero `Buffer`, runs in Node, browsers, and MV3 service workers. Deps: `@noble/*` only.
 
 ```

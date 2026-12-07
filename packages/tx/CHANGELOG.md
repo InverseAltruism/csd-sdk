@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.28 (unreleased)
+
+- `selectInputs(utxos, need, exclude, height, pqHeight)`: from the fork height H a block reward needs
+  `COINBASE_MATURITY` (100) confirmations, judged by `height`, the block the transaction is built for, and `pqHeight`,
+  H (csd-codec `PQ_HEIGHT` when omitted). While H is null nothing changes and `height` is not read; with H named and no
+  height it throws a `RangeError`, since the rules differ on the two sides of H.
+- Pins `@inversealtruism/csd-codec` 0.1.22 and `@inversealtruism/csd-crypto` 0.1.24.
+
 ## 0.1.27
 
 - New `keyRecordTiming(next)`: the check `buildKeyRecordVerified` makes before it selects a coin, exported for a

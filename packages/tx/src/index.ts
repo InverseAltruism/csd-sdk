@@ -1,11 +1,29 @@
 // @inversealtruism/csd-tx: Compute Substrate transaction builder. p2pkh-only (no scripts), so far simpler
 // than Bitcoin: one sighash signs ALL inputs (CSD blanks every input in the sighash), change
 // always returns to the sender. Coin selection is hardened against a hostile/buggy RPC.
-import { type Tx, type TxOutput, type App, serialize, txid, sighash, isWellFormedUtf16, strip0x, hb, MAX_TX_INPUTS, MAX_TX_OUTPUTS, MAX_DOMAIN_BYTES, MAX_URI_BYTES, MIN_FEE_PROPOSE, MIN_FEE_ATTEST, KEY_RECORD_DOMAIN, KEY_RECORD_URI, KEY_RECORD_EXPIRY_MAX, epochOf, isHeight } from "@inversealtruism/csd-codec";
+import { type Tx, type TxOutput, type App, serialize, txid, sighash, isWellFormedUtf16, strip0x, hb, MAX_TX_INPUTS, MAX_TX_OUTPUTS, MAX_DOMAIN_BYTES, MAX_URI_BYTES, MIN_FEE_PROPOSE, MIN_FEE_ATTEST, KEY_RECORD_DOMAIN, KEY_RECORD_URI, KEY_RECORD_EXPIRY_MAX, epochOf, isHeight, isPqHeight, PQ_HEIGHT, COINBASE_MATURITY } from "@inversealtruism/csd-codec";
 import { addrFromPriv, addrFromScriptPubkey, signDigest, buildScriptSig, isValidAddr, keyCommitment } from "@inversealtruism/csd-crypto";
 
 export interface Utxo { txid: string; vout: number; value: number; confirmations?: number; coinbase?: boolean }
 export interface Selection { inputs: { txid: string; vout: number; value: number }[]; total: number }
+
+/**
+ * Where a transaction is built. `height`: the block it is built for, for a transaction sent now the next block.
+ * `pqHeight`: H, the fork height (csd-codec PQ_HEIGHT when omitted, null while unnamed). The rules from H apply when H
+ * is named and `height` is at or above it; while H is unnamed `height` is not read, and with H named it is required.
+ */
+export interface BuildAt { height?: number; pqHeight?: number | null }
+
+/** Whether the rules from H bind a transaction built at `at`, or why `at` does not say. */
+function rulesAt(at: BuildAt): { pq: boolean } | { error: string } {
+  const h: unknown = at.pqHeight === undefined ? PQ_HEIGHT : at.pqHeight;
+  if (!isPqHeight(h)) return { error: `pqHeight must be a height above 0 or null, not ${String(h)}` };
+  if (h === null) return { pq: false };
+  const height: unknown = at.height;
+  if (!isHeight(height))
+    return { error: `the fork height ${h} is named, so height, the height of the block the transaction is built for, is required (not ${String(height)}): the rules differ on its two sides` };
+  return { pq: height >= h };
+}
 
 /**
  * Greedy largest-first coin selection. Prefers mature non-coinbase coins; HARDENED against a
@@ -18,8 +36,18 @@ export interface Selection { inputs: { txid: string; vout: number; value: number
  * `0x` matches either spelling of the coin. A mixed-case caller key matches nothing.
  * Upstreamed 2026-07-06 from the wallet's ghost-coin recovery (0.2.53): coins a prior verify
  * round proved unfetchable are excluded fail-closed instead of poisoning every retry.
+ *
+ * `height` and `pqHeight` are BuildAt's: from H a block reward (`coinbase`) needs COINBASE_MATURITY confirmations;
+ * before H, and while H is unnamed, one is enough. Throws a RangeError when BuildAt has no answer (H named, no height).
  */
-export function selectInputs(utxos: Utxo[], need: number, exclude?: ReadonlySet<string>): Selection | null {
+export function selectInputs(utxos: Utxo[], need: number, exclude?: ReadonlySet<string>, height?: number, pqHeight: number | null = PQ_HEIGHT): Selection | null {
+  const rules = rulesAt({ height, pqHeight });
+  if ("error" in rules) throw new RangeError(`selectInputs: ${rules.error}`);
+  return select(utxos, need, exclude, rules.pq);
+}
+
+/** selectInputs under known rules: `pq` when the rules from H bind the transaction. */
+function select(utxos: Utxo[], need: number, exclude: ReadonlySet<string> | undefined, pq: boolean): Selection | null {
   const seen = new Set<string>();
   const confirmed = utxos.filter((x) => {
     // maturity gate: an immature/0-conf coin is unspendable. Use Number.isFinite so a hostile RPC
@@ -27,6 +55,9 @@ export function selectInputs(utxos: Utxo[], need: number, exclude?: ReadonlySet<
     // can't slip an unconfirmed coin past the filter (audit L4).
     const c = Number(x.confirmations ?? 0);
     if (!Number.isFinite(c) || c < 1) return false;
+    // From H a block reward is spent from the block COINBASE_MATURITY after its own: with the next block at tip + 1 and
+    // confirmations tip - height + 1, that is COINBASE_MATURITY confirmations.
+    if (pq && x.coinbase && c < COINBASE_MATURITY) return false;
     const v = Number(x.value);
     if (!Number.isFinite(v) || v <= 0 || !Number.isSafeInteger(v)) return false;
     const key = `${strip0x(String(x.txid).toLowerCase())}:${Number(x.vout)}`;
