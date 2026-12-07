@@ -1,7 +1,7 @@
 // csd-slh's transaction signer through csd-tx's builders: the frozen known answer of the key record set (section 3's
 // transaction signed in the new form by key A, section 4), one signature then the single byte 2, hedged signatures
 // verified before they are returned, and the key record of a change of key signed by the current key.
-import { SCRIPTSIG_NEW_BYTES, hb, hexToBytes, hx, serialize, sighash, strippedTx, bytesToHex, type Tx } from "@inversealtruism/csd-codec";
+import { SCRIPTSIG_NEW_BYTES, SCRIPTSIG_SAME_BYTES, hb, hexToBytes, hx, nodeFeeFloor, serialize, sighash, strippedTx, bytesToHex, type Tx } from "@inversealtruism/csd-codec";
 import { keyCommitment, newAddress } from "@inversealtruism/csd-crypto";
 import { buildKeyRecordVerified, buildSendVerified, signTx, type Utxo } from "@inversealtruism/csd-tx";
 import { KEY_RECORD_BINDING_TX, KEY_RECORD_KEY_A, KEY_RECORD_KEY_B, KEY_RECORD_NEW_FORM_SIG, KEY_DERIVATION_PHRASES } from "@inversealtruism/csd-vectors";
@@ -104,6 +104,21 @@ console.log("the keys of a phrase (the frozen derivation), as a wallet signs wit
   const fs = spend.tx ? forms(spend.tx) : null;
   ok("a new address's spend: its key hashes to the address that takes the change",
     spend.ok === true && fs?.forms === "new" && fs.verifies && newAddress(fs.pub!) === newAddr && spend.tx!.outputs[1]!.scriptPubkey === newAddr);
+}
+
+console.log("\nthe signer names its areas' lengths, so a fee computed from H costs one signature:");
+{
+  const addr = "0x" + "42".repeat(20), H = 200_000;
+  const signer = slhTxSigner(keyA, addr);
+  ok("areaBytes is SCRIPTSIG_NEW_BYTES and SCRIPTSIG_SAME_BYTES", JSON.stringify(signer.areaBytes) === JSON.stringify([SCRIPTSIG_NEW_BYTES, SCRIPTSIG_SAME_BYTES]));
+  let calls = 0;
+  const counted = { ...signer, signInputs: (d: string, n: number) => { calls++; return signer.signInputs(d, n); } };
+  const coins = [coinOf("0x" + "a1".repeat(32), 0, 40_000_000), coinOf("0x" + "b2".repeat(32), 1, 30_000_000)];
+  const r = await buildSendVerified({ outputs: [{ to: "0x" + "77".repeat(20), value: 50_000_000 }], utxos: coins, verify: verifyAll(coins, addr), signer: counted,
+    height: H, pqHeight: H });
+  const f = r.tx ? forms(r.tx) : null;
+  ok("a computed-fee send from H: the signer is called once, the fee a node's default price of its bytes", r.ok === true && calls === 1 &&
+    r.fee === nodeFeeFloor(serialize(r.tx!).length) && f?.forms === "new,same" && f.verifies);
 }
 
 console.log(`\n${fail === 0 ? "ALL PASS" : "FAILURES"}: ${pass} passed, ${fail} failed`);

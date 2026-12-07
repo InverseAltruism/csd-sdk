@@ -2,14 +2,16 @@
 // pinned by test/txsigner.test.ts, which signs through csd-tx's builders). One signature per transaction: the new form
 // on the first input, which is the address's first, and the same form on every later one, as the node reads an
 // address's inputs from H (state/utxo.rs, check_inputs_pq).
-import { SLH_PUB_BYTES, hb, hx, isBytesOf } from "@inversealtruism/csd-codec";
+import { SCRIPTSIG_NEW_BYTES, SCRIPTSIG_SAME_BYTES, SLH_PUB_BYTES, hb, hx, isBytesOf } from "@inversealtruism/csd-codec";
 import { newSigArea, sameSigArea } from "./sigarea.js";
 import { SLH_SECRET_BYTES, signTxDigest, verifyTxDigest, type SlhKeyPair } from "./sign.js";
 
-/** csd-tx's TxSigner: the address whose coins are spent and change paid, and the signature areas of a transaction. */
+/** csd-tx's TxSigner: the address whose coins are spent and change paid, the signature areas of a transaction, and
+ *  their lengths (the new form on the first input, the same form on every later one). */
 export interface SlhTxSigner {
   readonly addr: string;
   signInputs(digest: string, inputs: number): string[];
+  readonly areaBytes: readonly [number, number];
 }
 
 type SignFn = (digest32: Uint8Array, secretKey64: Uint8Array) => Uint8Array;
@@ -25,6 +27,7 @@ export function txSignerWith(key: SlhKeyPair, addr: string, sign: SignFn): SlhTx
   if (typeof addr !== "string") throw new Error("slhTxSigner: the address must be 0x hex text");
   return {
     addr,
+    areaBytes: [SCRIPTSIG_NEW_BYTES, SCRIPTSIG_SAME_BYTES],
     signInputs(digest, inputs) {
       if (!Number.isSafeInteger(inputs) || inputs < 1) throw new Error("slhTxSigner: a transaction has at least one input");
       const d = hb(digest);
