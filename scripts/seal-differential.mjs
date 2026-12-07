@@ -250,6 +250,10 @@ const writesMoves = (lib) => {
   return lib.resolve(ev, 29_901).events.some((e) => Object.hasOwn(e, "moves"));
 };
 const OLD_MOVES = writesMoves(OLD), CODE_MOVES = CODE ? writesMoves(CODE) : false;
+// The log fields left out of both sides of a whole-result compare: against the baseline its codes (written from
+// cairnx-core 0.2.6 on, and compared with the code baseline) and the moves it does not write; against the code baseline
+// only the moves it does not write.
+const OLD_LEAVES = OLD_MOVES ? ["code"] : ["code", "moves"], CODE_LEAVES = CODE_MOVES ? [] : ["moves"];
 if (!writesMoves(NEW)) die("the tree's build writes no token moves (CONVENTION §41)");
 console.log(`  token moves written: ${BASELINE_REF} ${OLD_MOVES ? "yes" : "no"}${CODE ? `, ${CODE_BASELINE_REF} ${CODE_MOVES ? "yes" : "no"}` : ""}, the tree yes`);
 
@@ -262,8 +266,6 @@ const proposes = new Map();                  // uri + payloadHash of every Propo
 const codeCount = new Map();                 // code -> entries of the new build's log carrying it
 const uncoded = new Map();                   // kind -> entries of the new build's log without a code
 const OUTCOME = NEW.REASON_CODE_OUTCOME;     // absent before the code table exists
-const stripCodes = (s) => ({ ...s, events: s.events.map(({ code: _code, ...e }) => e) });
-const stripMoves = (s) => ({ ...s, events: s.events.map(({ moves: _moves, ...e }) => e) });
 const moveLegs = { xfer: 0, mint: 0, fill: 0, sale: 0, fee: 0 };
 const movesSeen = { inputs: 0, pairs: 0, entries: 0 };
 const firstDiff = (a, b) => { let k = 0; while (k < a.length && k < b.length && a[k] === b[k]) k++; return k; };
@@ -291,11 +293,11 @@ const diffCase = (name, events, tip, vsOld = true) => {
   if (vsOld) {
     const a = OLD.canonicalState(os), b = NEW.canonicalState(ns);
     if (a !== b) report(name, "canonicalState", events, a, b);
-    const fa = SW.stringifyNumbers(os), fb = SW.stringifyNumbers(stripCodes(OLD_MOVES ? ns : stripMoves(ns)));
+    const fa = SW.resultText(os, OLD_LEAVES), fb = SW.resultText(ns, OLD_LEAVES);
     if (fa !== fb) report(name, `full state without code${OLD_MOVES ? "" : " and moves"}`, events, fa, fb);
   }
   if (CODE) {
-    const fc = SW.stringifyNumbers(CODE.resolve(events, tip)), fn = SW.stringifyNumbers(CODE_MOVES ? ns : stripMoves(ns));
+    const fc = SW.resultText(CODE.resolve(events, tip), CODE_LEAVES), fn = SW.resultText(ns, CODE_LEAVES);
     if (fc !== fn) report(name, `full state with code${CODE_MOVES ? "" : ", without moves,"} vs ${CODE_BASELINE_REF}`, events, fc, fn);
   }
   const mv = checkMoves(ns, NEW.TREASURY_ADDR, events);
@@ -552,8 +554,8 @@ step(`resolve differential (w): a dense walk over the ${EXPIRY_N} sequences of (
       const upto = SW.upTo(events, t);
       // a malformed input can make resolve() throw (a BigInt in arithmetic): then both must throw the same message
       const answer = (f) => { try { return f(); } catch (e) { return `THROW ${e?.message ?? e}`; } };
-      const a = answer(() => { const bs = BASE.resolve(upto, t); return CODE ? SW.stringifyNumbers(bs) : OLD.canonicalState(bs); });
-      const b = answer(() => { const ns = NEW.resolve(upto, t); return CODE ? SW.stringifyNumbers(CODE_MOVES ? ns : stripMoves(ns)) : NEW.canonicalState(ns); });
+      const a = answer(() => { const bs = BASE.resolve(upto, t); return CODE ? SW.resultText(bs, CODE_LEAVES) : OLD.canonicalState(bs); });
+      const b = answer(() => { const ns = NEW.resolve(upto, t); return CODE ? SW.resultText(ns, CODE_LEAVES) : NEW.canonicalState(ns); });
       tips++;
       if (a !== b) { walkDiffs++; report(`${name}@${t}`, "dense walk", upto, a, b); }
     }

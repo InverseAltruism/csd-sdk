@@ -307,6 +307,10 @@ export function expiryKinds(R, events, state) {
 export const stringifyNumbers = (value) => JSON.stringify(value, (_k, v) => (typeof v === "bigint" ? { $big: String(v) } : typeof v === "number" && !Number.isFinite(v) ? { $num: String(v) } : v));
 const marker = (v) => v && typeof v === "object" && !Array.isArray(v) && Object.keys(v).length === 1;
 export const parseNumbers = (text) => JSON.parse(text, (_k, v) => (marker(v) && typeof v.$num === "string" ? Number(v.$num) : marker(v) && typeof v.$big === "string" ? BigInt(v.$big) : v));
+/** A resolve() result as that text, with the fields `leaveOut` names left out of every log entry. Two builds that write
+ *  different log fields (`code`, CONVENTION section 40; `moves`, section 41) compare with one list for both sides. */
+export const resultText = (state, leaveOut) => stringifyNumbers(leaveOut.length === 0 ? state
+  : { ...state, events: state.events.map((e) => Object.fromEntries(Object.entries(e).filter(([k]) => !leaveOut.includes(k)))) });
 
 // Whether an event carries a height or an expiry a chain does not produce (not a safe integer).
 const malformed = (e) => !Number.isSafeInteger(e.height) || (e.kind === "propose" && !Number.isSafeInteger(e.expiresEpoch));
