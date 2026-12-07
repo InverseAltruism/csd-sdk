@@ -14,7 +14,9 @@
   `newReplayContext({ pqHeight })` take H, csd-codec `PQ_HEIGHT` (null) when omitted, so a caller that gives no fee
   replays exactly as with 0.2.13 until a release names H. The replay context checks every fee of an advance before it
   writes anything, so after a FeeUnknownError it keeps its height and takes the blocks again.
-- Vectors: `test/vectors/cases-minfee.json` (28 cases) and `test/vectors/replay-corpus-fees.json` (the fee of each corpus
+- `verifyFillSpv` answers not safe, where it threw, when a proven event's fee cannot be taken (FeeUnknownError from its
+  replay); `replayLiveHold` still throws it.
+- Vectors: `test/vectors/cases-minfee.json` (31 cases) and `test/vectors/replay-corpus-fees.json` (the fee of each corpus
   event), replayed in TypeScript (`test/minfee.test.ts`) and against the Python reference
   (`conformance/minfee-crosslang.mjs`); three cases in `test/vectors/codes.json`.
 

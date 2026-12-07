@@ -81,6 +81,18 @@ const holdEnd = fclaimHoldEnd(E);
   ok(v.safe === true, `honest fclaim fill is ACCEPTED (${v.reason})`);
 }
 
+// ── 1b. A proven event whose fee the replay cannot take (CONVENTION §42) is refused, not thrown; the same events
+//        with their fees read are accepted ──
+{
+  const tip = holdEnd - 5;
+  const withFee = (e: ChainEvent, fee: unknown) => ({ ...e, fee }) as ChainEvent;
+  const v = await vfs(OID, fcTx, B, makeIo([...base, withFee(grant, "0x17d7840")], tip));
+  ok(v.safe === false && /fee of a proven event is unknown \(malformed\)/.test(v.reason), `a proven event with a malformed fee is REFUSED, not thrown (${v.reason})`);
+  const paid = [...base.map((e) => withFee(e, "25000000")), withFee(grant, "25000000")];
+  const h = await vfs(OID, fcTx, B, makeIo(paid, tip));
+  ok(h.safe === true, `the same fill with every event's fee read at the minimum is ACCEPTED (${h.reason})`);
+}
+
 // ── 2. BELOW-DEPTH fill REFUSES (not-yet-buried) ──
 {
   const tip = H0 + 4;                              // fclaim mined at H0+3 -> depth 2 < requiredClaimDepth

@@ -19,7 +19,7 @@ import {
   fclaimHoldEnd, isTokenWant,
   type OfferState, type ChainEvent, type ProposeEvent, type AttestEvent, type CairnXState, type CairnXRecord, type OfferRecord,
 } from "./types.js";
-import { resolve } from "./resolve.js";
+import { FeeUnknownError, resolve } from "./resolve.js";
 import { requiredClaimDepth } from "./client.js";
 import { hasLiveClaim, previewFill, requiredFillOutputs } from "./preflight.js";
 import { parseRecord } from "./records.js";
@@ -272,7 +272,12 @@ export async function verifyFillSpv(
   }
 
   // 5. MANDATORY GRANT REPLAY over the merkle-proven events (NOT the served status / D2 "granted" alias).
-  const r = replayLiveHold(proven, offerId, fclaimTxid, me, tip);
+  // A proven event whose fee the replay cannot take (CONVENTION §42) leaves the hold undecided: refuse, never throw.
+  let r: HoldReplay;
+  try { r = replayLiveHold(proven, offerId, fclaimTxid, me, tip); } catch (e) {
+    if (e instanceof FeeUnknownError) return no(`the fee of a proven event is unknown (${e.reason}), so the hold is not decided - refusing`);
+    throw e;
+  }
   if (!r.offer) return no("the offer does not resolve from the proven events (unknown/rejected offer)");
 
   // GUARD (cross-offer MAX_ACTIVE_CLAIMS cap): the lane-scoped replay CANNOT see the buyer's OTHER-offer live
