@@ -78,7 +78,8 @@ Per-package and per-module detail, the gate list and the consumers are in `docs/
   consensus: `resolve()` reads none of it and the root export does not include it.
 - `packages/siwc` (csd-siwc): Sign in with CSD, with its own Python reference.
 - `packages/slh` (csd-slh): SLH-DSA-SHA2-128s keys from 48 bytes, transaction signatures and the node's verify rule
-  under `csd/tx/v1`, and the post-quantum signature areas. ESM only; a leaf that no other package imports.
+  under `csd/tx/v1`, the post-quantum signature areas, and the frozen derivation of keys from a BIP-39 seed. ESM only;
+  a leaf that no other package imports.
 - `conformance/`: the Python oracles, the cross-language differential and the report-only audit tools.
 - `scripts/`: the release and check scripts. `test/`: root tests of those scripts, of CI and the e2e suites.
 

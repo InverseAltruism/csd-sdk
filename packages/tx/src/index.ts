@@ -1,7 +1,7 @@
 // @inversealtruism/csd-tx: Compute Substrate transaction builder. p2pkh-only (no scripts), so far simpler
 // than Bitcoin: one sighash signs ALL inputs (CSD blanks every input in the sighash), change
 // always returns to the sender. Coin selection is hardened against a hostile/buggy RPC.
-import { type Tx, type TxOutput, type App, serialize, txid, sighash, isWellFormedUtf16, strip0x, hb, MAX_TX_INPUTS, MAX_TX_OUTPUTS, MAX_DOMAIN_BYTES, MAX_URI_BYTES, MIN_FEE_PROPOSE, MIN_FEE_ATTEST, KEY_RECORD_DOMAIN, KEY_RECORD_URI, KEY_RECORD_EXPIRY_MAX, isHeight } from "@inversealtruism/csd-codec";
+import { type Tx, type TxOutput, type App, serialize, txid, sighash, isWellFormedUtf16, strip0x, hb, MAX_TX_INPUTS, MAX_TX_OUTPUTS, MAX_DOMAIN_BYTES, MAX_URI_BYTES, MIN_FEE_PROPOSE, MIN_FEE_ATTEST, KEY_RECORD_DOMAIN, KEY_RECORD_URI, KEY_RECORD_EXPIRY_MAX, epochOf, isHeight } from "@inversealtruism/csd-codec";
 import { addrFromPriv, signDigest, buildScriptSig, isValidAddr, keyCommitment } from "@inversealtruism/csd-crypto";
 
 export interface Utxo { txid: string; vout: number; value: number; confirmations?: number; coinbase?: boolean }
@@ -352,36 +352,63 @@ export async function buildAttestVerified(p: { proposalId: string; score: number
   return assemble(sv.sel, sv.total, outs, v.sumOut, p.fee, { type: "Attest", proposalId: p.proposalId, score: p.score, confidence: p.confidence }, p.priv, addrFromPriv(p.priv), maxFee);
 }
 
+/** The next block's height and K, the height key records count from (null while the node names none). */
+export interface KeyRecordNext { height: number; keyRecordsFrom: number | null }
+
 /**
- * The key record of the node's post-quantum rule, input-value verified: a Propose in KEY_RECORD_DOMAIN whose uri is
- * KEY_RECORD_URI and whose payload_hash is csd-crypto keyCommitment(pub32), with no output but the change to the
- * signer's own address. Its author is the owner of the coin input 0 spends, so every selected coin must be `priv`'s.
- * `next` is the next block's height and K, the height key records count from (null while the node names none): a
- * record mined below K binds nobody and its fee is gone all the same, so the builder signs nothing unless the next
- * block is at or above K, as the node's own wallet refuses (src/cli/wallet.rs, key_records_count_now). `fee` defaults
- * to MIN_FEE_PROPOSE, the fee of any Propose before the fork height. `expiresEpoch` must fit 32 bits, else the record
- * binds nothing; the node also refuses an expiry below the current epoch.
+ * Whether a key record made now can bind: only when K is named and the next block is at or above it. A record mined
+ * below K binds nobody and its fee is gone all the same, as the node's own wallet refuses (src/cli/wallet.rs,
+ * key_records_count_now). A named K is above 0: the node's /rules gives null while K is unnamed, so a 0 is a null read
+ * as a number. buildKeyRecordVerified makes this check before it selects a coin; a caller that assembles and signs a
+ * key record itself makes it before signing.
  */
-export async function buildKeyRecordVerified(p: {
-  pub32: string; expiresEpoch: number; next: { height: number; keyRecordsFrom: number | null };
-  fee?: number; utxos: Utxo[]; priv: string; verify: InputVerifier; maxFee?: number;
-}): Promise<BuildResult> {
-  const next = p.next;
+export function keyRecordTiming(next: KeyRecordNext): { ok: true } | { ok: false; error: string } {
   if (!next || !isHeight(next.height) || !(next.keyRecordsFrom === null || isHeight(next.keyRecordsFrom)))
     return { ok: false, error: "key record: next.height must be the next block's height and next.keyRecordsFrom a height or null" };
-  // A named K is above 0 (the node's /rules gives null while K is unnamed): a 0 is a null read as a number.
   if (next.keyRecordsFrom === 0)
     return { ok: false, error: "next.keyRecordsFrom is 0, which no node names (an unnamed height reads as null): a record made now may bind nothing. Nothing was signed." };
   if (next.keyRecordsFrom === null)
     return { ok: false, error: "no height that key records count from is named, so a record made now may bind nothing. Nothing was signed." };
   if (next.height < next.keyRecordsFrom)
     return { ok: false, error: `key records count from block ${next.keyRecordsFrom} and the next block is ${next.height}: a record made now would bind nothing. Nothing was signed.` };
-  if (!Number.isSafeInteger(p.expiresEpoch) || p.expiresEpoch < 0 || p.expiresEpoch > KEY_RECORD_EXPIRY_MAX)
-    return { ok: false, error: `key record expiry ${p.expiresEpoch} must be an integer from 0 to ${KEY_RECORD_EXPIRY_MAX}` };
+  return { ok: true };
+}
+
+// A key record should not stay valid long after it was signed: one not mined within this many epochs of its next block
+// can no longer be mined. 24 epochs of 30 blocks of 120 s is about a day, room for congestion and a resubmit. A bound
+// key never expires.
+export const KEY_RECORD_EXPIRY_EPOCHS = 24;
+
+/** The expiry buildKeyRecordVerified gives a record when the caller names none: the next block's epoch (csd-codec
+ *  epochOf) plus KEY_RECORD_EXPIRY_EPOCHS. Throws a RangeError unless `nextHeight` is a height. */
+export function keyRecordExpiry(nextHeight: number): number {
+  if (!isHeight(nextHeight)) throw new RangeError(`keyRecordExpiry: ${String(nextHeight)} is not a height`);
+  return epochOf(nextHeight) + KEY_RECORD_EXPIRY_EPOCHS;
+}
+
+/**
+ * The key record of the node's post-quantum rule, input-value verified: a Propose in KEY_RECORD_DOMAIN whose uri is
+ * KEY_RECORD_URI and whose payload_hash is csd-crypto keyCommitment(pub32), with no output but the change to the
+ * signer's own address. Its author is the owner of the coin input 0 spends, so every selected coin must be `priv`'s.
+ * Signs nothing unless keyRecordTiming(next) passes. `fee` defaults to MIN_FEE_PROPOSE, the fee of any Propose before
+ * the fork height. `expiresEpoch` defaults to keyRecordExpiry(next.height); a value the caller gives must be from the
+ * next block's epoch (the node refuses a record expiring before the epoch of its block, src/state/app_state.rs) to
+ * KEY_RECORD_EXPIRY_MAX (above 32 bits the record binds nothing).
+ */
+export async function buildKeyRecordVerified(p: {
+  pub32: string; expiresEpoch?: number; next: KeyRecordNext;
+  fee?: number; utxos: Utxo[]; priv: string; verify: InputVerifier; maxFee?: number;
+}): Promise<BuildResult> {
+  const timing = keyRecordTiming(p.next);
+  if (!timing.ok) return timing;
+  const expiresEpoch = p.expiresEpoch === undefined ? keyRecordExpiry(p.next.height) : p.expiresEpoch;
+  const from = epochOf(p.next.height);
+  if (!Number.isSafeInteger(expiresEpoch) || expiresEpoch < from || expiresEpoch > KEY_RECORD_EXPIRY_MAX)
+    return { ok: false, error: `key record expiry ${expiresEpoch} must be an integer from the next block's epoch ${from} to ${KEY_RECORD_EXPIRY_MAX}` };
   let payloadHash: string;
   try { payloadHash = keyCommitment(p.pub32); } catch { return { ok: false, error: "key record: pub32 must be 0x and 64 lower-case hex digits" }; }
   return buildProposeVerified({
-    domain: KEY_RECORD_DOMAIN, payloadHash, uri: KEY_RECORD_URI, expiresEpoch: p.expiresEpoch, fee: p.fee === undefined ? MIN_FEE_PROPOSE : p.fee,
+    domain: KEY_RECORD_DOMAIN, payloadHash, uri: KEY_RECORD_URI, expiresEpoch, fee: p.fee === undefined ? MIN_FEE_PROPOSE : p.fee,
     utxos: p.utxos, priv: p.priv, verify: p.verify, ...(p.maxFee === undefined ? {} : { maxFee: p.maxFee }),
   });
 }

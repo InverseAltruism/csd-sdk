@@ -1,5 +1,5 @@
 // @inversealtruism/csd-tx: builder + coin-selection conformance + adversarial guards.
-import { selectInputs, buildSend, buildSendVerified, buildPropose, buildAttest, buildProposeVerified, buildAttestVerified, buildKeyRecordVerified, txToNodeJson, type Utxo } from "../src/index.js";
+import { selectInputs, buildSend, buildSendVerified, buildPropose, buildAttest, buildProposeVerified, buildAttestVerified, buildKeyRecordVerified, keyRecordTiming, keyRecordExpiry, KEY_RECORD_EXPIRY_EPOCHS, txToNodeJson, type Utxo } from "../src/index.js";
 import { txid, sighash, serialize, hx, strippedTx, MIN_FEE_PROPOSE } from "@inversealtruism/csd-codec";
 import { KEY_RECORD_BINDING_TX, KEY_RECORD_KEY_A } from "@inversealtruism/csd-vectors";
 import { addrFromPriv, verifyDigest } from "@inversealtruism/csd-crypto";
@@ -268,6 +268,16 @@ console.log("\nbuildKeyRecordVerified:");
   ok("an expiry of 2^32, a negative one or a fraction is refused (it would bind nothing)",
     (await refused({ expiresEpoch: 2 ** 32 })) && (await refused({ expiresEpoch: -1 })) && (await refused({ expiresEpoch: 1.5 })));
   ok("paired: an expiry of 2^32 - 1 builds", (await build({ expiresEpoch: 2 ** 32 - 1 })).ok === true);
+  // K = 160,000 is in epoch 5,333.
+  const dflt = await build({ expiresEpoch: undefined });
+  ok("no expiry given: the next block's epoch + 24 (5,357), keyRecordExpiry's", KEY_RECORD_EXPIRY_EPOCHS === 24 && keyRecordExpiry(K) === 5_357 &&
+    dflt.ok === true && dflt.tx?.app.type === "Propose" && dflt.tx.app.expiresEpoch === 5_357);
+  const later = (await build({ expiresEpoch: undefined, next: { height: K + 500, keyRecordsFrom: K } })).tx?.app;
+  ok("the default follows the next block: at K + 500 (epoch 5,350) it is 5,374", later?.type === "Propose" && later.expiresEpoch === 5_374);
+  ok("an expiry below the next block's epoch is refused, nothing signed (the node refuses expires_epoch < epoch)",
+    await signsNothing({ expiresEpoch: 5_332 }, /from the next block's epoch 5333/) && await signsNothing({ expiresEpoch: 0 }, /from the next block's epoch 5333/));
+  ok("paired: an expiry at the next block's epoch builds", (await build({ expiresEpoch: 5_333 })).ok === true);
+  ok("keyRecordExpiry refuses what is not a height", [-1, 1.5, Number.NaN].every((h) => { try { keyRecordExpiry(h); return false; } catch (e) { return e instanceof RangeError; } }));
   ok("a key that is not 0x and 64 lower-case hex digits is refused", (await refused({ pub32: "0x" + "20".repeat(31) })) &&
     (await refused({ pub32: "0x" + "zz".repeat(32) })) && (await refused({ pub32: KEY_RECORD_KEY_A.pub32.slice(2) })));
   ok("a fee below the Propose floor, or a fee of null, is refused", (await refused({ fee: MIN_FEE_PROPOSE - 1 })) && (await refused({ fee: null as unknown as number })));
@@ -284,6 +294,24 @@ console.log("\nbuildKeyRecordVerified:");
   const lying = await build({ verify: async () => ({ ok: true, total: MIN_FEE_PROPOSE }) });
   ok("a coin reported larger than its verified value, which equals the fee: refused with no outputs", lying.ok === false && /no outputs/.test(lying.error ?? ""));
   ok("maxFee is passed on: a fee above it is refused", (await build({ fee: MIN_FEE_PROPOSE + 1, maxFee: MIN_FEE_PROPOSE })).ok === false);
+}
+
+console.log("\nkeyRecordTiming, the check a wallet that assembles its own record makes before signing:");
+{
+  const K = 160_000;
+  const refuses = (next: unknown, re: RegExp) => { const t = keyRecordTiming(next as never); return t.ok === false && re.test(t.error); };
+  ok("K unnamed (null): refused", refuses({ height: K, keyRecordsFrom: null }, /no height that key records count from is named/));
+  ok("K at 0: refused, whatever the next height", refuses({ height: K, keyRecordsFrom: 0 }, /keyRecordsFrom is 0/) && refuses({ height: 0, keyRecordsFrom: 0 }, /keyRecordsFrom is 0/));
+  ok("the next block one below K: refused", refuses({ height: K - 1, keyRecordsFrom: K }, /count from block 160000 and the next block is 159999/));
+  ok("no next block, or a height or K that is not one: refused", refuses(undefined, /next.height/) && refuses({ height: -1, keyRecordsFrom: K }, /next.height/) &&
+    refuses({ height: K, keyRecordsFrom: 1.5 }, /next.height/) && refuses({ height: String(K), keyRecordsFrom: K }, /next.height/));
+  ok("paired: the next block at K, above K, and K at 1 with the next block at 1 pass",
+    keyRecordTiming({ height: K, keyRecordsFrom: K }).ok && keyRecordTiming({ height: K + 500, keyRecordsFrom: K }).ok && keyRecordTiming({ height: 1, keyRecordsFrom: 1 }).ok);
+  const b = KEY_RECORD_BINDING_TX;
+  const built = await buildKeyRecordVerified({ pub32: KEY_RECORD_KEY_A.pub32, expiresEpoch: b.tx.app.expiresEpoch, next: { height: K - 1, keyRecordsFrom: K },
+    utxos: [{ txid: b.coin.txid, vout: b.coin.vout, value: b.coin.value, confirmations: 6 }], priv: b.oldPriv, verify: async () => ({ ok: true, total: b.coin.value }) });
+  const timing = keyRecordTiming({ height: K - 1, keyRecordsFrom: K });
+  ok("the builder refuses with the check's own words", built.ok === false && timing.ok === false && built.error === timing.error);
 }
 
 console.log(`\n${fail === 0 ? "ALL PASS" : "FAILURES"}: ${pass} passed, ${fail} failed`);

@@ -18,8 +18,8 @@
 // IMPORTANT: this library is stateless. SINGLE-USE NONCE is the relying party's responsibility:
 // issue a fresh nonce per attempt, store it bound to the browser session, and DELETE it atomically
 // on a successful verify. The signature is NOT a bearer token — after verify, issue your OWN session.
-import { taggedHash, sha256d, GENESIS_HASH, isWellFormedUtf16 } from "@inversealtruism/csd-codec";
-import { signDigest, verifyDigest, addrFromPub, isValidAddr } from "@inversealtruism/csd-crypto";
+import { taggedHash, sha256d, GENESIS_HASH, isWellFormedUtf16, hb, isHeight, isPqHeight, SLH_PUB_BYTES, SLH_SIG_BYTES } from "@inversealtruism/csd-codec";
+import { signDigest, verifyDigest, addrFromPub, isValidAddr, keyCommitment, newAddress } from "@inversealtruism/csd-crypto";
 import { utf8ToBytes, bytesToHex, randomBytes } from "@noble/hashes/utils";
 
 /** Domain-separation tag for the SIWC auth digest. Distinct from the tx sighash tag ("CSD_SIG_V1")
@@ -189,13 +189,10 @@ export interface VerifyExpected {
 const DEFAULT_FUTURE_SKEW_MS = 120_000;
 export type VerifyResult = { ok: true; account: string; fields: SiwcFields } | { ok: false; reason: string };
 
-/** Verify a SIWC sign-in, server-side, fail-closed. Ordered checks. The returned `account` is derived
- *  ONLY from the recovered key: lowercase 0x-hex hash160(pub33), one string per key. The message's own
- *  account line is compared case-insensitively and then discarded. `fields` stays the VERBATIM parse of
- *  the signed message, so `fields.account` keeps the client's casing: key a user record on `account`,
- *  never on `fields.account`. Returns "bad-clock" if the caller's now/skewMs/futureSkewMs is not finite. */
-export function verifySiwc(input: { message: string; sig64: string; pub33: string }, expected: VerifyExpected): VerifyResult {
-  const f = parseSiwcMessage(input.message);
+/** The checks of a sign-in before its signature, in order: the canonical message, its version, domain, chain, nonce and
+ *  account, then the clock. On success the parsed fields and the digest the signature must cover. */
+function checkMessage(message: string, expected: VerifyExpected): { ok: true; fields: SiwcFields; digest: string } | { ok: false; reason: string } {
+  const f = parseSiwcMessage(message);
   if (!f) return { ok: false, reason: "malformed-message" };
   if (f.version !== SIWC_VERSION) return { ok: false, reason: "unsupported-version" };
   if (f.domain !== expected.domain) return { ok: false, reason: "domain-mismatch" };
@@ -224,14 +221,94 @@ export function verifySiwc(input: { message: string; sig64: string; pub33: strin
     const nbf = parseTime(f.notBefore); if (Number.isNaN(nbf)) return { ok: false, reason: "bad-not-before" };
     if (now + skew < nbf) return { ok: false, reason: "not-yet-valid" };
   }
-  if (!verifyDigest(input.sig64, input.pub33, siwcDigest(input.message))) return { ok: false, reason: "bad-signature" };
+  return { ok: true, fields: f, digest: siwcDigest(message) };
+}
+
+/** The curve signature check: the recovered key's hash160 must be the account. */
+function checkCurve(sig64: string, pub33: string, digest: string, f: SiwcFields): VerifyResult {
+  if (!verifyDigest(sig64, pub33, digest)) return { ok: false, reason: "bad-signature" };
   // Identity = hash160(recovered key). The client-supplied f.account is only ever COMPARED (case-
   // insensitively, so a mixed-case address still signs in) and then discarded; returning it gave a
   // relying party one identity string per hex-letter casing of the same key. addrFromPub emits
   // lowercase 0x-hex, and the returned FORM is pinned by test rather than re-normalized here.
-  const derived = addrFromPub(input.pub33);
+  const derived = addrFromPub(pub33);
   if (derived.toLowerCase() !== f.account.toLowerCase()) return { ok: false, reason: "account-mismatch" };
   return { ok: true, account: derived, fields: f };
+}
+
+/** Verify a SIWC sign-in, server-side, fail-closed. Ordered checks. The returned `account` is derived
+ *  ONLY from the recovered key: lowercase 0x-hex hash160(pub33), one string per key. The message's own
+ *  account line is compared case-insensitively and then discarded. `fields` stays the VERBATIM parse of
+ *  the signed message, so `fields.account` keeps the client's casing: key a user record on `account`,
+ *  never on `fields.account`. Returns "bad-clock" if the caller's now/skewMs/futureSkewMs is not finite.
+ *  It knows nothing of key records: from the fork height an address with a key record is spent only by its new key,
+ *  and its old curve key still passes here. verifySiwcWithKeyRecord is the form that takes the address's record. */
+export function verifySiwc(input: { message: string; sig64: string; pub33: string }, expected: VerifyExpected): VerifyResult {
+  const m = checkMessage(input.message, expected);
+  if (!m.ok) return m;
+  return checkCurve(input.sig64, input.pub33, m.digest, m.fields);
+}
+
+/** The caller's check of an SLH-DSA sign-in signature over the 32-byte digest: csd-slh verifySignInDigest, or the same
+ *  check by another library (pure FIPS 205 under csd-codec SLH_SIGNIN_CONTEXT). csd-siwc carries no SLH-DSA: it is ESM
+ *  and CommonJS on the noble 1.x line, and csd-slh is ESM on noble 2.x. */
+export type SlhSignInVerifier = (digest32: Uint8Array, sig: Uint8Array, pub32: Uint8Array) => boolean;
+
+export interface VerifyKeyedExpected extends VerifyExpected {
+  /** The account's key record that counts, as the relying party's indexer gives it: `commitment` null when the address
+   *  has none. `address` must be the message's account. */
+  key: { address: string; commitment: string | null };
+  /** The next block's height and H, the fork height (null while unnamed): from H the curve key of an address with a key
+   *  record is refused, as the chain refuses it. */
+  chain: { nextHeight: number; pqHeight: number | null };
+  verifySlh: SlhSignInVerifier;
+}
+export type VerifyKeyedResult =
+  | { ok: true; account: string; fields: SiwcFields; keyForm: "old" | "new" }
+  | { ok: false; reason: string };
+
+const PUB32_HEX = new RegExp(`^0x[0-9a-f]{${2 * SLH_PUB_BYTES}}$`);
+const SIG_HEX = new RegExp(`^0x[0-9a-f]{${2 * SLH_SIG_BYTES}}$`);
+const HASH_HEX = /^0x[0-9a-f]{64}$/;
+
+/**
+ * Verify a SIWC sign-in with the account's key record, server-side, fail-closed: the message checks of verifySiwc,
+ * then one of two forms. The new form (`pub32`, `sig`: 0x and lower-case hex, 32 and SLH_SIG_BYTES bytes) is an
+ * SLH-DSA signature over the same digest, checked by `verifySlh`; its key must be the one the record commits to, or,
+ * for an address with no record, the key the address itself is made from (csd-crypto newAddress). The old form
+ * (`pub33`, `sig64`) is verifySiwc's curve check, refused from H for an address with a record. When both are given the
+ * new form alone decides. `keyForm` says which signed, which a session needs: until H either key opens one under the
+ * same record, and only the old-key ones end at H. Refusals beyond verifySiwc's: "bad-chain", "bad-verifier" and
+ * "bad-key-record" (the caller's configuration: `commitment` must be 0x and 64 hex digits, or null), "key-for-another-account", "missing-signature", "bad-key", "key-mismatch",
+ * "old-key-after-fork".
+ */
+export function verifySiwcWithKeyRecord(
+  input: { message: string; sig64?: string; pub33?: string; pub32?: string; sig?: string },
+  expected: VerifyKeyedExpected,
+): VerifyKeyedResult {
+  const { key, chain, verifySlh } = expected;
+  if (!chain || !isHeight(chain.nextHeight) || !isPqHeight(chain.pqHeight))
+    return { ok: false, reason: "bad-chain" };
+  if (typeof verifySlh !== "function") return { ok: false, reason: "bad-verifier" };
+  if (!key || typeof key.address !== "string" || !(key.commitment === null || (typeof key.commitment === "string" && HASH_HEX.test(key.commitment.toLowerCase()))))
+    return { ok: false, reason: "bad-key-record" };
+  const m = checkMessage(input.message, expected);
+  if (!m.ok) return m;
+  const f = m.fields, account = f.account.toLowerCase();
+  if (key.address.toLowerCase() !== account) return { ok: false, reason: "key-for-another-account" };
+  const commitment = key.commitment === null ? null : key.commitment.toLowerCase();
+  if (input.pub32 !== undefined || input.sig !== undefined) {
+    if (typeof input.pub32 !== "string" || !PUB32_HEX.test(input.pub32)) return { ok: false, reason: "bad-key" };
+    if (typeof input.sig !== "string" || !SIG_HEX.test(input.sig)) return { ok: false, reason: "bad-signature" };
+    if (commitment !== null ? keyCommitment(input.pub32) !== commitment : newAddress(input.pub32) !== account)
+      return { ok: false, reason: commitment !== null ? "key-mismatch" : "account-mismatch" };
+    if (verifySlh(hb(m.digest), hb(input.sig), hb(input.pub32)) !== true) return { ok: false, reason: "bad-signature" };
+    return { ok: true, account, fields: f, keyForm: "new" };
+  }
+  if (typeof input.sig64 !== "string" || typeof input.pub33 !== "string") return { ok: false, reason: "missing-signature" };
+  if (commitment !== null && chain.pqHeight !== null && chain.nextHeight >= chain.pqHeight) return { ok: false, reason: "old-key-after-fork" };
+  const r = checkCurve(input.sig64, input.pub33, m.digest, f);
+  return r.ok ? { ...r, keyForm: "old" } : r;
 }
 
 /** A fresh single-use nonce (128-bit, alphanumeric hex). The RP issues + stores + consumes it. */

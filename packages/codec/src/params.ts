@@ -39,6 +39,9 @@ export const MIN_FEE_ATTEST = 5_000_000; // 0.05 CSD
 export const MAX_TX_BYTES = 100_000; // 100 KB (node params: MAX_TX_BYTES)
 export const MAX_TX_INPUTS = 512;
 export const MAX_TX_OUTPUTS = 512;
+/** The largest block the node takes from the post-quantum height H, consensus bytes (node params: MAX_BLOCK_BYTES_PQ);
+ *  2 MiB before H. Of it, at most 2 MiB is anything but signature areas. */
+export const MAX_BLOCK_BYTES_PQ = 8 * 1024 * 1024;
 // App-payload byte caps the node enforces (node params/mod.rs: MAX_DOMAIN_BYTES / MAX_URI_BYTES; UTF-8
 // byte lengths, not code points). B8-sdklow: exported so builders can refuse at build time what the node
 // would reject at submit time (reject-more; a build-success/broadcast-failure is a silent trap).
@@ -48,15 +51,25 @@ export const MAX_URI_BYTES = 512;
 /** Largest u128: the node clamps per-block work to u128 and saturating_adds cumulative chainwork. */
 export const MAX_U128 = (1n << 128n) - 1n;
 
-// The post-quantum rule change, dormant: the node's section of the same name. The fork height H and the height key
-// records count from are not constants here: none is named, so every reader takes them as arguments, null while
-// unnamed.
+// The post-quantum rule change, dormant: the node's section of the same name. Every reader takes H and K as arguments,
+// null while unnamed; PQ_HEIGHT and KEY_RECORDS_FROM below are their one home once a node release names them.
+
+/** H, the fork height (the node's PQ_ACTIVATION_HEIGHT), null until the release that names it. A caller takes this
+ *  value over any server's when it is set. */
+export const PQ_HEIGHT: number | null = null;
+/** K, the height key records count from (the node's KEY_RECORDS_FROM_HEIGHT), null until the release that names it.
+ *  Named, it is above 0 and at most H. */
+export const KEY_RECORDS_FROM: number | null = null;
 
 /** SLH-DSA-SHA2-128s (FIPS 205), the one new signature: public key and signature lengths. */
 export const SLH_PUB_BYTES = 32;
 export const SLH_SIG_BYTES = 7_856;
 /** The FIPS 205 context (ASCII) of every transaction signature in the new form. */
 export const SLH_TX_CONTEXT = "csd/tx/v1";
+/** The FIPS 205 context (ASCII) of a sign-in signature by an SLH-DSA key (csd-slh signSignInDigest, csd-siwc
+ *  verifySiwcWithKeyRecord). Not consensus, the node never reads it; it differs from SLH_TX_CONTEXT so that neither
+ *  kind of signature passes as the other. */
+export const SLH_SIGNIN_CONTEXT = "csd/siwc/v1";
 /** Signature-area forms from H. Old: the 99 bytes of today, first byte 64. New: [1][pub32][sig] on the first input of
  *  an address in a transaction. Same: the single byte [2] on that address's later inputs in the same transaction. */
 export const SCRIPTSIG_OLD_BYTES = 99;
@@ -67,15 +80,33 @@ export const SCRIPTSIG_OLD_PUB_TAG = 33;
 export const SCRIPTSIG_NEW_TAG = 1;
 export const SCRIPTSIG_NEW_BYTES = 1 + SLH_PUB_BYTES + SLH_SIG_BYTES; // 7,889
 export const SCRIPTSIG_SAME_TAG = 2;
+/** Whether a signature area has the new form's shape: SCRIPTSIG_NEW_BYTES long, the first byte SCRIPTSIG_NEW_TAG. The
+ *  shape only; whether the key and signature are valid is the node's (and csd-slh's) check. */
+export const isNewSigArea = (area: Uint8Array): boolean =>
+  area instanceof Uint8Array && area.length === SCRIPTSIG_NEW_BYTES && area[0] === SCRIPTSIG_NEW_TAG;
 /** A key record: a Propose in this domain whose uri is exactly KEY_RECORD_URI, whose expiry fits 32 bits and whose
  *  payload_hash is the key's commitment, taggedHash(KEY_COMMIT_TAG, 0x01 || pub32). */
 export const KEY_RECORD_DOMAIN = "csd.key";
 export const KEY_RECORD_URI = "slh-dsa-sha2-128s";
 export const KEY_RECORD_EXPIRY_MAX = 0xffff_ffff;
 export const KEY_COMMIT_TAG = "CSD/key/v1";
+/** From H a block header's version is exactly this. Before H it is not checked, and software ready for the height
+ *  writes it already, so a version of 2 does not say that a block is under the new rules: its height does. */
+export const HEADER_VERSION_PQ = 2;
+/** From H the bound on a fresh header's time: the clock plus this, or exactly its parent's time plus
+ *  MIN_BLOCK_SPACING_SECS, whichever is later. MAX_FUTURE_DRIFT_SECS stays the bound before H and on stored headers. */
+export const MAX_FUTURE_DRIFT_SECS_PQ = 10 * 60;
+/** From H the coinbase's signature area: the block's height (8 bytes, little-endian), COINBASE_VERSION_PQ, the 32-byte
+ *  signature root (sigTreeRoot), then the miner's own bytes, MAX_COINBASE_SCRIPTSIG_BYTES_PQ at most in all. */
+export const COINBASE_VERSION_PQ = 1;
+export const COINBASE_FIXED_BYTES_PQ = 8 + 1 + 32;
+export const MAX_COINBASE_SCRIPTSIG_BYTES_PQ = 256;
 
 /** A block height, or a transaction's position in its block: a non-negative safe integer. */
 export const isHeight = (n: unknown): n is number => typeof n === "number" && Number.isSafeInteger(n) && n >= 0;
+/** H as a node build can have it: null while unnamed, else a height above 0 (K is above 0 and at most H, so a 0 is an
+ *  unnamed H read as a number). */
+export const isPqHeight = (h: unknown): h is number | null => h === null || (isHeight(h) && h > 0);
 
 /** block_reward(height): INITIAL_REWARD halved every HALVING_INTERVAL, 0 after MAX_HALVINGS. */
 export function blockReward(height: number): number {

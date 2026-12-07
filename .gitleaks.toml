@@ -29,5 +29,6 @@ regexes = [
 paths = [
   '''(^|/)lib/forge-std/''',        # vendored Foundry standard library (ships a public Infura demo key)
   '''(^|/)test/vectors?/''',        # public cryptographic conformance vectors
+  '''^packages/vectors/src/derivation\.ts$''',  # the key derivation's vectors: secrets of public BIP-39 test phrases
   '''\.gitleaks\.toml$''',          # this config
 ]

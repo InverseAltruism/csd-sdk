@@ -6,6 +6,7 @@ import {
   SCRIPTSIG_NEW_BYTES,
   SCRIPTSIG_NEW_TAG,
   SCRIPTSIG_OLD_BYTES,
+  isNewSigArea,
   SCRIPTSIG_OLD_PUB_TAG,
   SCRIPTSIG_OLD_TAG,
   SCRIPTSIG_SAME_TAG,
@@ -38,7 +39,7 @@ export const sameSigArea = (): Uint8Array => Uint8Array.of(SCRIPTSIG_SAME_TAG);
  *  parse_scriptsig layout: 99 bytes, the first SCRIPTSIG_OLD_TAG and byte 65 SCRIPTSIG_OLD_PUB_TAG. Never throws. */
 export function parseSigArea(area: Uint8Array): SigArea | null {
   if (!(area instanceof Uint8Array)) return null;
-  if (area.length === SCRIPTSIG_NEW_BYTES && area[0] === SCRIPTSIG_NEW_TAG) {
+  if (isNewSigArea(area)) {
     return { form: "new", pub: new Uint8Array(area.subarray(1, 1 + SLH_PUB_BYTES)), sig: new Uint8Array(area.subarray(1 + SLH_PUB_BYTES)) };
   }
   if (area.length === SCRIPTSIG_OLD_BYTES && area[0] === SCRIPTSIG_OLD_TAG && area[1 + SCRIPTSIG_OLD_TAG] === SCRIPTSIG_OLD_PUB_TAG) return { form: "old" };

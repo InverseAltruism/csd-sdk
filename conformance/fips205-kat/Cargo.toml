@@ -1,0 +1,14 @@
+[package]
+name = "csd-fips205-kat"
+version = "0.0.0"
+edition = "2021"
+publish = false
+description = "Writes known answers with fips205 0.5.0, the crate the Compute Substrate node pins: run by conformance/gen-fips205-vectors.mjs"
+
+[dependencies]
+fips205 = { version = "=0.5.0", default-features = false, features = ["slh-dsa-sha2-128s"] }
+rand_core = { version = "0.6", default-features = false }
+sha2 = { version = "0.10", default-features = false }
+hex = "0.4"
+
+[workspace]

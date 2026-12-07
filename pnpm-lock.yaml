@@ -177,6 +177,12 @@ importers:
         specifier: 0.7.1
         version: 0.7.1
     devDependencies:
+      '@inversealtruism/csd-crypto':
+        specifier: workspace:*
+        version: link:../crypto
+      '@inversealtruism/csd-siwc':
+        specifier: workspace:*
+        version: link:../siwc
       '@inversealtruism/csd-vectors':
         specifier: workspace:*
         version: link:../vectors

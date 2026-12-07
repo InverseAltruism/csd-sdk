@@ -43,8 +43,10 @@ differential is described in `conformance/README.md` and the audit method in `co
   given the all-integer ones; each also checks, in JS and in the reference, that events which write nothing change
   nothing where CONVENTION section 5 claims it), one
   straddle test per gate (v20-v29), v20-incident-69csd.mjs,
-  proven-terms-classification.mjs, unreachability-premises.mjs and keyrecord-crosslang.mjs (the key record and its
-  fold against `conformance/keyrecord_ref.py`). The `test:crosslang` script in the root
+  proven-terms-classification.mjs, unreachability-premises.mjs, keyrecord-crosslang.mjs (the key record and its
+  fold against `conformance/keyrecord_ref.py`) derive-crosslang.mjs (the SLH-DSA key derivation against
+  `conformance/derive_ref.py`) and pqblock-crosslang.mjs (the signature tree and the coinbase rule of the post-quantum
+  height against `conformance/pqblock_ref.py`). The `test:crosslang` script in the root
   `package.json` is the list. Real-chain co-sign conformance (live co-sign and vendor-parity tests) lives downstream
   in the consumer repos.
 - A test that cannot fail is worse than none: mutation-test every guard (see the dead-green entry in

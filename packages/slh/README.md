@@ -6,8 +6,12 @@ checked as the node makes and checks them, and the signature areas of an input f
 The height is not named yet: the node carries the rule dormant, and nothing in this package reads a height. Making a
 key or a signature here changes nothing on chain until a release of the node names it.
 
-The package is marked private and is not on npm: it is published with the wallet release that signs in the new form,
-after its use of the library has had an outside review.
+Not on npm yet. Its first version is published once three conditions hold: this package's code has been read by
+models of three vendors with no high or medium finding left open; its suite passes in CI, with its own known answers,
+NIST's ACVP file (`test/acvp.json`) and the known answers of the node's library, fips205 0.5.0, committed in
+csd-vectors `FIPS205_KAT` (made by `conformance/gen-fips205-vectors.mjs`, which a maintainer runs, not CI); and the
+maintainer's release run of the opt-in test against the node's own fixture files (`test:upstream`, `docs/release.md`)
+passes, then the npm window.
 
 ## Install
 
@@ -34,6 +38,12 @@ All bytes are `Uint8Array`. The lengths and the context come from csd-codec (`SL
 | `newSigArea(pub32, sig)` | The new form, `[1][pub32][sig]`, 7,889 bytes: the area of the first input that spends from an address in a transaction. Throws on a wrong length. |
 | `sameSigArea()` | The same form, the single byte `[2]`, a fresh array on each call: the area of every later input of that address in the same transaction. |
 | `parseSigArea(bytes)` | `{ form: "new", pub, sig }`, `{ form: "same" }`, `{ form: "old" }` (99 bytes whose first byte is 64 and byte 65 is 33, the node's `parse_scriptsig` layout; its signature check is csd-crypto's `recoverSigner`), the key and signature of the new form as copies, or `null` for anything else. Never throws. |
+| `signSignInDigest(digest32, secretKey64)` | A sign-in signature over csd-siwc's 32-byte digest of the message (`siwcDigest`): pure FIPS 205 under the sign-in context `csd/siwc/v1` (csd-codec `SLH_SIGNIN_CONTEXT`), hedged. A transaction signature is under `csd/tx/v1`, so neither passes as the other. Throws as `signTxDigest` does. |
+| `verifySignInDigest(digest32, sig, pub32)` | True only for such a sign-in signature by this key; false, never a throw, for a transaction signature, another mode, a flipped bit or a wrong length or type. The verifier csd-siwc's `verifySiwcWithKeyRecord` takes. |
+| `deriveSecret(seed64, slot)` | Stage 1 of the key derivation: the 32-byte secret of one key slot of a wallet's 64-byte BIP-39 seed, `HKDF-SHA512(ikm = seed64, salt = "csd.secret/v1", info, 32)`. `info` is the kind (1 byte), the index and the generation (4 bytes each, big-endian) and, for kind 2, the 20-byte address. `slot` is `{ kind: 1, index }`, the key that makes the new-form address of `index` (generation 0 only), or `{ kind: 2, address, generation }`, every key an existing address gets (the binding of an old-form address, however the wallet holds it, and every later change of key of any address). Throws on a seed other than 64 bytes, a kind other than 1 or 2, kind 1 with an address or a generation other than 0, kind 2 without a 20-byte address or with an index other than 0, and an index or a generation that is not an integer from 0 to 2^32 - 1. |
+| `signingSeed(secret32)` | Stage 2, upstream Doorway's, unchanged: the 48 bytes key generation takes, `HKDF-SHA256(ikm = secret32, salt = "csd.sign", info = "csd.sign/v1 slh-dsa-sha2-128s", 48)`. A 32-byte secret moved between the two wallets is the same key in both. Throws on a secret other than 32 bytes. |
+| `deriveKey(seed64, slot)` | `slhKeygen(signingSeed(deriveSecret(seed64, slot)))`, the intermediate bytes overwritten before return. |
+| `KIND_NEW_ADDRESS`, `KIND_ADDRESS` | 1 and 2. |
 | `SLH_SEED_BYTES`, `SLH_SECRET_BYTES` | 48 and 64. |
 
 A transaction signature, in the shape a wallet sends it:
@@ -51,9 +61,14 @@ Which form an input may carry (the new form on an address's first input, the sam
 form only for an address without a key record) is the node's rule over the whole transaction; this package writes and
 reads the forms and checks a signature, nothing more.
 
+The derivation was frozen on 2026-12-07. Once a key record commits to a key made by it, these bytes can never change
+for that address, since only the derivation finds the key again from the seed: the salts, the info layout, the kinds and
+which kind an address takes, the refusals and the byte split are fixed, and a different length or scheme would take a
+new salt.
+
 ## What it does not do
 
-- No derivation of the 48 bytes from a mnemonic or another secret: that is specified separately.
+- No mnemonic: the derivation starts at the 64-byte BIP-39 seed, which the wallet computes from its canonical phrase.
 - No deterministic signing in the public API. FIPS 205's deterministic variant is kept for the package's known-answer
   tests and is not exported.
 - No constant-time claim: the library makes none.
@@ -64,5 +79,18 @@ reads the forms and checks a signature, nothing more.
 key against their public keys; the deterministic signature over `sha256("csd pq test digest")` by key A against its
 committed bytes; hedged signatures that verify and differ; signatures under the empty context, by the internal
 interface and by the pre-hash variant, each refused; flipped bits and wrong lengths refused without a throw; the
-signature areas and every refused shape; and a new-form signature carried through csd-codec's serialize and
-deserialize and checked over the received transaction's sighash.
+signature areas and every refused shape; a new-form signature carried through csd-codec's serialize and
+deserialize and checked over the received transaction's sighash; and the derivation against csd-vectors'
+`KEY_DERIVATION_*` vectors value for value (three phrases, both kinds, both bounds of each number), its 21 refusals, and
+one whole binding with a derived key whose deterministic signature the node's fips205 made identically; the public key
+and deterministic signature of each of the 30 derived seeds against fips205 0.5.0's (csd-vectors `FIPS205_KAT`).
+`test:upstream` (opt-in, `CSD_UPSTREAM_PQ_FIXTURES` naming the node's `tests/fixtures`; skipped when unset, and those
+files are not committed here) checks noble's values as the node reads them, NIST's sigVer file, and the node's and
+the kit's new-form transactions.
+NIST's ACVP known answers for SLH-DSA-SHA2-128s (`test/acvp.json`, written by `scripts/acvp-extract.mjs` from the
+ACVP-Server files whose sha256 it records) run through the same key generation, signer and verifier the transaction
+functions use: the 10 keyGen cases, the 14 sigGen cases of the pure interface (deterministic and with NIST's
+randomness, byte for byte), the 14 sigVer cases of the pure interface with NIST's verdicts, and four signatures NIST
+made by the internal interface and the pre-hash variant, each valid in its mode and refused as pure.
+`conformance/derive-crosslang.mjs` runs the same vectors, the refusals and 200 random slots against an independent
+Python reference with its own key generation.

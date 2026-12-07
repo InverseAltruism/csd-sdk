@@ -9,9 +9,11 @@ import {
   CHAIN_ID, CHAIN_ID_HASH, GENESIS_TIME, GENESIS_HASH, EPOCH_LEN, epochOf,
   SLH_PUB_BYTES, SLH_SIG_BYTES, SLH_TX_CONTEXT, SCRIPTSIG_OLD_BYTES, SCRIPTSIG_OLD_TAG, SCRIPTSIG_OLD_PUB_TAG, SCRIPTSIG_NEW_TAG, isHeight, SCRIPTSIG_NEW_BYTES, SCRIPTSIG_SAME_TAG,
   KEY_RECORD_DOMAIN, KEY_RECORD_URI, KEY_RECORD_EXPIRY_MAX, KEY_COMMIT_TAG, hx, u64, utf8ToBytes,
+  wtxid, sigTreeRoot, sigTreeRootOfEntries, sha256d, HEADER_VERSION_PQ, MAX_FUTURE_DRIFT_SECS_PQ, COINBASE_VERSION_PQ, COINBASE_FIXED_BYTES_PQ,
+  MAX_COINBASE_SCRIPTSIG_BYTES_PQ, PQ_HEIGHT, KEY_RECORDS_FROM, SLH_SIGNIN_CONTEXT, type Tx,
 } from "../src/index.js";
 import { sha256 } from "@noble/hashes/sha256";
-import { GOLDEN_HEADER, GOLDEN_TX, GOLDEN_POW, GOLDEN_GENESIS, TX_VECTORS, HEADER_VECTORS, LIVE_BLOCKS, KEY_RECORD_FIXED, KEY_RECORD_BINDING_TX, KEY_RECORD_KEYS, KEY_RECORD_NEW_FORM_SIG } from "@inversealtruism/csd-vectors";
+import { GOLDEN_HEADER, GOLDEN_TX, GOLDEN_POW, GOLDEN_GENESIS, TX_VECTORS, HEADER_VECTORS, LIVE_BLOCKS, KEY_RECORD_FIXED, KEY_RECORD_BINDING_TX, KEY_RECORD_KEYS, KEY_RECORD_NEW_FORM_SIG, SIG_TREE_RFC9162, PQ_BLOCK_PARAMS } from "@inversealtruism/csd-vectors";
 
 let pass = 0, fail = 0;
 const eq = (n: string, a: unknown, b: unknown) => {
@@ -241,6 +243,7 @@ eq("epochOf(V29 = 88,000) floors to 2,933", epochOf(88_000), 2_933);
   ok("KEY_RECORD_DOMAIN and KEY_RECORD_URI are the frozen topic and text bytes",
     hx(utf8ToBytes(KEY_RECORD_DOMAIN)) === F.topicBytes && hx(utf8ToBytes(KEY_RECORD_URI)) === F.textBytes && KEY_RECORD_URI.length === 17);
   ok("SLH_TX_CONTEXT is the frozen context bytes", hx(utf8ToBytes(SLH_TX_CONTEXT)) === F.txContextBytes);
+  ok("SLH_SIGNIN_CONTEXT is the 11 bytes of csd/siwc/v1", hx(utf8ToBytes(SLH_SIGNIN_CONTEXT)) === "0x6373642f736977632f7631");
   ok("the frozen expiry encodes as its 8 bytes; KEY_RECORD_EXPIRY_MAX is 2^32 - 1", hx(u64(F.expiry)) === F.expiryBytes && KEY_RECORD_EXPIRY_MAX === 2 ** 32 - 1);
   ok("SLH-DSA-SHA2-128s lengths: a 32-byte key (the frozen keys) and a 7,856-byte signature",
     SLH_PUB_BYTES === 32 && KEY_RECORD_KEYS.every((k) => hb(k.pub32).length === SLH_PUB_BYTES) && SLH_SIG_BYTES === 7_856);
@@ -256,6 +259,35 @@ eq("epochOf(V29 = 88,000) floors to 2,933", epochOf(88_000), 2_933);
     const bytes = serialize({ ...b.tx, app: { ...b.tx.app, payloadHash: k.commitment } });
     return hb(k.record).length === 84 && hx(bytes.subarray(bytes.length - 84)) === k.record;
   }));
+}
+
+// The block rules of H: the node's constants, the whole-transaction hash and the signature tree (RFC 9162).
+{
+  const ok = (n: string, c: boolean) => eq(n, c, true);
+  const P = PQ_BLOCK_PARAMS, T = SIG_TREE_RFC9162, b = KEY_RECORD_BINDING_TX;
+  ok("the header version, the clock bound and the coinbase area of H are the node's", HEADER_VERSION_PQ === P.headerVersion &&
+    MAX_FUTURE_DRIFT_SECS_PQ === P.maxTimeAheadSecs && COINBASE_VERSION_PQ === P.coinbaseVersion && COINBASE_FIXED_BYTES_PQ === P.coinbaseFixedBytes &&
+    MAX_COINBASE_SCRIPTSIG_BYTES_PQ === P.coinbaseMaxBytes);
+  ok("the tree over the first n reference entries is the reference root, n = 1 to 8", T.roots.every((r, i) => sigTreeRootOfEntries(T.entries.slice(0, i + 1).map(hb)) === r));
+  ok("the empty tree is SHA-256 of nothing", sigTreeRootOfEntries([]) === T.empty);
+  ok("wtxid is sha256d of the whole transaction, its signature area inside", wtxid(b.tx) === hx(sha256d(hb(b.bytes))) && wtxid(b.tx) !== b.txid);
+  const resigned = { ...b.tx, inputs: [{ ...b.tx.inputs[0]!, scriptSig: b.scriptSig.slice(0, -2) + "99" }] };
+  ok("another signature over the same body: the same txid, another wtxid", txid(resigned) === b.txid && wtxid(resigned) !== wtxid(b.tx));
+  const cb: Tx = { version: 1, inputs: [{ prevTxid: COINBASE_TXID, vout: COINBASE_VOUT, scriptSig: hx(u64(5)) }], outputs: [{ value: 50, scriptPubkey: "0x" + "01".repeat(20) }], locktime: 5, app: { type: "None" } };
+  const leaf = (tx: Tx) => hx(sha256(new Uint8Array([0, ...hb(wtxid(tx))])));
+  ok("a block's root leaves out the coinbase: alone it is the empty tree's, with one transaction that transaction's leaf",
+    sigTreeRoot([cb]) === T.empty && sigTreeRoot([cb, b.tx]) === leaf(b.tx) && sigTreeRoot([{ ...cb, locktime: 6 }, b.tx]) === leaf(b.tx));
+  ok("a changed signature or another order changes the root", sigTreeRoot([cb, b.tx, resigned]) !== sigTreeRoot([cb, b.tx, b.tx]) &&
+    sigTreeRoot([cb, b.tx, resigned]) !== sigTreeRoot([cb, resigned, b.tx]));
+}
+
+// H and K: unnamed (null, not undefined) until the release that names them; once named, a pair a node build can have.
+{
+  const ok = (n: string, c: boolean) => eq(n, c, true);
+  ok("PQ_HEIGHT and KEY_RECORDS_FROM are null while the node names neither", PQ_HEIGHT === null && KEY_RECORDS_FROM === null);
+  const k = KEY_RECORDS_FROM as number | null, h = PQ_HEIGHT as number | null;
+  ok("K and H are named together (a node reports K only with H): both null, or K a height above 0 at or below H",
+    (k === null) === (h === null) && (k === null || (isHeight(k) && k > 0 && isHeight(h) && k <= h)));
 }
 
 console.log(`\n${fail === 0 ? "ALL PASS" : "FAILURES"}: ${pass} passed, ${fail} failed`);
