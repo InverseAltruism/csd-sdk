@@ -62,7 +62,9 @@ this directory, only the JS implementation existed, so the contract was asserted
   bytes, derives its txid and its record itself, and carries its own RIPEMD-160. Keys that are not 0x and 64
   lower-case hex digits, transaction bytes with a byte too many or too few, and every case of
   `KEY_RECORD_REFUSED_FOLDS` (rules no node build can have, entries out of order, authors and state keys not written as
-  the node writes an address) must be refused by both. It first requires the vector file to be
+  the node writes an address, a start without the set of records already seen or with a binding outside it) must be
+  refused by both. Each fold's state includes that set: a key record counts at its first appearance, so a txid seen
+  before binds nothing, at any height. It first requires the vector file to be
   `gen-keyrecord-vectors.mjs --check`'s output: that generator writes the fold cases from expectations written by hand,
   filling in only the txids, bytes and positions the codec and the order give.
 - **`derive-crosslang.mjs`:** the derivation of SLH-DSA keys from a BIP-39 seed, frozen on 2026-12-07: every case of

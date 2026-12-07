@@ -8,6 +8,12 @@
   the coinbase constants of the post-quantum height. New `FIPS205_KAT`: the public key and deterministic `csd/tx/v1`
   signature (sha256 and first 16 bytes) of each of the 30 derived seeds, made by fips205 0.5.0, the node's crate, by
   `conformance/gen-fips205-vectors.mjs`.
+- `KEY_RECORD_FOLD_CASES` (27) and `KEY_RECORD_REFUSED_FOLDS` (20): a key record counts at its first appearance. Each
+  state has `seen`, the sorted txids of the key records folded. New cases: a record first seen below K appearing again
+  at K, and again from H; from H an old record appearing again after a newer one, and a record appearing again with no
+  newer one; between K and H a record appearing again; a repeat beside a fresh record in one block; H unnamed; a fold
+  carried on from a state that has seen the record. New refusals: a start without the seen set (two), a binding whose
+  record the set lacks, and seen entries that are not txids (two). Refused starts are typed `KeyRecordFoldStart`.
 
 ## 0.1.18 (unreleased)
 

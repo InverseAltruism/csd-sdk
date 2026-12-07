@@ -1,12 +1,14 @@
 // Generator for csd-vectors' key-record fold cases (packages/vectors/src/keyrecord-fold.ts). Each case is written here by
 // hand from the node's rule (compute-substrate src/state/keys.rs apply_key_record): the state it starts from, the
 // entries in block order and, as `wins`, which entry each bound address ends on. The generator only fills in what the
-// codec computes (each entry's txid and its bytes, and each entry's position, numbered within its height) and the
-// binding each `wins` names; it never runs the fold. Refused cases are inputs no fold may take. csd-light's test and
-// keyrecord-crosslang.mjs (the Python reference) run their folds against the file.
+// codec computes (each entry's txid and its bytes, each entry's position, numbered within its height, and the txids
+// of the entries that are key records, which the state has then seen) and the binding each `wins` names; it never runs
+// the fold. A record that appears again is the same transaction at a later position (`again`), with the same txid.
+// Refused cases are inputs no fold may take. csd-light's test and keyrecord-crosslang.mjs (the Python reference) run
+// their folds against the file.
 // Run: node conformance/gen-keyrecord-vectors.mjs [--check] (after building packages/codec, crypto and vectors).
 import { readFileSync, writeFileSync } from "node:fs";
-import { hb, hx, KEY_RECORD_DOMAIN, KEY_RECORD_URI, serialize, txid } from "../packages/codec/dist/index.js";
+import { hb, hx, KEY_RECORD_DOMAIN, KEY_RECORD_URI, keyRecordCommitment, serialize, txid } from "../packages/codec/dist/index.js";
 import { addrFromPriv } from "../packages/crypto/dist/index.js";
 import { KEY_RECORD_BAD_TEXTS, KEY_RECORD_BINDING_TX, KEY_RECORD_KEY_A, KEY_RECORD_KEY_B } from "../packages/vectors/dist/index.js";
 
@@ -29,8 +31,10 @@ const propose = (payloadHash, { domain = KEY_RECORD_DOMAIN, uri = KEY_RECORD_URI
   ({ type: "Propose", domain, payloadHash, uri, expiresEpoch });
 const rec = (author, height, commitment, opts) => ({ author, height, tx: txOf(author, propose(commitment, opts)) });
 const other = (author, height, app) => ({ author, height, tx: txOf(author, app) });
+/** The same transaction as `e`, appearing again at `height`. */
+const again = (e, height) => ({ author: e.author, height, tx: e.tx });
 const textOf = (h) => new TextDecoder("utf-8", { fatal: true }).decode(hb(h));
-const EMPTY = { keys: [], last: null };
+const EMPTY = { keys: [], seen: [], last: null };
 
 /** Entries with their positions: 1, 2, ... within each height, in the order given, unless an entry names its own. */
 function placed(entries) {
@@ -44,6 +48,8 @@ function placed(entries) {
 
 // [name, rules, start, entries, wins: [address, index of the entry it ends on, or a binding of `start`], last]
 const CARRIED = { address: X, commitment: CA, txid: "0x" + "ab".repeat(32), height: K, pos: 2 };
+// Records the cases below mine twice. BELOW is first mined below K; SEEN is mined before a carried state's position.
+const BELOW = rec(X, K - 1, CA), AT_K = rec(X, K, CA), AT_H = rec(X, H, CA), SEEN = rec(X, K - 1, CA);
 const CASES = [
   ["the frozen binding transaction at K binds its author to key A", RULES, EMPTY, [{ author: X, height: K, tx: KEY_RECORD_BINDING_TX.tx }], [[X, 0]]],
   ["a record below K binds nothing", RULES, EMPTY, [rec(X, K - 1, CA)], []],
@@ -67,14 +73,28 @@ const CASES = [
   ["with K named and H unnamed the first record from K binds for good", { keyRecordsFrom: K, pqHeight: null }, EMPTY,
     [rec(X, K - 1, CB), rec(X, K, CA), rec(X, H, CB), rec(X, H + 100_000, CB)], [[X, 1]]],
   ["K may equal H: from there a record replaces", { keyRecordsFrom: H, pqHeight: H }, EMPTY, [rec(X, H - 1, CA), rec(X, H, CA), rec(X, H, CB)], [[X, 2]]],
+  ["a record first seen below K binds nothing when it appears again at K", RULES, EMPTY, [BELOW, again(BELOW, K)], []],
+  ["a record first seen below K binds nothing when it appears again at K and from H", RULES, EMPTY,
+    [BELOW, again(BELOW, K), again(BELOW, H + 1)], []],
+  ["from H an old record that appears again after a newer one moves nothing", RULES, EMPTY,
+    [AT_K, rec(X, H, CB), again(AT_K, H + 1)], [[X, 1]]],
+  ["from H a record that appears again keeps the place of its first appearance", RULES, EMPTY, [AT_H, again(AT_H, H + 1)], [[X, 0]]],
+  ["between K and H a record that appears again binds once, at its first appearance", RULES, EMPTY, [AT_K, again(AT_K, K + 1)], [[X, 0]]],
+  ["a record first seen below K appears again in the block of a fresh record: the fresh one binds", RULES, EMPTY,
+    [BELOW, again(BELOW, K), rec(X, K, CB)], [[X, 2]]],
+  ["with H unnamed a record first seen below K binds nothing when it appears again at K", { keyRecordsFrom: K, pqHeight: null }, EMPTY,
+    [BELOW, again(BELOW, K)], []],
+  ["a fold carried on from a state that has seen a record: the record appearing again binds nothing", RULES,
+    { keys: [], seen: [txid(SEEN.tx)], last: { height: K - 1, pos: 1 } }, [again(SEEN, K), again(SEEN, H)], []],
   ["a fold carried on from a state: before H the binding stays, from H it is replaced", RULES,
-    { keys: [CARRIED], last: { height: K + 10, pos: 1 } }, [{ ...rec(X, K + 10, CB), pos: 2 }, rec(Y, H - 1, CB), rec(X, H, CB)], [[X, 2], [Y, 1]]],
+    { keys: [CARRIED], seen: [CARRIED.txid], last: { height: K + 10, pos: 1 } }, [{ ...rec(X, K + 10, CB), pos: 2 }, rec(Y, H - 1, CB), rec(X, H, CB)], [[X, 2], [Y, 1]]],
   ["a fold carried on from a state keeps the bindings no entry touches", RULES,
-    { keys: [CARRIED], last: { height: K, pos: 2 } }, [{ ...rec(Y, K, CB), pos: 3 }], [[X, "start"], [Y, 0]]],
+    { keys: [CARRIED], seen: [CARRIED.txid], last: { height: K, pos: 2 } }, [{ ...rec(Y, K, CB), pos: 3 }], [[X, "start"], [Y, 0]]],
 ];
 
 // Inputs no fold may take: rules no node build can have, entries out of order or with no canonical author, a state
-// whose keys are not canonical addresses.
+// whose keys are not canonical addresses, and a state that cannot have been folded from the first block (no seen set,
+// a seen txid not written as the node writes one, a binding whose record the set lacks).
 const REFUSED = [
   ["H named with K unnamed", { keyRecordsFrom: null, pqHeight: H }, EMPTY, []],
   ["H named with K at 0", { keyRecordsFrom: 0, pqHeight: H }, EMPTY, []],
@@ -85,12 +105,17 @@ const REFUSED = [
   ["two entries at one position", RULES, EMPTY, [{ ...rec(X, K, CA), pos: 3 }, { ...rec(Y, K, CB), pos: 3 }]],
   ["a position lower than the one before in the same block", RULES, EMPTY, [{ ...rec(X, K, CA), pos: 3 }, { ...rec(Y, K, CB), pos: 2 }]],
   ["a height lower than the one before", RULES, EMPTY, [rec(X, K + 1, CA), rec(Y, K, CB)]],
-  ["an entry at or before the state's last position", RULES, { keys: [], last: { height: K, pos: 4 } }, [{ ...rec(X, K, CA), pos: 4 }]],
+  ["an entry at or before the state's last position", RULES, { keys: [], seen: [], last: { height: K, pos: 4 } }, [{ ...rec(X, K, CA), pos: 4 }]],
   ["an author in upper case", RULES, EMPTY, [rec(X.toUpperCase().replace("0X", "0x"), K, CA)]],
   ["an author without 0x", RULES, EMPTY, [{ ...rec(X, K, CA), author: "ab".repeat(20) }]],
   ["a height past 2^53 - 1", RULES, EMPTY, [rec(X, 2 ** 53, CA)]],
   ["a negative position", RULES, EMPTY, [{ ...rec(X, K, CA), pos: -1 }]],
-  ["a state key that is not a canonical address", RULES, { keys: [{ ...CARRIED, address: X.toUpperCase().replace("0X", "0x") }], last: { height: K, pos: 2 } }, []],
+  ["a state key that is not a canonical address", RULES, { keys: [{ ...CARRIED, address: X.toUpperCase().replace("0X", "0x") }], seen: [CARRIED.txid], last: { height: K, pos: 2 } }, []],
+  ["a state saved without the seen set", RULES, { keys: [CARRIED], last: { height: K, pos: 2 } }, [{ ...rec(Y, K, CB), pos: 3 }]],
+  ["a state made by hand at K without the seen set", RULES, { keys: [], last: { height: K, pos: 0 } }, [{ ...rec(X, K, CA), pos: 1 }]],
+  ["a state whose binding names a record its seen set lacks", RULES, { keys: [CARRIED], seen: [], last: { height: K, pos: 2 } }, []],
+  ["a seen txid in upper case", RULES, { keys: [], seen: [CARRIED.txid.toUpperCase().replace("0X", "0x")], last: { height: K, pos: 2 } }, []],
+  ["a seen entry that is not a txid", RULES, { keys: [], seen: ["0x" + "ab".repeat(31)], last: { height: K, pos: 2 } }, []],
 ];
 
 const cases = CASES.map(([name, rules, start, entries, wins]) => {
@@ -100,36 +125,43 @@ const cases = CASES.map(([name, rules, start, entries, wins]) => {
     return { address, entry: i, commitment: rows[i].tx.app.payloadHash, txid: rows[i].txid, height: rows[i].height, pos: rows[i].pos };
   }).sort((a, b) => (a.address < b.address ? -1 : 1));
   const tail = rows.at(-1);
-  return { name, rules, start, entries: rows, expected: { keys, last: tail ? { height: tail.height, pos: tail.pos } : start.last } };
+  const seen = [...new Set([...start.seen, ...rows.filter((r) => keyRecordCommitment(r.tx) !== null).map((r) => r.txid)])].sort();
+  return { name, rules, start, entries: rows, expected: { keys, seen, last: tail ? { height: tail.height, pos: tail.pos } : start.last } };
 });
 const refused = REFUSED.map(([name, rules, start, entries]) => ({ name, rules, start, entries: placed(entries) }));
 
 const body = `// Generated by conformance/gen-keyrecord-vectors.mjs; edit the cases there, never here.
 // The reader's key-record fold (the node's src/state/keys.rs apply_key_record), case by case: the state a fold starts
 // from, entries at their positions in block order, each with its author, and the state the rule leaves (bindings sorted
-// by address, \`entry\` naming the record each one ends on, null for one carried from the start). \`txBytes\` is the
-// entry's transaction as the node encodes it.
+// by address, \`entry\` naming the record each one ends on, null for one carried from the start; \`seen\`, sorted, the
+// txid of every key record folded). A key record counts at its first appearance: an entry whose txid an earlier entry
+// or the start has, the same transaction appearing again, binds nothing. \`txBytes\` is the entry's transaction as the node
+// encodes it.
 import type { VTx } from "./index.js";
 
 export interface KeyRecordFoldRules { keyRecordsFrom: number | null; pqHeight: number | null }
 export interface KeyRecordFoldPosition { height: number; pos: number }
 export interface KeyRecordFoldEntry { author: string; height: number; pos: number; tx: VTx; txid: string; txBytes: string }
 export interface KeyRecordFoldBinding { address: string; commitment: string; txid: string; height: number; pos: number }
-export interface KeyRecordFoldState { keys: KeyRecordFoldBinding[]; last: KeyRecordFoldPosition | null }
+export interface KeyRecordFoldState { keys: KeyRecordFoldBinding[]; seen: string[]; last: KeyRecordFoldPosition | null }
+/** A start a refused fold may have: one without the seen set among them. */
+export type KeyRecordFoldStart = Omit<KeyRecordFoldState, "seen"> & { seen?: string[] };
 export interface KeyRecordFoldCase {
   name: string;
   rules: KeyRecordFoldRules;
   start: KeyRecordFoldState;
   entries: KeyRecordFoldEntry[];
-  expected: { keys: (KeyRecordFoldBinding & { entry: number | null })[]; last: KeyRecordFoldPosition | null };
+  expected: { keys: (KeyRecordFoldBinding & { entry: number | null })[]; seen: string[]; last: KeyRecordFoldPosition | null };
 }
 
 export const KEY_RECORD_FOLD_CASES: KeyRecordFoldCase[] = ${JSON.stringify(cases, null, 1)};
 
 /** Inputs a reader refuses before folding: rules no node build can have (K above H, or H named without a K above 0),
  *  entries that do not come strictly after the one before (the start's last position for the first) or whose author
- *  is not an address as the node writes it, and a start whose keys are not such addresses. */
-export const KEY_RECORD_REFUSED_FOLDS: { name: string; rules: KeyRecordFoldRules; start: KeyRecordFoldState; entries: KeyRecordFoldEntry[] }[] = ${JSON.stringify(refused, null, 1)};
+ *  is not an address as the node writes it, a start whose keys are not such addresses, and a start that cannot have
+ *  been folded from the first block: no seen set, a seen entry that is not a txid as the node writes it, or a binding
+ *  whose record is not in the set. */
+export const KEY_RECORD_REFUSED_FOLDS: { name: string; rules: KeyRecordFoldRules; start: KeyRecordFoldStart; entries: KeyRecordFoldEntry[] }[] = ${JSON.stringify(refused, null, 1)};
 `;
 
 if (process.argv[2] === "--check") {

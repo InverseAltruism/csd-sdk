@@ -59,6 +59,21 @@ change adds a feature the audit fuel does not exercise, extend the fuel first (s
 
 ## History
 
+## csd-light 0.1.30, csd-vectors 0.1.19 (2026-12-07, Plan 94; unreleased; the fold's answer changes only where a key record's transaction appears a second time; dormant while K is null) - a key record counts at its first appearance
+
+The node applies a key record at its transaction's first appearance in the chain and at no later one, at every
+height, below K included (upstream `f4a47b3`, `src/state/keys.rs` `apply_key_record`: the record binds nothing when
+its proposal entry, written at the first appearance whatever the height, is already there). csd-light's
+`applyKeyRecords` gives the same answer: its state carries `seen`, the txid of every key record folded (below K, while
+K is null and those that bound nothing included), and an entry whose txid the state has seen binds nothing. So a
+record first seen below K binds nobody when its transaction appears again from K, and from H a record appearing again
+after a newer one of its author moves nothing. The answer is the node's only when the fold starts from
+`emptyKeyRecordState()` at the first block; the fold refuses a state without the seen set, a seen entry that is not a
+txid as the node writes it, and a binding whose record is not in the set. A `KeyRecordEntry` may carry `txid`, used in
+place of one computed from `tx`, for a reader that keeps a record's payload and not its bytes. csd-vectors: the fold
+cases carry `seen` and eight new cases, the refused folds five new ones; `keyrecord_ref.py` keeps the same rule. No
+byte, txid, sighash or replay changes.
+
 ## csd-tx 0.1.27, csd-slh 0.1.0 (2026-12-07, Plan 94 C9, with wave 2's versions; unreleased; no byte of an existing builder changes; the new form is dormant while H is null) - the signer callback
 
 csd-tx's builders and `signTx` sign through a `TxSigner` `{ addr, signInputs(digest, inputs) }`. The curve signer of

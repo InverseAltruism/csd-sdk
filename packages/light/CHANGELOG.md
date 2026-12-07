@@ -15,6 +15,14 @@ Releases before 0.1.27 are recorded in the repo's `CONSENSUS_CHANGES.md`.
   not a height; from H a block binds only if its
   coinbase carries the height, the version byte and the signature root of the block's other transactions, so the
   verified header fixes every signature area. `verifyTxInclusion` passes the client's H.
+- A key record counts at its first appearance in the chain, as the node counts it: `applyKeyRecords` skips an entry
+  whose txid it has met before, at any height, so a record first seen below K binds nothing when its transaction
+  appears again from K, and from H an older record appearing again after a newer one moves nothing. `KeyRecordState`
+  gains `seen`, the txid of every key record folded (below K, while K is null and those that bound nothing included);
+  `emptyKeyRecordState()` starts it empty. The fold refuses a state without the set (0.1.29's shape, or one made by
+  hand), a seen entry that is not a txid as the node writes it, and a binding whose record is not in the set. A
+  `KeyRecordEntry` may carry `txid`, used in place of one computed from `tx`: a reader that keeps a record's payload
+  and not its bytes must give it.
 - Pins `@inversealtruism/csd-codec` 0.1.21 and `@inversealtruism/csd-client` 0.1.23.
 
 ## 0.1.29 (unreleased)

@@ -2,23 +2,27 @@
 // (src/state/keys.rs apply_key_record), and keyRecordCommitment against the frozen key-record set.
 import { deserialize, hb, hx, serialize, txid, type Tx } from "@inversealtruism/csd-codec";
 import {
-  KEY_RECORD_BAD_TEXTS, KEY_RECORD_BINDING_TX, KEY_RECORD_FOLD_CASES, KEY_RECORD_KEY_A, KEY_RECORD_REFUSED_FOLDS,
-  type KeyRecordFoldState,
+  KEY_RECORD_BAD_TEXTS, KEY_RECORD_BINDING_TX, KEY_RECORD_FOLD_CASES, KEY_RECORD_KEY_A, KEY_RECORD_KEY_B, KEY_RECORD_REFUSED_FOLDS,
+  type KeyRecordFoldStart,
 } from "@inversealtruism/csd-vectors";
 import { applyKeyRecords, emptyKeyRecordState, keyRecordCommitment, type KeyRecordEntry, type KeyRecordState } from "../src/index.js";
 
 let pass = 0, fail = 0;
 const ok = (n: string, c: boolean, detail = "") => { c ? pass++ : fail++; console.log(`  ${c ? "✅" : "❌"} ${n}${c || !detail ? "" : `\n      ${detail}`}`); };
 const throws = (f: () => unknown) => { try { f(); return false; } catch { return true; } };
-const stateOf = (s: KeyRecordFoldState): KeyRecordState =>
-  ({ keys: new Map(s.keys.map(({ address, ...b }) => [address, b])), last: s.last });
-const view = (s: KeyRecordState) => ({ keys: [...s.keys].map(([address, b]) => ({ address, ...b })).sort((a, b) => (a.address < b.address ? -1 : 1)), last: s.last });
+// A start without `seen` stays without it, as a state saved before the set existed.
+const stateOf = (s: KeyRecordFoldStart): KeyRecordState =>
+  ({ keys: new Map(s.keys.map(({ address, ...b }) => [address, b])), ...(s.seen ? { seen: new Set(s.seen) } : {}), last: s.last }) as KeyRecordState;
+const view = (s: KeyRecordState) => ({ keys: [...s.keys].map(([address, b]) => ({ address, ...b })).sort((a, b) => (a.address < b.address ? -1 : 1)), seen: [...s.seen].sort(), last: s.last });
+const bodyOnly = (es: readonly KeyRecordEntry[]): KeyRecordEntry[] => es.map(({ tx, author, height, pos }) => ({ tx, author, height, pos }));
 const RULES = { keyRecordsFrom: 1000, pqHeight: 2000 };
 
+// Each case twice: with each entry's txid given, as an index that keeps no bytes folds, and computed from the body.
 for (const c of KEY_RECORD_FOLD_CASES) {
   const got = view(applyKeyRecords(stateOf(c.start), c.entries as KeyRecordEntry[], c.rules));
-  const want = { keys: c.expected.keys.map(({ address, commitment, txid, height, pos }) => ({ address, commitment, txid, height, pos })), last: c.expected.last };
-  ok(`fold: ${c.name}`, JSON.stringify(got) === JSON.stringify(want), JSON.stringify(got));
+  const fromBody = view(applyKeyRecords(stateOf(c.start), bodyOnly(c.entries as KeyRecordEntry[]), c.rules));
+  const want = { keys: c.expected.keys.map(({ address, commitment, txid, height, pos }) => ({ address, commitment, txid, height, pos })), seen: c.expected.seen, last: c.expected.last };
+  ok(`fold: ${c.name}`, JSON.stringify(got) === JSON.stringify(want) && JSON.stringify(fromBody) === JSON.stringify(want), JSON.stringify(got));
   ok(`fold: ${c.name}: each entry's txid and bytes are its body's`, c.entries.every((e) => txid(e.tx as Tx) === e.txid && hx(serialize(e.tx as Tx)) === e.txBytes));
 }
 for (const r of KEY_RECORD_REFUSED_FOLDS) ok(`refused: ${r.name}`, throws(() => applyKeyRecords(stateOf(r.start), r.entries as KeyRecordEntry[], r.rules)));
@@ -62,9 +66,45 @@ ok("an entry height or position that is not one is refused",
   [-1, 1.5, Number.NaN].every((h) => throws(() => applyKeyRecords(emptyKeyRecordState(), [entry(h, 1)], RULES)) &&
     throws(() => applyKeyRecords(emptyKeyRecordState(), [entry(1000, h)], RULES))));
 ok("a state key that is not an address as the node writes it is refused, and so is a last position that is not one",
-  throws(() => applyKeyRecords({ keys: new Map([[X.toUpperCase().replace("0X", "0x"), { commitment: KEY_RECORD_KEY_A.commitment, txid: bound.txid, height: 1000, pos: 1 }]]), last: null }, [], RULES)) &&
-  throws(() => applyKeyRecords({ keys: new Map(), last: { height: -1, pos: 0 } }, [], RULES)));
-ok("the state passed in is not changed", (() => { const s = emptyKeyRecordState(); applyKeyRecords(s, one, RULES); return s.keys.size === 0 && s.last === null; })());
+  throws(() => applyKeyRecords({ keys: new Map([[X.toUpperCase().replace("0X", "0x"), { commitment: KEY_RECORD_KEY_A.commitment, txid: bound.txid, height: 1000, pos: 1 }]]), seen: new Set([bound.txid]), last: null }, [], RULES)) &&
+  throws(() => applyKeyRecords({ keys: new Map(), seen: new Set(), last: { height: -1, pos: 0 } }, [], RULES)));
+ok("paired: the same state with its key written as the node writes it is taken",
+  applyKeyRecords({ keys: new Map([[X, { commitment: KEY_RECORD_KEY_A.commitment, txid: bound.txid, height: 1000, pos: 1 }]]), seen: new Set([bound.txid]), last: null }, [], RULES).keys.size === 1);
+ok("the state passed in is not changed", (() => {
+  const s = emptyKeyRecordState(); applyKeyRecords(s, one, RULES); return s.keys.size === 0 && s.seen.size === 0 && s.last === null;
+})());
+
+// A key record counts at its first appearance. A state saved in the shape without the seen set is refused; the state a
+// fold from emptyKeyRecordState() returns carries the set and is taken, and a record that appears again after it binds nothing.
+const below = entry(999, 1);
+ok("a state without the seen set is refused, before any entry is read",
+  throws(() => applyKeyRecords({ keys: new Map(), last: { height: 999, pos: 1 } } as unknown as KeyRecordState, [entry(1000, 1)], RULES)) &&
+  throws(() => applyKeyRecords({ keys: new Map(), seen: [bound.txid], last: null } as unknown as KeyRecordState, [], RULES)));
+ok("paired: the state a fold from the first block returns is carried on, and the record appearing again at K binds nothing", (() => {
+  const saved = applyKeyRecords(emptyKeyRecordState(), [below], RULES);
+  const on = applyKeyRecords(saved, [entry(1000, 1)], RULES);
+  return saved.seen.has(bound.txid) && saved.keys.size === 0 && on.keys.size === 0 && on.last?.height === 1000 &&
+    applyKeyRecords(emptyKeyRecordState(), [entry(1000, 1)], RULES).keys.get(X)?.txid === bound.txid;
+})());
+
+// The call shape of an index that keeps a record's payload and not its bytes (csd-indexer's foldKeys): one row at a
+// time, per author, from emptyKeyRecordState(), the body a stub with no inputs and the txid given. Two records with one
+// payload are two transactions; the same txid again is the same transaction.
+const stub = (commitment: string): Tx => ({ version: 1, inputs: [], outputs: [], locktime: 0,
+  app: { ...(bound.tx.app as Extract<Tx["app"], { type: "Propose" }>), payloadHash: commitment } });
+const row = (commitment: string, id: string, height: number, pos: number): KeyRecordEntry => ({ tx: stub(commitment), author: X, height, pos, txid: id });
+const ID = (n: number) => "0x" + n.toString(16).padStart(64, "0");
+const rowByRow = (rows: KeyRecordEntry[]) => rows.reduce((s, r) => applyKeyRecords(s, [r], RULES), emptyKeyRecordState());
+const CA = KEY_RECORD_KEY_A.commitment, CB = KEY_RECORD_KEY_B.commitment;
+ok("row by row with the txid given: from H a record with an earlier record's payload but its own txid replaces",
+  rowByRow([row(CA, ID(1), 2000, 1), row(CB, ID(2), 2001, 1), row(CA, ID(3), 2002, 1)]).keys.get(X)?.txid === ID(3));
+ok("row by row with the txid given: the same txid appearing again from H moves nothing",
+  rowByRow([row(CA, ID(1), 2000, 1), row(CB, ID(2), 2001, 1), row(CA, ID(1), 2002, 1)]).keys.get(X)?.txid === ID(2));
+ok("row by row with the txid given: first seen below K, appearing again at K, binds nothing",
+  rowByRow([row(CA, ID(1), 999, 1), row(CA, ID(1), 1000, 1)]).keys.size === 0);
+ok("a given txid that is not one as the node writes it is refused",
+  ["0x" + "AB".repeat(32), "ab".repeat(32), "0x" + "ab".repeat(31), 7].every((t) =>
+    throws(() => applyKeyRecords(emptyKeyRecordState(), [{ ...row(CA, ID(1), 1000, 1), txid: t as string }], RULES))));
 
 // keyRecordCommitment on the call shape a reader has: the body decoded from the node's bytes (u64 values as bigint).
 const decoded = deserialize(hb(bound.bytes));
