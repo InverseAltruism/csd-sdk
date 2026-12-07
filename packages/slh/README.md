@@ -43,23 +43,26 @@ All bytes are `Uint8Array`. The lengths and the context come from csd-codec (`SL
 | `deriveSecret(seed64, slot)` | Stage 1 of the key derivation: the 32-byte secret of one key slot of a wallet's 64-byte BIP-39 seed, `HKDF-SHA512(ikm = seed64, salt = "csd.secret/v1", info, 32)`. `info` is the kind (1 byte), the index and the generation (4 bytes each, big-endian) and, for kind 2, the 20-byte address. `slot` is `{ kind: 1, index }`, the key that makes the new-form address of `index` (generation 0 only), or `{ kind: 2, address, generation }`, every key an existing address gets (the binding of an old-form address, however the wallet holds it, and every later change of key of any address). Throws on a seed other than 64 bytes, a kind other than 1 or 2, kind 1 with an address or a generation other than 0, kind 2 without a 20-byte address or with an index other than 0, and an index or a generation that is not an integer from 0 to 2^32 - 1. |
 | `signingSeed(secret32)` | Stage 2, upstream Doorway's, unchanged: the 48 bytes key generation takes, `HKDF-SHA256(ikm = secret32, salt = "csd.sign", info = "csd.sign/v1 slh-dsa-sha2-128s", 48)`. A 32-byte secret moved between the two wallets is the same key in both. Throws on a secret other than 32 bytes. |
 | `deriveKey(seed64, slot)` | `slhKeygen(signingSeed(deriveSecret(seed64, slot)))`, the intermediate bytes overwritten before return. |
+| `slhTxSigner(key, addr)` | The signer csd-tx's builders and `signTx` take as `signer`: `{ addr, signInputs(digest, inputs) }`, the 0x-hex areas of a transaction whose inputs are all coins of `addr`, the new form on the first and the single byte 2 on every later one. `addr` is an input, never derived from the key: an old address a key record binds to `key`, or the key's own new address (csd-crypto `newAddress`). Each signature is hedged and verified under the key before it is returned; one that does not verify throws, and the builder signs nothing. Throws at once on a key pair whose secret key does not end with its public key. |
 | `KIND_NEW_ADDRESS`, `KIND_ADDRESS` | 1 and 2. |
 | `SLH_SEED_BYTES`, `SLH_SECRET_BYTES` | 48 and 64. |
 
-A transaction signature, in the shape a wallet sends it:
+A payment from an address bound to a key of the phrase, in the shape a wallet sends it:
 
 ```ts
-import { hb, hx, sighash } from "@inversealtruism/csd-codec";
-import { newSigArea, signTxDigest, slhKeygen } from "@inversealtruism/csd-slh";
+import { hb } from "@inversealtruism/csd-codec";
+import { buildSendVerified } from "@inversealtruism/csd-tx";
+import { verifyInputValues } from "@inversealtruism/csd-client";
+import { deriveKey, KIND_ADDRESS, slhTxSigner } from "@inversealtruism/csd-slh";
 
-const { publicKey, secretKey } = slhKeygen(seed48);
-const sig = signTxDigest(hb(sighash(tx)), secretKey);   // sighash leaves every scriptSig out
-tx.inputs[0].scriptSig = hx(newSigArea(publicKey, sig));
+const key = deriveKey(seed64, { kind: KIND_ADDRESS, address: hb(addr), generation: 0 });
+const built = await buildSendVerified({ outputs, fee, utxos, verify: (ins) => verifyInputValues(client, ins), signer: slhTxSigner(key, addr) });
 ```
 
 Which form an input may carry (the new form on an address's first input, the same form on its later ones, the old
-form only for an address without a key record) is the node's rule over the whole transaction; this package writes and
-reads the forms and checks a signature, nothing more.
+form only for an address without a key record) is the node's rule over the whole transaction, by the height of the
+block. `slhTxSigner` writes the new and same forms for one address's inputs; whether an address signs in the new form
+at a height is the caller's choice, and a wrong one is refused by the node with nothing moved.
 
 The derivation was frozen on 2026-12-07. Once a key record commits to a key made by it, these bytes can never change
 for that address, since only the derivation finds the key again from the seed: the salts, the info layout, the kinds and
@@ -84,9 +87,15 @@ deserialize and checked over the received transaction's sighash; and the derivat
 `KEY_DERIVATION_*` vectors value for value (three phrases, both kinds, both bounds of each number), its 21 refusals, and
 one whole binding with a derived key whose deterministic signature the node's fips205 made identically; the public key
 and deterministic signature of each of the 30 derived seeds against fips205 0.5.0's (csd-vectors `FIPS205_KAT`).
+`test/txsigner.test.ts` runs `slhTxSigner` through csd-tx's builders: section 3's key record signed in the new form
+by key A against section 4's area and signature, one signature then the byte 2 on three coins, hedged signatures that
+differ and verify, a signature that does not verify (a changed bit, another key's) refused with nothing signed, a
+change of key signed by the current generation and a new address's spend by its own key.
 `test:upstream` (opt-in, `CSD_UPSTREAM_PQ_FIXTURES` naming the node's `tests/fixtures`; skipped when unset, and those
 files are not committed here) checks noble's values as the node reads them, NIST's sigVer file, and the node's and
-the kit's new-form transactions.
+the kit's new-form transactions; `test/upstream-txsigner.test.ts` makes the kit's transaction again byte for byte
+through csd-tx's `signTx` and `slhTxSigner` with the deterministic variant, and signs the node's transaction again with
+the same key, form and body.
 NIST's ACVP known answers for SLH-DSA-SHA2-128s (`test/acvp.json`, written by `scripts/acvp-extract.mjs` from the
 ACVP-Server files whose sha256 it records) run through the same key generation, signer and verifier the transaction
 functions use: the 10 keyGen cases, the 14 sigGen cases of the pure interface (deterministic and with NIST's
