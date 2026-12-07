@@ -20,8 +20,9 @@
   per input, makes the builder return `ok: false` with "nothing was signed"; so does a transaction the codec cannot
   encode, such as a coin id that is not hex, which threw before; `signTx` throws. A builder given neither `priv` nor
   `signer` returns `ok: false` where it threw before; a bad `priv` still throws.
-  A signer's `addr` is read once, when the builder takes the signer: the coins' owners are checked against that value
-  and the change is paid to it, whatever the signer's `addr` reads later.
+  The options' `signer`, its `signInputs` and its `addr` are each read once, when the builder takes the signer: the
+  coins' owners are checked against that `addr` and the change is paid to it, whatever any of them reads later, and
+  `signInputs` is called with the signer as `this`.
 - `buildKeyRecordVerified` takes the signer as well, so a change of key from the post-quantum height is signed by the
   current key through csd-slh's `slhTxSigner`.
 - Pins `@inversealtruism/csd-codec` 0.1.21 and `@inversealtruism/csd-crypto` 0.1.24.

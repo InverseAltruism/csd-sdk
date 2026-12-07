@@ -418,6 +418,44 @@ console.log("\nthe signer callback:");
       r.tx.outputs[1]!.scriptPubkey === OTHER);
   }
 
+  // The options' `signer` is read once too, on every builder that reads it: options whose signer reads as the signer
+  // and then as nothing (an accessor) keep the owner check of the signer that signs.
+  {
+    const asked = { n: 0 };
+    const counting: TxSigner = { addr: OTHER, signInputs: (d, n) => { asked.n++; return other.signInputs(d, n); } };
+    const once = <T extends object>(base: T): T & SignWith => {
+      let reads = 0;
+      return Object.defineProperty(base, "signer", { enumerable: true, get: () => (reads++ === 0 ? counting : undefined) }) as T & SignWith;
+    };
+    const alien = verifyOwned(() => ALIEN);
+    const refused = [
+      await buildSendVerified(once({ outputs: outs, fee: 1_000, utxos: coins, verify: alien })),
+      await buildProposeVerified(once({ ...prop, utxos: coins, verify: alien })),
+      await buildAttestVerified(once({ ...att, utxos: coins, outputs: outs, verify: alien })),
+    ];
+    ok("options whose signer reads once: another address's coins refused on Send, Propose and Attest, nothing signed",
+      refused.every((r) => r.ok === false && r.tx === undefined && /another address than the signer's|not the signer's address/.test(r.error ?? "")) && asked.n === 0);
+    const signed = [
+      await buildSendVerified(once({ outputs: outs, fee: 1_000, utxos: coins, verify: others })),
+      await buildProposeVerified(once({ ...prop, utxos: coins, verify: others })),
+      await buildAttestVerified(once({ ...att, utxos: coins, outputs: outs, verify: others })),
+    ];
+    ok("paired: the same options over the signer's own coins are signed by it, the change to its address",
+      signed.every((r) => r.ok === true && r.tx?.outputs.at(-1)?.scriptPubkey === OTHER) && asked.n === 3);
+  }
+
+  // The signer's method runs with the signer as `this`: a signer that keeps its state on the instance signs.
+  {
+    class Held implements TxSigner {
+      readonly addr = OTHER;
+      private readonly held = areas;
+      signInputs(_digest: string, inputs: number): readonly string[] { return this.held.slice(0, inputs); }
+    }
+    const r = await buildSendVerified({ outputs: outs, fee: 1_000, utxos: coins, verify: others, signer: new Held() })
+      .catch((e: unknown) => ({ ok: false, error: String(e), tx: undefined }));
+    ok("a signer whose method reads its own instance signs, its areas on the inputs", r.ok === true && r.tx?.inputs.map((i) => i.scriptSig).join() === areas.join());
+  }
+
   // Refused, nothing signed: each with its paired honest path above (priv alone, or signer alone, builds).
   const refusedWith = async (k: unknown, re: RegExp) => {
     const res = await buildSendVerified({ outputs: outs, fee: 1_000, utxos: coins, verify: others, ...(k as SignWith) });

@@ -133,21 +133,25 @@ export function signTx(tx: Tx, key: string | TxSigner): Signed {
  *  Exactly one of the two. */
 export type SignWith = { priv: string; signer?: undefined } | { signer: TxSigner; priv?: undefined };
 
-/** The signer a builder uses, or why there is none. A bad `priv` throws here, as addrFromPriv always has. */
-function signerOf(p: SignWith): TxSigner | { error: string } {
+/** The signer a builder uses and the owner it requires of every coin, or why there is none. A supplied signer's coins
+ *  must pay its own address (canonical); the curve key of `priv` requires none, as the node checks its coins against
+ *  that key. A bad `priv` throws here, as addrFromPriv always has. */
+function signerOf(p: SignWith): { signer: TxSigner; owner: string | undefined } | { error: string } {
   const { priv, signer } = p as { priv?: unknown; signer?: unknown };
   if (priv !== undefined && signer !== undefined) return { error: "pass priv or signer, not both" };
   if (signer === undefined) {
     if (typeof priv !== "string") return { error: "a builder needs priv (a secp256k1 key) or signer" };
-    return curveSigner(priv);
+    return { signer: curveSigner(priv), owner: undefined };
   }
   const s = signer as Partial<TxSigner> | null;
   const sign = s?.signInputs, addr = s?.addr;
   if (typeof sign !== "function") return { error: "signer.signInputs must be a function" };
-  if (typeof addr !== "string" || !isValidAddr(addr)) return { error: "signer.addr must be a 0x… 20-byte address" };
-  // `addr` is read here once: the coins' owners are checked against this value and the change is paid to it, whatever
-  // the signer's own addr reads later.
-  return { addr, signInputs: (digest, inputs) => sign.call(s, digest, inputs) };
+  const owner = typeof addr === "string" && isValidAddr(addr) ? addrFromScriptPubkey(addr) : null;
+  if (typeof addr !== "string" || owner === null) return { error: "signer.addr must be a 0x… 20-byte address" };
+  // `p.signer`, its `signInputs` and its `addr` are read here once: the coins' owners are checked against `owner`, the
+  // change is paid to `addr` and the signer's method runs with its own object as `this`, whatever any of them reads
+  // later.
+  return { signer: { addr, signInputs: (digest, inputs) => sign.call(s, digest, inputs) }, owner };
 }
 
 export interface BuildResult extends Partial<Signed> { ok: boolean; error?: string; change?: number; inTotal?: number; fee?: number }
@@ -286,11 +290,6 @@ async function selectAndVerify(
   }
 }
 
-/** The owner a Verified builder requires of every coin: a signer's address, canonical; none for the curve key of `priv`,
- *  whose coins the node checks against that key. */
-const ownerOf = (p: SignWith, signer: TxSigner): string | undefined =>
-  p.signer === undefined ? undefined : (addrFromScriptPubkey(signer.addr) ?? undefined);
-
 /**
  * H2: the UTXO-VALUE-1-protected send. Selects by reported UTXO values, then VERIFIES the real value
  * of the selected inputs against the chain via `verify` (e.g. `verifyInputValues` from
@@ -307,11 +306,11 @@ export async function buildSendVerified(p: { outputs: { to: string; value: numbe
   const v = validateOuts(outs, p.fee, p.maxFee);
   if ("ok" in v) return v;
   const need = v.sumOut + p.fee;
-  const signer = signerOf(p);
-  if ("error" in signer) return { ok: false, error: signer.error };
-  const sv = await selectAndVerify(p.utxos, need, p.verify, ownerOf(p, signer));
+  const so = signerOf(p);
+  if ("error" in so) return { ok: false, error: so.error };
+  const sv = await selectAndVerify(p.utxos, need, p.verify, so.owner);
   if ("error" in sv) return { ok: false, error: sv.error };
-  return assemble(sv.sel, sv.total, outs, v.sumOut, p.fee, { type: "None" }, signer, p.maxFee);
+  return assemble(sv.sel, sv.total, outs, v.sumOut, p.fee, { type: "None" }, so.signer, p.maxFee);
 }
 
 /**
@@ -407,11 +406,11 @@ export async function buildProposeVerified(p: { domain: string; payloadHash: str
   if ("error" in outs) return { ok: false, error: outs.error };
   const v = validateOuts(outs, p.fee, p.maxFee);
   if ("ok" in v) return v;
-  const signer = signerOf(p);
-  if ("error" in signer) return { ok: false, error: signer.error };
-  const sv = await selectAndVerify(p.utxos, needOf(outs, v.sumOut, p.fee), p.verify, ownerOf(p, signer));
+  const so = signerOf(p);
+  if ("error" in so) return { ok: false, error: so.error };
+  const sv = await selectAndVerify(p.utxos, needOf(outs, v.sumOut, p.fee), p.verify, so.owner);
   if ("error" in sv) return { ok: false, error: sv.error };
-  return assemble(sv.sel, sv.total, outs, v.sumOut, p.fee, { type: "Propose", domain: p.domain, payloadHash: p.payloadHash, uri: p.uri, expiresEpoch: p.expiresEpoch }, signer, p.maxFee);
+  return assemble(sv.sel, sv.total, outs, v.sumOut, p.fee, { type: "Propose", domain: p.domain, payloadHash: p.payloadHash, uri: p.uri, expiresEpoch: p.expiresEpoch }, so.signer, p.maxFee);
 }
 
 /**
@@ -429,11 +428,11 @@ export async function buildAttestVerified(p: { proposalId: string; score: number
   const maxFee = p.maxFee !== undefined ? p.maxFee : Math.max(p.fee, MAX_FEE_BACKSTOP);
   const v = validateOuts(outs, p.fee, maxFee);
   if ("ok" in v) return v;
-  const signer = signerOf(p);
-  if ("error" in signer) return { ok: false, error: signer.error };
-  const sv = await selectAndVerify(p.utxos, needOf(outs, v.sumOut, p.fee), p.verify, ownerOf(p, signer));
+  const so = signerOf(p);
+  if ("error" in so) return { ok: false, error: so.error };
+  const sv = await selectAndVerify(p.utxos, needOf(outs, v.sumOut, p.fee), p.verify, so.owner);
   if ("error" in sv) return { ok: false, error: sv.error };
-  return assemble(sv.sel, sv.total, outs, v.sumOut, p.fee, { type: "Attest", proposalId: p.proposalId, score: p.score, confidence: p.confidence }, signer, maxFee);
+  return assemble(sv.sel, sv.total, outs, v.sumOut, p.fee, { type: "Attest", proposalId: p.proposalId, score: p.score, confidence: p.confidence }, so.signer, maxFee);
 }
 
 /** The next block's height and K, the height key records count from (null while the node names none). */
