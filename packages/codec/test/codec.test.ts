@@ -377,7 +377,11 @@ console.log("isBytes and isBytesOf (a Uint8Array from any realm, nothing else, n
   const foreignArea = runInNewContext("const a = new Uint8Array(n); a[0] = t; a", { n: SCRIPTSIG_NEW_BYTES, t: SCRIPTSIG_NEW_TAG }) as Uint8Array;
   ok("isNewSigArea: the new form's shape from this realm and another", isNewSigArea(area) && isNewSigArea(foreignArea));
   ok("isNewSigArea: false, never a throw, for a DataView without a constructor and a Uint16Array of the same length",
-    calm(() => isNewSigArea(dvNoCtor as unknown as Uint8Array)) === false && calm(() => isNewSigArea(new Uint16Array(SCRIPTSIG_NEW_BYTES).fill(SCRIPTSIG_NEW_TAG) as unknown as Uint8Array)) === false);
+    calm(() => isNewSigArea(dvNoCtor as unknown as Uint8Array)) === false &&
+    calm(() => isNewSigArea(named(new Uint16Array(SCRIPTSIG_NEW_BYTES).fill(SCRIPTSIG_NEW_TAG)) as unknown as Uint8Array)) === false);
+  const longArea = new Uint8Array(SCRIPTSIG_NEW_BYTES + 1); longArea[0] = SCRIPTSIG_NEW_TAG;
+  Object.defineProperty(longArea, "length", { value: SCRIPTSIG_NEW_BYTES });
+  ok("isNewSigArea: one byte too long is not the new form, whatever its own length property says", isNewSigArea(longArea) === false);
 }
 
 console.log(`\n${fail === 0 ? "ALL PASS" : "FAILURES"}: ${pass} passed, ${fail} failed`);

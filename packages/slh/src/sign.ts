@@ -42,9 +42,9 @@ export function verifyPure(sig: Uint8Array, msg: Uint8Array, pub: Uint8Array, co
 // key (FIPS 205: SK.seed, SK.prf, PK.seed, PK.root). A signature that does not verify is never given out.
 function signUnder(digest: Uint8Array, secretKey: Uint8Array, context: Uint8Array, deterministic: boolean, who: string): Uint8Array {
   // The library signs a message of any length; the node's message is the 32-byte sighash and nothing else, and a
-  // sign-in's is the 32-byte csd-siwc digest. A secret key of another length or type is refused by the library's own
-  // decode.
+  // sign-in's is the 32-byte csd-siwc digest.
   if (!isBytesOf(digest, DIGEST_BYTES)) throw new Error(`${who}: the digest must be ${DIGEST_BYTES} bytes`);
+  if (!isBytesOf(secretKey, SLH_SECRET_BYTES)) throw new Error(`${who}: the secret key must be ${SLH_SECRET_BYTES} bytes`);
   const sig = signPure(digest, secretKey, context, deterministic ? false : undefined);
   if (!verifyUnder(digest, sig, secretKey.subarray(SLH_SECRET_BYTES - SLH_PUB_BYTES), context)) {
     throw new Error(`${who}: the signature did not verify under the key; none is returned`);
