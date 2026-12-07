@@ -7,6 +7,7 @@
 //   pnpm exec tsx test/pq-testnet-run.test.ts   (offline; signs with SLH-DSA, a few minutes)
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -17,7 +18,7 @@ import { addrFromPriv, keyCommitment, newAddress, recoverSigner } from "../packa
 import { parseSigArea, verifyTxDigest } from "../packages/slh/src/index.js";
 import type { NodeTxJson } from "../packages/tx/src/index.js";
 import { KEY_DERIVATION_PHRASES } from "../packages/vectors/src/index.js";
-import { MAX_TEST_TIP, MIN_COIN, REFUSED_PORTS, checkTarget, parseCli, phraseSeed, runKeys, runSteps, type RunNode } from "../conformance/pq-testnet-run.mjs";
+import { MAX_TEST_TIP, MIN_COIN, REFUSED_PORTS, checkTarget, nodeOf, parseCli, phraseSeed, runKeys, runSteps, type RunNode } from "../conformance/pq-testnet-run.mjs";
 
 let pass = 0;
 const ok = (name: string) => { pass++; console.log(`  ok ${name}`); };
@@ -50,6 +51,8 @@ interface Quirks {
   preBound?: boolean;
   /** once A is bound, /rules names another H */
   moveHOnceBound?: boolean;
+  /** the nth read of the tip (1-based) first mines blocks up to height `to` */
+  tipJump?: { read: number; to: number };
 }
 
 const txJson = (tx: Tx) => ({
@@ -134,10 +137,14 @@ function standIn(fund: { owner: string; value: number }[], q: Quirks = {}) {
     (tx as Tx & { author: string }).author = owner;
     return null;
   }
-  const tipHeight = () => q.tipAt ?? height;
+  let tipReads = 0;
+  const tipHeight = () => {
+    if (q.tipJump && ++tipReads === q.tipJump.read) while (height < q.tipJump.to) mine();
+    return q.tipAt ?? height;
+  };
   const node: RunNode = {
     client: {
-      tip: async () => ({ tip: prev, height: tipHeight(), chainwork: "0" }),
+      tip: async () => { const h = tipHeight(); return { tip: prev, height: h, chainwork: "0" }; },
       tx: async (id) => {
         if (q.mineOnTx) mine();
         const m = mined.get(id.toLowerCase());
@@ -231,6 +238,8 @@ await refuses({ tamperNth: 3 }, /N's spend is not signed in the new form by the 
 ok("step 4: N's spend mined with another signature fails its check");
 await refuses({ tamperNth: 4 }, /the two-coin spend is not two inputs with one new-form signature/);
 ok("step 5: the two-coin spend mined with another signature fails its check");
+await refuses({ tamperNth: 5 }, /the change of key is not generation 1's record signed by generation 0/);
+ok("step 6: the change of key mined with another signature fails its check");
 await refuses({ staleKeyFromH: true }, /\/key\/A to name generation 1.*is now bound to generation 0/, undefined, { waitMs: 1_000 });
 ok("step 6: a /key that keeps generation 0 fails the read-back of the change of key");
 await refuses({ badHeaderHash: true }, /its header does not hash to/);
@@ -255,6 +264,9 @@ ok("a tip or H at mainnet's height, no H and K, or K not below H: refused before
 }
 await refuses({ fundAt: H - 3, mineOnTx: true }, /the key record: the next block \d+ is no longer in \[K 30, H 40\): nothing sent/, 0);
 ok("H reached while the record is built: refused right before the send, nothing sent");
+// /rules is read, then the tip: a tip that reached H - 1 between the two reads means the next block is H.
+await refuses({ tipJump: { read: 2, to: H - 1 } }, /the key record: the next block 40 is no longer in \[K 30, H 40\): nothing sent/, 0);
+ok("the tip read right before the send has reached H - 1 while /rules still said otherwise: refused, nothing sent");
 await refuses({ moveHOnceBound: true }, /the payment: \/rules now names H 41 and K 30, not 40 and 30: nothing sent/, 1);
 ok("H moved after step 1: the next send is refused");
 
@@ -292,5 +304,31 @@ console.log("its inputs:");
   assert.equal(parseCli(["--rpc", "http://localhost:28901", ...files, "--coin", `${"ab".repeat(32)}:1`], {}).coin?.vout, 1);
   ok("paired: http://127.0.0.1:28901 and http://localhost:28901 pass; with no --coin the run finds it; each wait 14,400 s by default");
   rmSync(dir, { recursive: true });
+}
+console.log("its two HTTP paths refuse a redirect:");
+{
+  // Two loopback servers on ports the system picks: `target` answers JSON and counts what reaches it; `hop` answers every
+  // request with a redirect to the same path at `target`, as a node could to move a signed transaction elsewhere.
+  const listen = (srv: Server) => new Promise<string>((go) => srv.listen(0, "127.0.0.1", () => go(`http://127.0.0.1:${(srv.address() as { port: number }).port}`)));
+  const reached: string[] = [];
+  const target = createServer((req, res) => { reached.push(`${req.method} ${req.url}`); req.resume(); res.setHeader("content-type", "application/json"); res.end(JSON.stringify({ ok: true, txid: "0x" + "00".repeat(32), next_height: 1 })); });
+  const targetUrl = await listen(target);
+  const hop = createServer((req, res) => { req.resume(); res.statusCode = Number(req.url?.includes("submit") ? 307 : 308); res.setHeader("location", `${targetUrl}${req.url}`); res.end(); });
+  const hopUrl = await listen(hop);
+  try {
+    const viaHop = nodeOf(hopUrl);
+    await assert.rejects(viaHop.get("/rules"));
+    await assert.rejects(viaHop.client.submit({ version: 1 }));
+    assert.deepEqual(reached, [], `followed a redirect: ${reached.join(", ")}`);
+    ok("a 308 on /rules and a 307 on /tx/submit: both refused, nothing reaches the redirect's target");
+    const direct = nodeOf(targetUrl);
+    assert.equal(((await direct.get("/rules")) as { next_height: number }).next_height, 1);
+    assert.equal((await direct.client.submit({ version: 1 })).ok, true);
+    assert.deepEqual(reached, ["GET /rules", "POST /tx/submit"]);
+    ok("paired: the same two requests to a node that answers them pass");
+  } finally {
+    await new Promise((go) => hop.close(go));
+    await new Promise((go) => target.close(go));
+  }
 }
 console.log(`pq-testnet-run: ${pass} passed`);

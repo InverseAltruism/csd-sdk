@@ -153,7 +153,9 @@ async function stepsOf(node, cfg, log, state) {
     must(isHeightNum(t?.height) && t.height < MAX_TEST_TIP, `${what}: the node's tip ${t?.height} is not a test network's: nothing sent`);
     must(r.switch_on_height === H && r.key_records_from === K,
       `${what}: /rules now names H ${r.switch_on_height} and K ${r.key_records_from}, not ${H} and ${K}: nothing sent`);
-    const why = holds(r.next_height);
+    // The condition holds for the next block by /rules and by the tip read after it: a block mined between the two
+    // reads shows only in the tip.
+    const why = holds(r.next_height) ?? holds(t.height + 1);
     must(why === null, `${what}: ${why}: nothing sent`);
     return r;
   }
@@ -315,18 +317,27 @@ export function parseCli(argv, env) {
     expiry: num(o.expiry, "--expiry"), waitMs: (num(o.wait, "--wait") ?? 14_400) * 1000, pollMs: 2_000 };
 }
 
-async function main() {
-  let cfg;
-  try { cfg = parseCli(process.argv.slice(2), process.env); } catch (e) { console.error(`${NAME}: ${e.message}\n${USAGE}`); process.exit(2); }
-  const base = cfg.rpc.replace(/\/+$/, "");
-  const client = new CsdClient({ baseUrl: base, timeoutMs: 20_000, retries: 2 });
+/** The fetch of both of the run's HTTP paths: a redirect is an error, so an answer of 307 or 308 cannot carry a request
+ *  (a signed transaction among them) past checkTarget's loopback and port guard. */
+const runFetch = (url, init = {}) => fetch(url, { ...init, redirect: "error" });
+
+/** The node at `rpc` as the run reads and sends to it: csd-client's CsdClient and a JSON get, both through runFetch. */
+export function nodeOf(rpc) {
+  const base = rpc.replace(/\/+$/, "");
+  const client = new CsdClient({ baseUrl: base, timeoutMs: 20_000, retries: 2, fetch: runFetch });
   const get = async (path) => {
-    const r = await fetch(`${base}${path}`, { signal: AbortSignal.timeout(20_000) });
+    const r = await runFetch(`${base}${path}`, { signal: AbortSignal.timeout(20_000) });
     if (!r.ok) throw new Error(`GET ${path} → HTTP ${r.status}`);
     return r.json();
   };
+  return { client, get };
+}
+
+async function main() {
+  let cfg;
+  try { cfg = parseCli(process.argv.slice(2), process.env); } catch (e) { console.error(`${NAME}: ${e.message}\n${USAGE}`); process.exit(2); }
   try {
-    await runSteps({ client, get }, cfg, (line) => console.log(line));
+    await runSteps(nodeOf(cfg.rpc), cfg, (line) => console.log(line));
     console.log(`${NAME}: ALL PASS: 6 of 6 steps`);
   } catch (e) {
     console.error(`${NAME}: FAIL: ${e instanceof Error ? e.message : String(e)}`);

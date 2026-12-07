@@ -156,8 +156,9 @@ csd-crypto `authorOf`, at most 8 requests in flight. Compare the end hash each p
   key signed by the current key. Each step is read back from `/key`, `/tx` and the block, whose body is bound to its
   header (from H through the coinbase's signature root). Without `--coin` it waits for the address's one available
   coin. It refuses an `--rpc` off loopback or on the live units' or the mining node's port, a tip or H at or above
-  10,000, a K not below H, and, right before each send, H or K moved or the step's height condition gone. A failure
-  after the first record says the address is bound. `test/pq-testnet-run.test.ts` runs it against a stand-in node,
+  10,000, a K not below H, and, right before each send, H or K moved or the step's height condition gone, by `/rules`
+  or by the tip read after it. Its own reads and csd-client's requests refuse a redirect, so no answer moves a request
+  past that loopback and port check. A failure after the first record says the address is bound. `test/pq-testnet-run.test.ts` runs it against a stand-in node,
   offline, with a node that answers wrongly for each read-back.
 
 Run: `pnpm test:crosslang` (primitives + resolve); in `cairnx`, `npm run test:integration` (real chain).

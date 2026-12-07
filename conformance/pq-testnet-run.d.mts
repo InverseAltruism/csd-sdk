@@ -35,4 +35,5 @@ export declare function phraseSeed(phrase: string): Uint8Array;
 export declare function runKeys(priv: string, seed64: Uint8Array): { a: string; n: string; gen0: SlhKeyPair; gen1: SlhKeyPair; own: SlhKeyPair };
 export declare function runSteps(node: RunNode, cfg: RunConfig, log: (line: string) => void): Promise<void>;
 export declare function checkTarget(rpc: string): void;
+export declare function nodeOf(rpc: string): RunNode;
 export declare function parseCli(argv: string[], env: Record<string, string | undefined>): RunConfig & { rpc: string };
