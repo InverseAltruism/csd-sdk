@@ -2,7 +2,7 @@
   "name": "@inversealtruism/csd-slh",
   "version": "0.1.0",
   "engines": { "node": ">=20.19.0" },
-  "description": "Compute Substrate SLH-DSA-SHA2-128s: keys from 48 bytes, transaction signatures under the chain's FIPS 205 context and the node's verify rule, and the post-quantum signature areas. ESM only.",
+  "description": "Compute Substrate SLH-DSA-SHA2-128s: keys from 48 bytes, transaction signatures under the chain's FIPS 205 context and the node's verify rule, the post-quantum signature areas, and verifyTx, the node's transaction rules before and from the post-quantum height. ESM only.",
   "type": "module",
   "module": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -26,12 +26,12 @@
   },
   "dependencies": {
     "@inversealtruism/csd-codec": "workspace:*",
+    "@inversealtruism/csd-crypto": "workspace:*",
     "@noble/curves": "2.4.0",
     "@noble/hashes": "2.4.0",
     "@noble/post-quantum": "0.7.1"
   },
   "devDependencies": {
-    "@inversealtruism/csd-crypto": "workspace:*",
     "@inversealtruism/csd-siwc": "workspace:*",
     "@inversealtruism/csd-vectors": "workspace:*"
   },

@@ -61,6 +61,18 @@ export function isWellFormedUtf16(s: string): boolean {
   return true;
 }
 
+// Rust's char::is_whitespace, the Unicode White_Space property. JS String#trim strips another set: it strips U+FEFF,
+// which is not White_Space, and keeps U+0085, which is.
+const RUST_WS = /[\t\n\v\f\r \u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]/;
+
+/** `s` without leading and trailing Unicode White_Space, as the node's str::trim gives it. */
+export const rustTrim = (s: string): string => {
+  let a = 0, b = s.length;
+  while (a < b && RUST_WS.test(s.charAt(a))) a++;
+  while (b > a && RUST_WS.test(s.charAt(b - 1))) b--;
+  return s.slice(a, b);
+};
+
 /** UTF-8 bytes of `s`; throws on an unpaired surrogate, which `utf8ToBytes` would map to U+FFFD (so two
  *  different strings would encode alike) and Python's `str.encode("utf-8")` refuses. */
 export function utf8Strict(s: string, field: string): Uint8Array {

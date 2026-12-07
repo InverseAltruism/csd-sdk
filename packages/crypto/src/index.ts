@@ -7,8 +7,8 @@ import { ripemd160 } from "@noble/hashes/ripemd160";
 import { sha256 } from "@noble/hashes/sha256";
 import { bytesToHex, concatBytes, randomBytes } from "@noble/hashes/utils";
 import {
-  hb, hx, isCoinbaseInput, isHeight, isNewSigArea, isPqHeight, KEY_COMMIT_TAG, SCRIPTSIG_NEW_TAG, serialize, sighash, SLH_PUB_BYTES, strip0x, taggedHash,
-  txid, type Tx,
+  hb, hx, isCoinbaseInput, isHeight, isNewSigArea, isPqHeight, KEY_COMMIT_TAG, rustTrim, SCRIPTSIG_NEW_TAG, serialize, sighash, SLH_PUB_BYTES, strip0x,
+  taggedHash, txid, type Tx,
 } from "@inversealtruism/csd-codec";
 
 /** hash160(x) = ripemd160(sha256(x)) → 0x-hex (20 bytes). */
@@ -22,16 +22,8 @@ export function addrFromPriv(priv: string): string { return hash160(secp256k1.ge
 export const ADDR_RE = /^0x[0-9a-fA-F]{40}$/;
 export function isValidAddr(a: string): boolean { return ADDR_RE.test(a); }
 
-// The node's address text parser (compute-substrate src/api/mod.rs parse_addr20): str::trim, one lowercase "0x"
-// stripped, hex digits of either case, exactly 20 bytes. str::trim strips Unicode White_Space, which JS
-// String#trim does not match (it strips U+FEFF and keeps U+0085).
-const RUST_WS = /[\t\n\v\f\r \u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]/;
-const rustTrim = (s: string): string => {
-  let a = 0, b = s.length;
-  while (a < b && RUST_WS.test(s.charAt(a))) a++;
-  while (b > a && RUST_WS.test(s.charAt(b - 1))) b--;
-  return s.slice(a, b);
-};
+// The node's address text parser (compute-substrate src/api/mod.rs parse_addr20): str::trim (csd-codec rustTrim), one
+// lowercase "0x" stripped, hex digits of either case, exactly 20 bytes.
 const HEX40 = /^[0-9a-fA-F]{40}$/;
 
 /** The address a script_pubkey pays (every CSD script_pubkey is the payee's 20-byte hash160), in the canonical
