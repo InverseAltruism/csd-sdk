@@ -23,7 +23,7 @@
 // Exit 0 when all six pass, 1 on the first failure, 2 on a usage error before any request. Once step 1 is mined, A is
 // bound for good; a failure after it says so, and a new run takes a fresh test address and phrase.
 import { pbkdf2Sync } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { readFileSync, realpathSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { MIN_FEE_PROPOSE, hb, headerHash, hx, serialize, sighash } from "../packages/codec/dist/index.js";
 import { CsdClient, rpcHeaderToHeader, rpcTxToTx, verifyInputValues } from "../packages/client/dist/index.js";
@@ -345,4 +345,4 @@ async function main() {
   }
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) await main();
+if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) await main();
