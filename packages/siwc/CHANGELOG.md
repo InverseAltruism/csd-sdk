@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.26 (unreleased)
+
+- Pins `@inversealtruism/csd-codec` 0.1.22 and `@inversealtruism/csd-crypto` 0.1.25. No csd-siwc source change.
+
 ## 0.1.25
 
 - New `verifySiwcWithKeyRecord(input, expected)` with the types `SlhSignInVerifier`, `VerifyKeyedExpected` and

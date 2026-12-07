@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.25 (unreleased)
+
+- Pins `@inversealtruism/csd-codec` 0.1.22. No csd-crypto source change.
+
 ## 0.1.24
 
 - The address parser's `str::trim` twin is csd-codec's `rustTrim`, which csd-slh's `verifyTx` also reads; unchanged.

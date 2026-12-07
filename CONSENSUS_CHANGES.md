@@ -59,7 +59,7 @@ change adds a feature the audit fuel does not exercise, extend the fuel first (s
 
 ## History
 
-## csd-codec 0.1.22, csd-tx 0.1.28, csd-client 0.1.24 (2026-12-07, Plan 94 S1f; unreleased; no byte of any builder changes while H is null) - the builders under the rules from H
+## csd-codec 0.1.22, csd-tx 0.1.28, csd-client 0.1.24, csd-slh 0.1.1, with csd-crypto 0.1.25, csd-light 0.1.31 and csd-siwc 0.1.26 on the new pins (2026-12-07, Plan 94 S1f; unreleased; no byte of any builder changes while H is null) - the builders under the rules from H
 
 What csd-tx builds for a block at or above the node's post-quantum height H (upstream's rules at `f4a47b3`,
 `src/state/utxo.rs`: the output floor in `validate_tx_structure_noncoinbase`, the reward wait in `check_inputs_pq`, the
