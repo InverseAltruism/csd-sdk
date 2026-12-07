@@ -26,6 +26,7 @@ export interface MalformedKinds { offer: boolean; bid: boolean; reservation: boo
 export declare const MALFORMED_TYPES: string[];
 export declare function stringifyNumbers(value: unknown): string;
 export declare function parseNumbers(text: string): unknown;
+export declare function resultText(state: unknown, leaveOut: readonly string[]): string;
 export declare function malformedKinds(R: Core, events: readonly ChainEvent[], tip: unknown, state: CairnXState | null): MalformedKinds;
 export declare function scribble(v: unknown): { tried: number; blocked: number };
 export interface ContextWalk {

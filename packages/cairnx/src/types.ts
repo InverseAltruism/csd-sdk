@@ -103,6 +103,11 @@ export const FEE_BPS_V16 = 150;               // v1.6: 1.5% treasury fee on offe
 export const REBATE_FLAT = 25_000_000n;       // 0.25 CSD
 export const REBATE_BPS = 50;                 // 0.5%
 export const DEPLOY_FEE = 100_000_000;        // 1 CSD to deploy a token
+// The convention's minimum fee (CONVENTION §42), at every height: a record whose transaction paid less is void. Equal to
+// the node's floors below its fork height H (csd-codec MIN_FEE_PROPOSE and MIN_FEE_ATTEST), which every block since the
+// first enforced; held here so that the convention keeps them when the chain's floors change at H.
+export const CONVENTION_MIN_FEE_PROPOSE = 25_000_000n;   // 0.25 CSD
+export const CONVENTION_MIN_FEE_ATTEST = 5_000_000n;     // 0.05 CSD
 // v1.8: simplified 2-tier name fee: ACTIVATION (must match cairnx_ref.py + UI helpers.js + wallet
 // cairnx.ts). BELOW this height the original ENS-style 5-tier curve is preserved BYTE-IDENTICALLY, so
 // all historical replay + pinned vectors stay unchanged; AT/AFTER it a flat 2-tier applies. Height-pure
@@ -470,6 +475,9 @@ export interface ProposeEvent {
   height: number;
   pos: number;          // tx index within the block (consensus order)
   paidTo: Record<string, string>; // per-address output sums of THIS tx (for protocol fees)
+  /** The transaction's fee in base units as a decimal string, bound by the reader (CONVENTION §42). Absent: the reader
+   *  read no fee, which resolve() takes only below the fork height H. */
+  fee?: string;
 }
 export interface AttestEvent {
   kind: "attest";
@@ -481,6 +489,8 @@ export interface AttestEvent {
   height: number;
   pos: number;
   paidTo: Record<string, string>; // per-address output sums of the attesting tx (payment + fee)
+  /** As ProposeEvent.fee (CONVENTION §42). */
+  fee?: string;
 }
 export type ChainEvent = ProposeEvent | AttestEvent;
 

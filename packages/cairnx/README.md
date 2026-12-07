@@ -317,6 +317,8 @@ const tx = buildPropose({ domain: DOMAIN, uri: built.uri, payloadHash: built.pay
 // that need an author, blockEvents(height, txs, sofar, authors) returns the block's events, and eventOfTx maps
 // one tx. The author is an input: bind it with csd-crypto's recordAuthor(tx, sourceTx, { height, pqHeight }), the
 // owner of the coin the first input spends, read from its source tx. csd-light's bindBlockTxs checks a block's txs against a verified header.
+// The fee is an input too (CONVENTION §42): give each event its exact `fee`, or none, which resolve() takes only below
+// H, the fork height ({ pqHeight }, csd-codec PQ_HEIGHT by default). A fee it cannot take throws FeeUnknownError.
 const state = resolve(events, tipHeight);
 console.log(state.names, state.tokens.CAIRN, state.balances.CAIRN);
 ```
@@ -365,11 +367,13 @@ ticker to another deploy. Moves are outside canonical state, so they change no h
 
 ### Write a conformant resolver in another language
 
-1. Implement `CONVENTION.md` §1–§34 (the events of a block, apply order, every record type, the `V*_HEIGHT`
+1. Implement `CONVENTION.md` §1–§34 and §42 (the events of a block, apply order, every record type, the `V*_HEIGHT`
    activations (using the re-pinned v2.4–v2.7 heights), the canonical-state format, ordinal key ordering, data
    surface only).
 2. Reproduce `test/vectors/events.json` (§33.7). Replay `test/vectors/cases.json`, `cases-v29.json`,
    `cases-rules.json` and `cases-convention.json`: your canonical state must equal `expectedState` **byte-for-byte**.
+   Replay `test/vectors/cases-minfee.json` (§42) with each case's H: your state must equal `expect.state`, or your
+   resolver must decide nothing where it gives `expect.error`.
 3. Replay the live chain and compare the state hash (§34.1) against `test/vectors/replay-hashes.json`, and reproduce
    `test/vectors/hashes.json` (§34.4).
 4. Only if you publish reason codes (§40): reproduce `test/vectors/codes.json`.

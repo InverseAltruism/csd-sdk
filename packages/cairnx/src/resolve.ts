@@ -7,9 +7,10 @@
 //
 // v1.1 adds: names (commit-reveal back-dated registrar + transfer + set + name offers) and
 // protocol fees (deploy / name-reg / trade-taker) enforced by same-tx outputs to the treasury.
+import { PQ_HEIGHT, isPqHeight } from "@inversealtruism/csd-codec";
 import { explainRecord } from "./records.js";
 import {
-  TREASURY_ADDR, V15_HEIGHT, V19_HEIGHT, V25_HEIGHT, V29_HEIGHT, beforeActivation, epochOf, isChainHeight,
+  AMOUNT_RE, CONVENTION_MIN_FEE_ATTEST, CONVENTION_MIN_FEE_PROPOSE, TREASURY_ADDR, V15_HEIGHT, V19_HEIGHT, V25_HEIGHT, V29_HEIGHT, beforeActivation, epochOf, isChainHeight,
   type BalanceState, type BidState, type CairnXState, type ChainEvent, type NameState, type OfferState,
   type TokenState,
 } from "./types.js";
@@ -44,13 +45,55 @@ export function applyOrder(a: ChainEvent, b: ChainEvent): number {
     ord(eventId(a), eventId(b));
 }
 
-export function resolve(events: ChainEvent[], tipHeight: number): CairnXState {
-  return replay(events, tipHeight);
+/** What a reader tells resolve() beside the events. */
+export interface ResolveOptions {
+  /** H, the chain's fork height: below it every node refuses a Propose or an Attest under the convention's minimum, so
+   *  an event without a fee is taken there; at or above it such an event is not decided (CONVENTION §42). csd-codec
+   *  PQ_HEIGHT when omitted; null, never reached, while no node release names it. */
+  pqHeight?: number | null;
+}
+
+/** Thrown by resolve() and the replay context, before the event changes anything, on an event whose fee it cannot take
+ *  (CONVENTION §42): "absent", no fee at or above H; "malformed", a fee that is not a decimal string of a u64. The
+ *  record is neither void nor applied: the caller reads its fee again. */
+export class FeeUnknownError extends Error {
+  readonly reason: "absent" | "malformed";
+  readonly id: string;
+  readonly height: number;
+  constructor(reason: "absent" | "malformed", id: string, height: number) {
+    super(`the fee of ${id} at height ${height} is ${reason === "absent" ? "absent at or above H" : "not a decimal u64"}: the record is not decided`);
+    this.name = "FeeUnknownError";
+    this.reason = reason;
+    this.id = id;
+    this.height = height;
+  }
+}
+
+const pqHeightOf = (opts: ResolveOptions): number | null => {
+  const h = opts.pqHeight === undefined ? PQ_HEIGHT : opts.pqHeight;
+  if (!isPqHeight(h)) throw new Error(`resolve: pqHeight ${String(h)} is neither null nor a height above 0`);
+  return h;
+};
+
+/** Whether the event's transaction paid under the convention's minimum (CONVENTION §42), which makes its record void.
+ *  Throws FeeUnknownError on a fee it cannot take. Reads the event only. */
+export function feeBelowMinimum(ev: ChainEvent, pqHeight: number | null): boolean {
+  const fee: unknown = ev.fee;
+  if (fee === undefined) {
+    if (pqHeight === null || ev.height < pqHeight) return false;
+    throw new FeeUnknownError("absent", String(eventId(ev)), ev.height);
+  }
+  if (typeof fee !== "string" || !AMOUNT_RE.test(fee) || BigInt(fee) >= 1n << 64n) throw new FeeUnknownError("malformed", String(eventId(ev)), ev.height);
+  return BigInt(fee) < (ev.kind === "propose" ? CONVENTION_MIN_FEE_PROPOSE : CONVENTION_MIN_FEE_ATTEST);
+}
+
+export function resolve(events: ChainEvent[], tipHeight: number, opts: ResolveOptions = {}): CairnXState {
+  return replay(events, tipHeight, { pqHeight: opts.pqHeight });
 }
 
 /** resolve() with the options of its private indexes (src/resolve/store.ts): check mode, which runs the plain walks
  *  beside every indexed read, and the visit counters. For the tests and the seal; the package root does not export it. */
-export function replay(events: ChainEvent[], tipHeight: number, opts: StoreOptions = {}): CairnXState {
+export function replay(events: ChainEvent[], tipHeight: number, opts: StoreOptions & ResolveOptions = {}): CairnXState {
   const fold = createFold(opts);
   for (const e of [...events].sort(applyOrder)) fold.apply(e);
   return fold.finish(tipHeight);
@@ -60,7 +103,7 @@ export function replay(events: ChainEvent[], tipHeight: number, opts: StoreOptio
 // block's deferred cancels when the height changes, the sweep at the event's height, its handler. finish() is the end,
 // the only step that reads the tip: the last flush, the closing sweep at tipHeight + 1 and the materialized state.
 // Exported to replay-context.ts, which drives the same fold between tips; the package root does not export it.
-export function createFold(opts: StoreOptions = {}) {
+export function createFold(opts: StoreOptions & ResolveOptions = {}) {
   // v2.9 (§32, V29 / REBIND M4): drop a DUPLICATED event before apply. The ordering step above sorts but never
   // de-dupes, so a double-fed transaction (an overlapping scanner page: cairnx/src/scan.ts pushes pages verbatim)
   // applies twice and double-credits o.paid / o.delivered on the partial-fill path. A transaction has ONE identity
@@ -71,6 +114,7 @@ export function createFold(opts: StoreOptions = {}) {
   // duplicated feed no longer double-applies), so it rides the SAME gate as M5. The cairnx-service-side de-dup on
   // the attestation pull (scan.ts) is a separate, un-gated defensive change; only this resolve() half is gated.
   const seenIds = new Set<string>();
+  const pqHeight = pqHeightOf(opts);
   const store = createStore(opts);
   const c = createContext(store);
   const { refused, sweepExpired } = c;
@@ -81,13 +125,20 @@ export function createFold(opts: StoreOptions = {}) {
   // the first height outside it ends them before any sweep reads it; from then on every sweep is the batch 0.2.8 runs.
   const inDomain = (height: unknown): void => { if (!isChainHeight(height)) store.endSplit(); };
 
+  // Whether apply() reads the event: neither a repeat at V29 or above of an id `seen` holds nor below activation.
+  const reads = (ev: ChainEvent, seen: (id: string) => boolean): boolean =>
+    !(ev.height >= V29_HEIGHT && seen(eventId(ev))) && !beforeActivation(ev.height);
+
   const apply = (ev: ChainEvent): void => {
     inDomain(ev.height);
-    if (ev.height >= V29_HEIGHT) { const k = eventId(ev); if (seenIds.has(k)) return; seenIds.add(k); }
-    if (beforeActivation(ev.height)) return;
+    if (!reads(ev, (id) => seenIds.has(id))) return;
+    // The fee is taken before anything changes, so an event whose fee is unknown leaves the fold as it was (§42).
+    const belowMinimum = feeBelowMinimum(ev, pqHeight);
+    if (ev.height >= V29_HEIGHT) seenIds.add(eventId(ev));
     if (ev.height !== pendingBlock) { applyPendingCancels(); pendingBlock = ev.height; }
     sweepExpired(ev.height);
     store.verify(ev.height);
+    if (belowMinimum) { refused(ev, eventId(ev), ev.kind, "FEE_BELOW_MINIMUM", `paid ${ev.fee} under the convention's minimum`); return; }
     const feeToTreasury = ev.kind === "propose" ? ptAmt((ev.paidTo ?? {})[TREASURY_ADDR]) : 0n;
 
     if (ev.kind === "propose") {
@@ -128,7 +179,17 @@ export function createFold(opts: StoreOptions = {}) {
     store.verify(tipHeight + 1, true);
     return materialize(c, tipHeight);
   };
-  return { apply, finish };
+
+  // Throws what apply() would throw on the fees of these events, given in apply order next, and changes nothing.
+  const checkFees = (evs: readonly ChainEvent[]): void => {
+    const batch = new Set<string>();
+    for (const ev of evs) {
+      if (!reads(ev, (id) => seenIds.has(id) || batch.has(id))) continue;
+      if (ev.height >= V29_HEIGHT) batch.add(eventId(ev));
+      feeBelowMinimum(ev, pqHeight);
+    }
+  };
+  return { apply, finish, checkFees };
 }
 
 function materialize(c: ResolveCtx, tipHeight: number): CairnXState {

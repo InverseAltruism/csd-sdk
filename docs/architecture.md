@@ -105,6 +105,8 @@ and non-retroactive. The list below is a reading aid, in height order.
 - V23 = 52,000: nset-clear to zero addr.
 - V28 = 60,000: fclaim open-lane settlement atomicity (CONVENTION section 31).
 - V29 = 88,000: M4 event de-dup + M5 concurrent-hold status filter (v2.9).
+- v2.10, no height: the convention's minimum fee at every height (CONVENTION section 42, `docs/gates/v2.10.md`); the
+  node's floors held below its fork height, so it voids no record there.
 
 Whether a gate is crossed is a live fact: compare its height with the tip from https://cairn-substrate.com/api/rpc/tip
 (the `gates` field of /trade/api/cairnx/health lists V24 to V29). History and rollout notes: `CONSENSUS_CHANGES.md`.

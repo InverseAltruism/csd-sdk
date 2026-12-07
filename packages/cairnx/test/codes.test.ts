@@ -9,15 +9,15 @@ const ok = (name: string, cond: boolean) => { assert.ok(cond, name); pass++; };
 const json = <T>(rel: string): T => JSON.parse(readFileSync(new URL(rel, import.meta.url), "utf8")) as T;
 
 // ── the table ──
-ok("the table holds 113 codes", REASON_CODES.length === 113);
+ok("the table holds 114 codes", REASON_CODES.length === 114);
 ok("no code is repeated", new Set(REASON_CODES).size === REASON_CODES.length);
-const NAMING = /^(RECORD|GATE|TOKEN|NAME|OFFER|BID|FILL|CLAIM|EXPIRY|TREASURY|CAP|INVARIANT)_[A-Z0-9_]{2,}$/;
+const NAMING = /^(RECORD|GATE|TOKEN|NAME|OFFER|BID|FILL|CLAIM|EXPIRY|TREASURY|CAP|INVARIANT|FEE)_[A-Z0-9_]{2,}$/;
 const misnamed = REASON_CODES.filter((c) => !NAMING.test(c) || c.length > 40);
 ok(`every code has a family prefix, upper snake case, at most 40 characters (${misnamed.join(", ") || "none off"})`, misnamed.length === 0);
 ok("the outcome map has exactly the listed codes", JSON.stringify(Object.keys(REASON_CODE_OUTCOME)) === JSON.stringify(REASON_CODES));
 const applied = REASON_CODES.filter((c) => REASON_CODE_OUTCOME[c] === "applied");
 const refused = REASON_CODES.filter((c) => REASON_CODE_OUTCOME[c] === "refused");
-ok("26 applied and 87 refused codes, nothing else", applied.length === 26 && refused.length === 87);
+ok("26 applied and 88 refused codes, nothing else", applied.length === 26 && refused.length === 88);
 ok("every record code is a refusal", REASON_CODES.filter((c) => c.startsWith("RECORD_")).every((c) => REASON_CODE_OUTCOME[c] === "refused"));
 ok("CAP_CODES are exactly the CAP_ codes, all refusals", JSON.stringify([...CAP_CODES]) === JSON.stringify(REASON_CODES.filter((c) => c.startsWith("CAP_")))
   && CAP_CODES.length === 3 && CAP_CODES.every((c) => REASON_CODE_OUTCOME[c] === "refused"));

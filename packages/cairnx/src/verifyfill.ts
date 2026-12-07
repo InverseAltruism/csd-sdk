@@ -19,7 +19,7 @@ import {
   fclaimHoldEnd, isTokenWant,
   type OfferState, type ChainEvent, type ProposeEvent, type AttestEvent, type CairnXState, type CairnXRecord, type OfferRecord,
 } from "./types.js";
-import { resolve } from "./resolve.js";
+import { FeeUnknownError, resolve } from "./resolve.js";
 import { requiredClaimDepth } from "./client.js";
 import { hasLiveClaim, previewFill, requiredFillOutputs } from "./preflight.js";
 import { parseRecord } from "./records.js";
@@ -77,7 +77,8 @@ export interface FillSpvIo {
   // seller lacked the backing was never created on chain, so the resolver denies every fclaim on it ("unknown
   // offer"), while synthetic backing materializes it in the replay, which can then grant the fclaim and return
   // safe:true. A verdict over synthetic backing is conditional on that resolver-trusted admission (the served offer
-  // existing and open).
+  // existing and open). A synthetic event at or above H needs a fee like a proven one (provenEvent), or the verdict
+  // refuses.
   // Every other id is MERKLE-PROVEN via provenEvent. Inside such a window a real event moves the replay toward the
   // chain's state; a real event added alone (an fclaim proven without the holds before it) can make the replay
   // grant what the chain denied, and the fclaims in the window's lowest GAP_NEEDED blocks are not decided by it
@@ -95,6 +96,10 @@ export interface FillSpvIo {
   // yields only the merkle-proven record body bound to its on-chain payload_hash. `proposer` and `attester` are
   // the prevout-bound author (csd-crypto authorOf over the proven body and the coin its input 0 spends), never the
   // signer read from the scriptSig, which the txid does not commit; an event whose author cannot be bound is null.
+  // From H (csd-codec PQ_HEIGHT) its `fee` is required (CONVENTION section 42) and is the fee proved from the
+  // transactions its inputs spend, not a figure a server states: an event that paid the minimum, given one unit low,
+  // is void in the replay, and on another buyer's earlier fclaim that can turn a denied fill safe. A fee the seam
+  // cannot prove is left out, and the verdict refuses.
   provenEvent(id: string): Promise<ProvenEvent | null>;
 }
 
@@ -272,7 +277,12 @@ export async function verifyFillSpv(
   }
 
   // 5. MANDATORY GRANT REPLAY over the merkle-proven events (NOT the served status / D2 "granted" alias).
-  const r = replayLiveHold(proven, offerId, fclaimTxid, me, tip);
+  // A proven event whose fee the replay cannot take (CONVENTION §42) leaves the hold undecided: refuse, never throw.
+  let r: HoldReplay;
+  try { r = replayLiveHold(proven, offerId, fclaimTxid, me, tip); } catch (e) {
+    if (e instanceof FeeUnknownError) return no(`the fee of a proven event is unknown (${e.reason}), so the hold is not decided - refusing`);
+    throw e;
+  }
   if (!r.offer) return no("the offer does not resolve from the proven events (unknown/rejected offer)");
 
   // GUARD (cross-offer MAX_ACTIVE_CLAIMS cap): the lane-scoped replay CANNOT see the buyer's OTHER-offer live

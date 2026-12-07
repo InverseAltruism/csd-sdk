@@ -136,11 +136,11 @@ const tamper = (json: RpcTxJson[]) => json.map((j, i) => i === 1 ? { ...j, input
   const refused = (r: ReturnType<typeof bindBlockTxs>, re: RegExp) => !r.ok && r.kind === "body-mismatch" && re.test(r.reason);
   ok("an honest block at H binds", bind(good.json).ok);
   ok("a served signature byte changed: refused at H on the root", refused(bind(tamper(good.json)), /signature root is not the root of the served transactions/));
-  ok("the same body with H unnamed binds, as today: the signature bytes are committed by nothing", bindBlockTxs(tamper(good.json), good.verified).ok);
+  ok("the same body with H unnamed binds, as today: the signature bytes are committed by nothing", bindBlockTxs(tamper(good.json), good.verified, null).ok);
   ok("the same body below H binds", bind(tamper(good.json), { ...good.verified, height: BH - 1 }, BH).ok);
   ok("the body as text, through bindBlockBody, is refused at H and binds without H",
     refused(bindBlockBody(JSON.stringify({ ok: true, txs: tamper(good.json) }), good.verified, BH), /signature root/) &&
-    bindBlockBody(JSON.stringify({ ok: true, txs: tamper(good.json) }), good.verified).ok);
+    bindBlockBody(JSON.stringify({ ok: true, txs: tamper(good.json) }), good.verified, null).ok);
   const swapped = block(coinbase(areaOf(BH, honestRoot)), [b, a]);
   ok("the transactions in another order: refused on the root (the tree is ordered)", refused(bind(swapped.json, swapped.verified), /signature root/));
   ok("paired: that order with its own root binds", bind(block(coinbase(areaOf(BH, sigTreeRoot([coinbase(new Uint8Array(41)), b, a]))), [b, a]).json, block(coinbase(areaOf(BH, sigTreeRoot([coinbase(new Uint8Array(41)), b, a]))), [b, a]).verified).ok);

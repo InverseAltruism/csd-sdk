@@ -117,6 +117,7 @@ const TABLE = {
   RECORD_PROFILE_BAD_KEY: "refused",
   RECORD_PROFILE_BAD_VALUE: "refused",
   RECORD_PROFILE_VALUE_TOO_LONG: "refused",
+  FEE_BELOW_MINIMUM: "refused",
 } as const satisfies Record<string, "applied" | "refused">;
 
 /** A reason code of the applied log or of record validation. */

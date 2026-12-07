@@ -59,6 +59,38 @@ change adds a feature the audit fuel does not exercise, extend the fuel first (s
 
 ## History
 
+## cairnx-core 0.2.14, cairnx-api 1.0.4, cairnx-replica 0.2.6 (2026-12-07, Plan 94 S1c; unreleased; reject-more at every height, no replay change on the chain's history) - the convention's minimum fee
+
+Gate file: [`docs/gates/v2.10.md`](docs/gates/v2.10.md).
+
+- CONVENTION §42: a `cairnx:v1` record whose transaction paid under 25,000,000 base units (a Propose,
+  `CONVENTION_MIN_FEE_PROPOSE`) or 5,000,000 (an Attest, `CONVENTION_MIN_FEE_ATTEST`) is void, at every height, with no
+  activation height. The fold compares at `packages/cairnx/src/resolve.ts:87`, `BigInt(fee) < (ev.kind === "propose"`;
+  a void record writes FEE_BELOW_MINIMUM in the applied log and nothing else.
+- The event gains `fee` (§33.4), the transaction's fee as a decimal string, bound by the reader. resolve() decides
+  nothing on an event whose fee it cannot take (a `fee` that is not a decimal u64, or no `fee` at or above H): it throws
+  `FeeUnknownError` before the event changes anything, and `newReplayContext`'s advance throws before it writes
+  anything. Below H an event without a fee is taken: the node refused every record under the minimum there. H is
+  resolve()'s new option `pqHeight`, csd-codec `PQ_HEIGHT` (null) when omitted, so every caller that gives no fee folds
+  exactly as before until a release names H.
+- What it voids: from H, every record under the minimum. Below H nothing: the node's floors held on every block. The
+  replay of 2026-12-06 over the live chain with the rule on from the first block voided no record and kept the events
+  and state hashes (recorded in the maintainers' private plan record, cairn
+  `docs/Plans/93-evidence/upstream-eighth-reply-2026-12-06.md`, section 6). Here the committed corpus with each event's
+  fee (`packages/cairnx/test/vectors/replay-corpus-fees.json`, 1,133 events) keeps every pinned state hash at its 21
+  heights and voids 0 records, in cairnx-core and in the Python reference (`conformance/minfee-crosslang.mjs`).
+- Vectors: `cases-minfee.json` (31 cases, 12 of them a fee not taken, among them a fee-less Propose and Attest at
+  H - 1 that are taken and a fee of 4,301 digits) and three `codes.json` cases; the Python reference implements §42
+  (`conformance/cairnx_ref.py:549`, `void_by_fee = record_void_by_fee(ev, pq_height)`).
+- `verifyFillSpv` answers not safe when its replay throws `FeeUnknownError`, where the error escaped before.
+- The seal (`scripts/seal-differential.mjs`) proves a state-neutral release, and this one is not: it leaves out of its
+  step (e) the `codes.json` cases whose events carry a fee, which a baseline cannot read and which `codes.test.ts` and
+  `test:crosslang` decide, and pins the two new vector files (`cases-minfee.json`, `replay-corpus-fees.json`). On every
+  other input, none of which carries a fee, it passes against cairnx-core 0.2.11 and against b5cf860 (the tree before
+  this change, compared including `code`).
+- cairnx-api and cairnx-replica take the new core; neither gives a fee yet, so from H, once named, the replica's replay
+  stops until it proves fees there.
+
 ## csd-light 0.1.30, csd-vectors 0.1.19 (2026-12-07, Plan 94; unreleased; the fold's answer changes only where a key record's transaction appears a second time; dormant while K is null) - a key record counts at its first appearance
 
 The node applies a key record at its transaction's first appearance in the chain and at no later one, at every
@@ -823,7 +855,7 @@ cairnx-core 0.2.6, with its reason code, at `packages/cairnx/src/resolve/market.
 
     if (!Number.isSafeInteger(E)) { deny("EXPIRY_UNSAFE", "expiresEpoch out of safe-integer range"); return; }
 
-Python mirror, `conformance/cairnx_ref.py` :828, the first rung of the same ladder and calling the same
+Python mirror, `conformance/cairnx_ref.py` :857, the first rung of the same ladder and calling the same
 `deny()` for the same reason (`is_safe_int(None)` is False, matching `Number.isSafeInteger(undefined)`):
 
     if not is_safe_int(E): deny(); continue

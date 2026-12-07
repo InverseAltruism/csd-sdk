@@ -13,7 +13,7 @@
 //   client   - the claim-burial depth a client waits for before paying, sized against a minority miner (requiredClaimDepth)
 export * from "./types.js";
 export * from "./records.js";
-export { resolve, canonicalState, ptAmt, applyOrder, eventId } from "./resolve.js";
+export { resolve, canonicalState, ptAmt, applyOrder, eventId, FeeUnknownError, type ResolveOptions } from "./resolve.js";
 export { newReplayContext, ReplayContextRefusal, type ReplayContext, type ReplayContextRefusalCode } from "./replay-context.js";
 export * from "./client.js";
 // preflight: the pure "before you sign a value tx" surface (previewFill / fillIsSafe / finalizeWinnerCheck /

@@ -1,17 +1,19 @@
 # CairnX Convention v1
 
-**Status:** v2.9 (normative; v2.9 activated at `V29_HEIGHT` = 88 000, crossed 2026-08-31, see §32; v2.8 activated at 60 000, crossed 2026-07-23; supersedes the 2026-06-10 v1.0 draft; §33 to §41 carry no gate and move no state) · **Domain:** `cairnx:v1` · **Base activation:** 29 860
+**Status:** v2.10 (normative; v2.10 is §42, the minimum fee at every height, with no activation height; v2.9 activated at `V29_HEIGHT` = 88 000, crossed 2026-08-31, see §32; v2.8 activated at 60 000, crossed 2026-07-23; supersedes the 2026-06-10 v1.0 draft; §33 to §41 carry no gate and move no state) · **Domain:** `cairnx:v1` · **Base activation:** 29 860
 
 **Version ladder** (each gate non-retroactive: below it, behavior + canonical hashes are byte-identical to history):
 v1.1 @ 29 960 · v1.2 @ 30 300 · v1.3 @ 31 100 · v1.4 @ 31 400 · v1.5 @ 32 000 · v1.6 @ 33 600 (§19) ·
 v1.7 @ 34 000 (§20) · v1.9 @ 36 700 (§22) · v2.0 @ 38 400 (§23) · v1.8 @ 40 000 (§21) · v2.1 @ 40 100 (§24) ·
 v2.2 @ 41 300 (§25) · v2.4 @ 46 400 (§27) · v2.5 @ 46 440 (§28) · v2.6 @ 46 480 (§29) · v2.7 @ 46 520 (§30) ·
-v2.3 @ 52 000 (§26) · v2.8 @ 60 000 (§31) · v2.9 @ 88 000 (§32; its replay hash is pinned in `test/vectors/replay-hashes.json`).
+v2.3 @ 52 000 (§26) · v2.8 @ 60 000 (§31) · v2.9 @ 88 000 (§32; its replay hash is pinned in `test/vectors/replay-hashes.json`) ·
+v2.10 at every height (§42; it voids no record below the node's fork height, so no pinned hash moves).
 Sections §19–§32 are the normative semantics for v1.6–v2.9; §5.1 is the byte-level canonical-JSON contract that binds all of them.
 §33 is the rule that turns the chain's blocks into the events every version replays; §34 defines the two hashes
 replicas compare. §35 and §36 are for other applications (their domains, the profile-key registry), §37 states what
 a result proves, §38 how a replica conforms, §39 how the rules change, §40 the reason codes of the applied log
-and of record validation and §41 the token moves of the applied log; none of §33 to §41 has a gate.
+and of record validation and §41 the token moves of the applied log; none of §33 to §41 has a gate. §42 is the
+convention's minimum fee, a rule at every height.
 Activation order is by HEIGHT, not by version number (v1.8 activated after v2.0; v2.3 activates after v2.4–v2.7): a
 replayer gates each rule on its own height constant, never on "version X implies version Y is active".
 
@@ -1392,7 +1394,7 @@ The reference comparator is `applyOrder` (with `eventId`, the id it compares las
 Each event is a `ProposeEvent` or an `AttestEvent` (`src/types.ts`). Transaction ids, hashes and addresses are
 written `0x` and lowercase hex: 64 digits for 32 bytes, 40 for 20 bytes. An output's address is its 20-byte
 `script_pubkey`. The fields are taken from the transaction as decoded from its consensus bytes or its node JSON,
-with u64 values exact. In JavaScript a u64 input (an expiry, an output value) is a bigint in [0, 2^64), or a number
+with u64 values exact, except `fee`, which the reader binds (§42). In JavaScript a u64 input (an expiry, an output value) is a bigint in [0, 2^64), or a number
 that is an integer in [0, 2^53]: 2^53 is accepted as a number because it is the rule's own form of a clamped expiry,
 and a number above 2^53 is refused, because such a double no longer identifies one u64. The rule does not check
 again what the node checked (fee floors, `uri` length, expiry at creation).
@@ -1408,6 +1410,7 @@ again what the node checked (fee floors, `uri` length, expiry at creation).
 | `score`, `confidence` | the consensus u32 values |
 | `height`, `pos` | the block height; the position in the block |
 | `paidTo` | for each address paid by an output whose value is at most 2^53 - 1, the sum of those outputs' values as a decimal string (an output of value 0 lists its address with `"0"`); an output above 2^53 - 1 is left out, since the total supply can exceed 2^53 - 1 |
+| `fee` | optional: the transaction's fee, the sum of its inputs' values less the sum of its outputs' values, as a decimal string. The transaction does not carry its inputs' values, so the reader binds it from the coins the inputs spend, as it binds the author (§33.5); the rule's functions set no fee. §42 says when an event without one is taken |
 
 ### 33.5 The author
 
@@ -1523,8 +1526,8 @@ for a while.
 - The same block hash, another events hash: the replicas read different events from the same blocks, so their record
   sources differ (a source left out or added a transaction, or recorded another author, height or position).
 - The same events hash, another state hash: the replicas read the same transactions at the same places with the same
-  authors and apply different rules to them: the resolver (§3 to §32), or the field forms of §33.4, which the events
-  hash does not see.
+  authors and apply different rules to them: the resolver (§3 to §32, §42), or the field forms of §33.4, which the
+  events hash does not see (the fee of §42 among them).
 
 The running value carries every earlier block, so the first block whose events differ lies after the last height at
 which the events hashes agree.
@@ -1745,7 +1748,7 @@ A result says which of three levels it is.
 
 A replica conforms at three levels.
 
-1. The vectors: `test/vectors/cases.json`, `cases-v29.json`, `cases-rules.json` and `cases-convention.json` (replay, §5), `events.json`
+1. The vectors: `test/vectors/cases.json`, `cases-v29.json`, `cases-rules.json` and `cases-convention.json` (replay, §5), `cases-minfee.json` (§42), `events.json`
    (§33.7) and `hashes.json` (§34.4). A conformant implementation reproduces every case byte for byte.
 2. The pinned replay hashes: `test/vectors/replay-hashes.json`, the state hash (§34.1) of the live chain at each
    pinned height.
@@ -1770,7 +1773,10 @@ moves reproduces it.
 
 - This specification is normative for the future. Pinned history stands: every height below a gate replays as it
   did, and the pinned replay hashes do not move. Behaviour changes only at a gate, an activation height in
-  `src/types.ts`; a section without a gate, such as §33 to §41, moves no state.
+  `src/types.ts`; a section without a gate, such as §33 to §41, moves no state. The one exception is a rule that the
+  chain itself enforced on every block below the node's fork height H, so that it voids no record there: such a rule
+  may hold at every height with no activation height, as §42 does. It still takes a gate file and the procedure
+  below, since from H it voids records a reader without it applies.
 - `CONSENSUS_CHANGES.md` in the csd-sdk repository is the ledger of every change. Each gate after v2.9 also has its
   own file, `docs/gates/<gate>.md`, written from `docs/gates/TEMPLATE.md` and linked from its ledger entry. It
   states the motivation, the rule text, the class of the change (reject-more: an input the earlier rule applied
@@ -1821,15 +1827,16 @@ codes conforms at every level of §38.
 ### 40.1 What a code is
 
 - A code names one rule. A rule that several record kinds or gate eras share has one code; the entry's `kind` names
-  the record (`invalid` for one that does not parse).
+  the record (`invalid` for one that does not parse, `propose` or `attest` for one void under §42).
 - Each code has one outcome, applied or refused, and an entry's `ok` is true exactly when its code is applied.
 - A code is upper snake case of at most 40 characters with a family prefix: RECORD, GATE, TOKEN, NAME, OFFER, BID,
-  FILL, CLAIM, EXPIRY, TREASURY, CAP or INVARIANT.
+  FILL, CLAIM, EXPIRY, TREASURY, CAP, INVARIANT or FEE.
 - Where a record breaks more than one rule, its code is that of the first rule in the reference implementation's order
   (`src/resolve/`, `src/records.ts`); `test/vectors/codes.json` pins the order where two rules meet.
 - An event that writes no entry has no code: an event below activation (§3); a repeated event at V29 or above (§32);
-  an Attest on a proposal that is not an offer, except a cancel of a bid and a fill of a known fclaim; an Attest on an
-  offer with a reserved score (any but 0, 50 and 100, and 50 below V17); and every expiry the sweep applies.
+  an Attest on a proposal that is not an offer, except a cancel of a bid, a fill of a known fclaim and an Attest void
+  under §42; an Attest on an offer with a reserved score (any but 0, 50 and 100, and 50 below V17), unless void under
+  §42; and every expiry the sweep applies.
 
 ### 40.2 Stability
 
@@ -1965,6 +1972,7 @@ NAME_NOT_LAPSED and INVARIANT_BROKEN (their rows say why).
 | RECORD_PROFILE_BAD_KEY | refused | | a profile key that does not match `PKEY` |
 | RECORD_PROFILE_BAD_VALUE | refused | | a profile value that is not a string |
 | RECORD_PROFILE_VALUE_TOO_LONG | refused | | a profile value over `PROFILE_MAX_VALUE_BYTES` UTF-8 bytes |
+| FEE_BELOW_MINIMUM | refused | | the record's transaction paid under the convention's minimum (§42); the kind is `propose` or `attest`, and the record is void before it is read |
 
 ### 40.5 Records and builders
 
@@ -1981,7 +1989,7 @@ FILL_ZERO_DELIVERY, and `below-min` is FILL_BELOW_MIN on a partial fill and FILL
 ### 40.7 Reference and vectors
 
 `src/codes.ts` holds the table: `REASON_CODES`, `REASON_CODE_OUTCOME`, `CAP_CODES` and the types `ReasonCode`,
-`AppliedCode`, `RefusalCode` and `RecordCode`; a test requires it equal to §40.4. `test/vectors/codes.json` holds 145
+`AppliedCode`, `RefusalCode` and `RecordCode`; a test requires it equal to §40.4. `test/vectors/codes.json` holds 148
 resolve cases (the events, the tip and the expected entries as `[id, kind, ok, code]`, compared as a set) and 50 record
 cases (the uri, the payload hash and the expected code, or null for a record that parses), with every expectation
 written by hand in `conformance/gen-codes-vectors.mjs`. A replica that publishes codes reproduces it. The Python
@@ -2028,3 +2036,53 @@ checks a result's moves against its input events and its state by the rules abov
 against its own record; the cairnx-core tests run it over the replay corpus at
 every pinned height and over every case file, and the seal over every input of its differential. The Python reference
 of `conformance/` writes no moves.
+
+---
+
+# The convention's minimum fee (every height)
+
+## 42. The minimum fee
+
+A record whose transaction paid a fee under the convention's minimum is void: a `Propose` under 0.25 CSD
+(`CONVENTION_MIN_FEE_PROPOSE`, 25 000 000 base units) or an `Attest` under 0.05 CSD (`CONVENTION_MIN_FEE_ATTEST`,
+5 000 000). A transaction's fee is the sum of its inputs' values less the sum of its outputs' values. The rule holds at
+every height and has no activation height.
+
+It needs none. Below H, the node's fork height (csd-codec `PQ_HEIGHT`), every release of the node since the chain's
+first block refuses a `Propose` and an `Attest` under these numbers (the fee floors of C2), so no record below H is void
+under this rule and no pinned replay hash moves (§39). From H the chain's floors change, and this rule is what holds a
+record to these numbers: the bounds that lean on what a record cost (bids, name commits and reservations, the maker
+rebate of §19) keep their meaning.
+
+**Void.** A void record has no effect: a void `Propose` creates nothing (an `Attest` on it changes no state, §33.7), a
+void `Attest` neither fills nor cancels. The rule is decided after the drop of §32 and the activation rule of §3 and
+before every other rule of the record; the deferred cancels and the sweep at the event's height run as for any refused
+record, and the applied log writes FEE_BELOW_MINIMUM (§40) with the event's kind, `propose` or `attest`. A payment made
+in a void record's own transaction (a fill's payment and fee, a registration's fee) stays where the chain put it and
+buys nothing.
+
+**The fee is an input.** `resolve()` reads no chain: the event carries `fee` (§33.4), bound by the reader. A `fee`
+present must be a decimal string of an integer from 0 to 2^64 - 1, without a sign or a leading zero, and is compared
+with the minimum of its kind. An event whose fee resolve() cannot take is not decided:
+
+- a `fee` in any other form (a number, null, `"025000000"`, `"-1"`, 2^64 or more): not taken, at any height;
+- no `fee` at a height at or above H: not taken. Below H an event without a fee is taken, since the chain's floors
+  there establish that it paid the minimum; while no node release names H (`PQ_HEIGHT` null), every height is below H.
+
+For an event not decided, `resolve()` neither voids the record on a fee it did not read nor applies it on a fee it did
+not check: it throws (`FeeUnknownError` in cairnx-core, with `reason` `"absent"` or `"malformed"`; `FeeUnknown`, a
+`ValueError`, in the Python reference) before the event changes anything, and the held replay context throws before it
+writes anything, so the caller reads the fee again and gives the block again. A reader gives H as `resolve()`'s option
+`pqHeight` (csd-codec `PQ_HEIGHT` when it gives none).
+
+**A reader's fee is exact.** The rule holds at every height, so a fee read too low voids a record the chain says paid,
+and on the chain's history every record paid exactly the minimum: there is no margin. A reader that cannot establish
+the value of every input gives no fee, never the sum of what it found: below H that is taken, from H it stops the
+replay instead of forking it. A replica without its own node proves fees from H only, from the transactions its inputs
+spend, and gives none below H.
+
+`test/vectors/cases-minfee.json` (format 1) holds the vectors, `{name, events, tipHeight, pqHeight, expect}`, with
+`expect` either `{state}`, the canonical state, or `{error}`, the reason no state is given; `conformance/minfee-crosslang.mjs`
+replays them in cairnx-core and the Python reference, and replays the corpus of §38 with each event's fee
+(`test/vectors/replay-corpus-fees.json`) at every pinned height, where the state hashes stay the pinned ones and no record
+is void.

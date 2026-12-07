@@ -90,8 +90,9 @@ Consensus:
 
 - Byte-identity with the Rust node (`compute-substrate`) is the prime invariant. Any change to tx/sighash/header
   bytes, LWMA/chainwork math, merkle acceptance, or the CairnX replay must be recorded in `CONSENSUS_CHANGES.md`,
-  pinned by a golden vector before landing, and gated on an activation height. Reject-more hardening is allowed;
-  accept-different never silently.
+  pinned by a golden vector before landing, and gated on an activation height (or, for a rule the chain enforced on
+  every block below the node's fork height, held at every height under CONVENTION section 39). Reject-more hardening
+  is allowed; accept-different never silently.
 - Consensus code lives only in this repo; byte-exact golden vectors and the Python oracle cover every encoder and
   resolver rule.
 - Every pre-existing canonical-state replay hash stays byte-identical across any refactor (proved by

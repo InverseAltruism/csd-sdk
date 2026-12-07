@@ -148,6 +148,8 @@ const ADDED_SINCE_BASELINE = {
   [`${VEC}/forward.json`]: "bc56213e507fa6f6ba7c6f2da1f4180215cb8e3ea07c95c33177c1b688aa2b2c",
   [`${VEC}/moves.json`]: "5ad6b3ed11b0ceb4addf4ea1586246e67f76aa0ff0eb05ab9c59558efcc9fbe8",
   "packages/cairnx/test/fixtures/events-blocks.json": "46f02644c048078d0da2f3623f251e3e6acd6d3d39b5ce38f40672369ed7c58c",
+  [`${VEC}/cases-minfee.json`]: "64094369438949bef1b8306d4eca04ac5f236fcf8b40faf5301d05eaec530a19",
+  [`${VEC}/replay-corpus-fees.json`]: "2c39b5c14cdd48f308ced6e1a1baac0587831cae91a09a301e8743c97dc13106",
 };
 step("content pins (replay corpus sha256 + floors; files added after the baseline)");
 let corpus;
@@ -248,6 +250,10 @@ const writesMoves = (lib) => {
   return lib.resolve(ev, 29_901).events.some((e) => Object.hasOwn(e, "moves"));
 };
 const OLD_MOVES = writesMoves(OLD), CODE_MOVES = CODE ? writesMoves(CODE) : false;
+// The log fields left out of both sides of a whole-result compare: against the baseline its codes (written from
+// cairnx-core 0.2.6 on, and compared with the code baseline) and the moves it does not write; against the code baseline
+// only the moves it does not write.
+const OLD_LEAVES = OLD_MOVES ? ["code"] : ["code", "moves"], CODE_LEAVES = CODE_MOVES ? [] : ["moves"];
 if (!writesMoves(NEW)) die("the tree's build writes no token moves (CONVENTION §41)");
 console.log(`  token moves written: ${BASELINE_REF} ${OLD_MOVES ? "yes" : "no"}${CODE ? `, ${CODE_BASELINE_REF} ${CODE_MOVES ? "yes" : "no"}` : ""}, the tree yes`);
 
@@ -260,8 +266,6 @@ const proposes = new Map();                  // uri + payloadHash of every Propo
 const codeCount = new Map();                 // code -> entries of the new build's log carrying it
 const uncoded = new Map();                   // kind -> entries of the new build's log without a code
 const OUTCOME = NEW.REASON_CODE_OUTCOME;     // absent before the code table exists
-const stripCodes = (s) => ({ ...s, events: s.events.map(({ code: _code, ...e }) => e) });
-const stripMoves = (s) => ({ ...s, events: s.events.map(({ moves: _moves, ...e }) => e) });
 const moveLegs = { xfer: 0, mint: 0, fill: 0, sale: 0, fee: 0 };
 const movesSeen = { inputs: 0, pairs: 0, entries: 0 };
 const firstDiff = (a, b) => { let k = 0; while (k < a.length && k < b.length && a[k] === b[k]) k++; return k; };
@@ -289,11 +293,11 @@ const diffCase = (name, events, tip, vsOld = true) => {
   if (vsOld) {
     const a = OLD.canonicalState(os), b = NEW.canonicalState(ns);
     if (a !== b) report(name, "canonicalState", events, a, b);
-    const fa = SW.stringifyNumbers(os), fb = SW.stringifyNumbers(stripCodes(OLD_MOVES ? ns : stripMoves(ns)));
+    const fa = SW.resultText(os, OLD_LEAVES), fb = SW.resultText(ns, OLD_LEAVES);
     if (fa !== fb) report(name, `full state without code${OLD_MOVES ? "" : " and moves"}`, events, fa, fb);
   }
   if (CODE) {
-    const fc = SW.stringifyNumbers(CODE.resolve(events, tip)), fn = SW.stringifyNumbers(CODE_MOVES ? ns : stripMoves(ns));
+    const fc = SW.resultText(CODE.resolve(events, tip), CODE_LEAVES), fn = SW.resultText(ns, CODE_LEAVES);
     if (fc !== fn) report(name, `full state with code${CODE_MOVES ? "" : ", without moves,"} vs ${CODE_BASELINE_REF}`, events, fc, fn);
   }
   const mv = checkMoves(ns, NEW.TREASURY_ADDR, events);
@@ -505,8 +509,12 @@ const CODES_FILE = `${VEC}/codes.json`;
 const codesVectors = existsSync(join(ROOT, ...CODES_FILE.split("/"))) ? readJson(CODES_FILE) : null;
 step(`resolve differential (e): the resolve cases of ${CODES_FILE}${codesVectors ? "" : " (absent)"}, and the cases of forward.json and moves.json`);
 if (codesVectors) {
-  for (const c of codesVectors.resolve) diffCase(`codes.json:${c.name}`, c.events, c.tipHeight);
-  console.log(`  ${codesVectors.resolve.length} cases diffed`);
+  // A case whose events carry a fee is gate v2.10's (CONVENTION §42): a baseline reads no fee, so the case is left out
+  // here and decided against its expectation by codes.test.ts and, with cases-minfee.json, by test:crosslang.
+  const feeCase = (c) => c.events.some((e) => e !== null && typeof e === "object" && "fee" in e);
+  const diffed = codesVectors.resolve.filter((c) => !feeCase(c));
+  for (const c of diffed) diffCase(`codes.json:${c.name}`, c.events, c.tipHeight);
+  console.log(`  ${diffed.length} cases diffed, ${codesVectors.resolve.length - diffed.length} left out (their events carry a fee, §42)`);
 }
 for (const f of ["forward.json", "moves.json"]) {
   const { cases } = readJson(`${VEC}/${f}`);
@@ -546,8 +554,8 @@ step(`resolve differential (w): a dense walk over the ${EXPIRY_N} sequences of (
       const upto = SW.upTo(events, t);
       // a malformed input can make resolve() throw (a BigInt in arithmetic): then both must throw the same message
       const answer = (f) => { try { return f(); } catch (e) { return `THROW ${e?.message ?? e}`; } };
-      const a = answer(() => { const bs = BASE.resolve(upto, t); return CODE ? SW.stringifyNumbers(bs) : OLD.canonicalState(bs); });
-      const b = answer(() => { const ns = NEW.resolve(upto, t); return CODE ? SW.stringifyNumbers(CODE_MOVES ? ns : stripMoves(ns)) : NEW.canonicalState(ns); });
+      const a = answer(() => { const bs = BASE.resolve(upto, t); return CODE ? SW.resultText(bs, CODE_LEAVES) : OLD.canonicalState(bs); });
+      const b = answer(() => { const ns = NEW.resolve(upto, t); return CODE ? SW.resultText(ns, CODE_LEAVES) : NEW.canonicalState(ns); });
       tips++;
       if (a !== b) { walkDiffs++; report(`${name}@${t}`, "dense walk", upto, a, b); }
     }

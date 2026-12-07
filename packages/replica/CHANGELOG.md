@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.6 (unreleased)
+
+- Pins cairnx-core 0.2.14, the convention's minimum fee at every height (CONVENTION §42). The replica gives no fee yet:
+  below H its replay is unchanged, and from H, once a release names it, the replay throws `FeeUnknownError` and decides
+  nothing until the replica proves each event's fee from the transactions its inputs spend.
+
 ## 0.2.5
 
 - `bindServed` and `readBound` pass H to csd-light `bindBlockTxs`, so from H a block binds only with a version-2 header

@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.2.14 (unreleased)
+
+- The convention's minimum fee at every height (CONVENTION §42, `docs/gates/v2.10.md`): a record whose transaction paid
+  under `CONVENTION_MIN_FEE_PROPOSE` (25,000,000 base units, a Propose) or `CONVENTION_MIN_FEE_ATTEST` (5,000,000, an
+  Attest) is void, and the applied log writes the new code FEE_BELOW_MINIMUM (family FEE; the table holds 114 codes).
+  The node refused every such record below its fork height H, so no record of the chain's history is void and no
+  replay hash moves.
+- `ProposeEvent` and `AttestEvent` take an optional `fee`, the transaction's fee as a decimal string, which the reader
+  binds. resolve() decides nothing on an event whose fee it cannot take, a `fee` that is not a decimal u64 or no `fee`
+  at or above H: it throws the new `FeeUnknownError` (`reason` "absent" or "malformed") before the event changes
+  anything. An event without a fee below H is taken. `resolve(events, tipHeight, { pqHeight })` and
+  `newReplayContext({ pqHeight })` take H, csd-codec `PQ_HEIGHT` (null) when omitted, so a caller that gives no fee
+  replays exactly as with 0.2.13 until a release names H. The replay context checks every fee of an advance before it
+  writes anything, so after a FeeUnknownError it keeps its height and takes the blocks again.
+- `verifyFillSpv` answers not safe, where it threw, when a proven event's fee cannot be taken (FeeUnknownError from its
+  replay); `replayLiveHold` still throws it.
+- Vectors: `test/vectors/cases-minfee.json` (31 cases) and `test/vectors/replay-corpus-fees.json` (the fee of each corpus
+  event), replayed in TypeScript (`test/minfee.test.ts`) and against the Python reference
+  (`conformance/minfee-crosslang.mjs`); three cases in `test/vectors/codes.json`.
+
 ## 0.2.13
 
 - Pins `@inversealtruism/csd-codec` 0.1.21. No source change; `resolve()` is unchanged.
