@@ -22,7 +22,8 @@ Releases before 0.1.27 are recorded in the repo's `CONSENSUS_CHANGES.md`.
   `emptyKeyRecordState()` starts it empty. The fold refuses a state without the set (0.1.29's shape, or one made by
   hand), a seen entry that is not a txid as the node writes it, and a binding whose record is not in the set. A
   `KeyRecordEntry` may carry `txid`, used in place of one computed from `tx`: a reader that keeps a record's payload
-  and not its bytes must give it.
+  and not its bytes must give it, and a key record with no inputs (a payload alone) and no txid is refused. When a
+  block is undone, a caller goes on from the state saved before it, `seen` included.
 - Pins `@inversealtruism/csd-codec` 0.1.21 and `@inversealtruism/csd-client` 0.1.23.
 
 ## 0.1.29 (unreleased)

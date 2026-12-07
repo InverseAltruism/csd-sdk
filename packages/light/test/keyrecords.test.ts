@@ -102,6 +102,11 @@ ok("row by row with the txid given: the same txid appearing again from H moves n
   rowByRow([row(CA, ID(1), 2000, 1), row(CB, ID(2), 2001, 1), row(CA, ID(1), 2002, 1)]).keys.get(X)?.txid === ID(2));
 ok("row by row with the txid given: first seen below K, appearing again at K, binds nothing",
   rowByRow([row(CA, ID(1), 999, 1), row(CA, ID(1), 1000, 1)]).keys.size === 0);
+ok("a key record with no inputs and no txid (a payload alone) is refused, so a reader that holds only the payload cannot fold it by its payload's id",
+  throws(() => applyKeyRecords(emptyKeyRecordState(), [{ tx: stub(CA), author: X, height: 1000, pos: 1 }], RULES)));
+ok("paired: the same payload with its txid folds, and a full record with inputs needs none",
+  applyKeyRecords(emptyKeyRecordState(), [row(CA, ID(1), 1000, 1)], RULES).keys.get(X)?.txid === ID(1) &&
+  applyKeyRecords(emptyKeyRecordState(), [entry(1000, 1)], RULES).keys.size === 1);
 ok("a given txid that is not one as the node writes it is refused",
   ["0x" + "AB".repeat(32), "ab".repeat(32), "0x" + "ab".repeat(31), 7].every((t) =>
     throws(() => applyKeyRecords(emptyKeyRecordState(), [{ ...row(CA, ID(1), 1000, 1), txid: t as string }], RULES))));

@@ -15,7 +15,8 @@ export interface KeyBinding { readonly commitment: string; readonly txid: string
 /** One mined transaction at its position. `author` is the owner of the coin its first input spends (csd-crypto
  *  recordAuthor), which the caller has bound. `txid`, when given, is the transaction's id as the caller has bound it,
  *  and the fold uses it in place of computing one from `tx`: a reader that holds a record's payload and not its bytes
- *  must give it, since two records with the same payload are two transactions. */
+ *  must give it, since two records with the same payload are two transactions. Every mined transaction spends at
+ *  least one coin, so a key record whose `tx` has no inputs is such a payload, and it is refused without a txid. */
 export interface KeyRecordEntry { readonly tx: Tx; readonly author: string; readonly height: number; readonly pos: number; readonly txid?: string }
 
 /** The bindings, by address; `seen`, the txid of every key record folded, at any height and whether it bound or not;
@@ -74,10 +75,14 @@ function checkState(state: KeyRecordState): void {
  * The answer is the node's only when the fold starts from emptyKeyRecordState() and is fed every key record of the
  * authors it folds from the first block on, those below K included: a fold started at K or from a page in the middle
  * of the chain cannot tell a first appearance from a later one, and nothing in the entries shows that it started late.
+ * A reorganisation is the caller's: when a block is undone, go on from the state saved before that block, `seen`
+ * included; a state carried past an undone block keeps that block's records as seen, and the records bind nothing
+ * when the winning branch mines them.
  *
  * Throws on rules a node build cannot have, on a state `checkState` refuses, on an entry whose position does not come
  * strictly after the one before it (the state's last position for the first), on an author that is not an address as
- * the node writes it, and on a given txid that is not one as the node writes it.
+ * the node writes it, on a given txid that is not one as the node writes it, and on a key record with no inputs and
+ * no txid.
  */
 export function applyKeyRecords(state: KeyRecordState, entries: Iterable<KeyRecordEntry>, rules: KeyRecordRules): KeyRecordState {
   checkRules(rules);
@@ -91,6 +96,7 @@ export function applyKeyRecords(state: KeyRecordState, entries: Iterable<KeyReco
     last = { height: e.height, pos: e.pos };
     const commitment = keyRecordCommitment(e.tx);
     if (commitment === null) continue;
+    if (e.txid === undefined && !(e.tx.inputs.length > 0)) throw new Error(`key records: the record at ${e.height}:${e.pos} has no inputs (a payload alone) and no txid`);
     const id = e.txid ?? txid(e.tx);
     if (seen.has(id)) continue;
     seen.add(id);

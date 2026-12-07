@@ -48,7 +48,7 @@ function placed(entries) {
 
 // [name, rules, start, entries, wins: [address, index of the entry it ends on, or a binding of `start`], last]
 const CARRIED = { address: X, commitment: CA, txid: "0x" + "ab".repeat(32), height: K, pos: 2 };
-// Records the cases below mine twice. BELOW is first mined below K; SEEN is mined before a carried state's position.
+// Records that appear twice in the cases below. BELOW first appears below K; SEEN appears before a carried state's position.
 const BELOW = rec(X, K - 1, CA), AT_K = rec(X, K, CA), AT_H = rec(X, H, CA), SEEN = rec(X, K - 1, CA);
 const CASES = [
   ["the frozen binding transaction at K binds its author to key A", RULES, EMPTY, [{ author: X, height: K, tx: KEY_RECORD_BINDING_TX.tx }], [[X, 0]]],
