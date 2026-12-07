@@ -57,6 +57,16 @@ console.log("retry classification (network/5xx only):");
   ok("submitOrThrow surfaces node rejection (txid-populated footgun)", err !== null && /fee too low/.test(String(err)) && f.calls === 1);
 }
 {
+  // The node's refusal codes (src/api/mod.rs TxSubmitResp.code, refusal_code), passed through as sent.
+  const id = "0x" + "d".repeat(64);
+  const answers = ["node_price", "min_fee", "min_output", "duplicate", "conflict"].map((code) => ({ ok: false, txid: id, mempool_len: 3, err: "refused", code }));
+  const got: (string | undefined)[] = [];
+  for (const a of answers) got.push((await mk(scripted(() => json(a))).submit({})).code);
+  ok("submit passes each of the node's five refusal codes through as sent", JSON.stringify(got) === JSON.stringify(answers.map((a) => a.code)));
+  const taken = await mk(scripted(() => json({ ok: true, txid: id, mempool_len: 4, err: null }))).submit({});
+  ok("paired: a taken transaction has no code", taken.ok === true && taken.code === undefined && !("code" in taken));
+}
+{
   const f = scripted(() => json({ ok: false, err: "not found" }));
   const err = await mk(f, { retries: 3 }).blockByHeight(99).then(() => null, (e: Error) => e);
   ok("app-level ok:false at HTTP 200 is not retried (getOk throws once)", err !== null && /not found/.test(String(err)) && f.calls === 1);
