@@ -77,6 +77,10 @@ export const SCRIPTSIG_OLD_PUB_TAG = 33;
 export const SCRIPTSIG_NEW_TAG = 1;
 export const SCRIPTSIG_NEW_BYTES = 1 + SLH_PUB_BYTES + SLH_SIG_BYTES; // 7,889
 export const SCRIPTSIG_SAME_TAG = 2;
+/** Whether a signature area has the new form's shape: SCRIPTSIG_NEW_BYTES long, the first byte SCRIPTSIG_NEW_TAG. The
+ *  shape only; whether the key and signature are valid is the node's (and csd-slh's) check. */
+export const isNewSigArea = (area: Uint8Array): boolean =>
+  area instanceof Uint8Array && area.length === SCRIPTSIG_NEW_BYTES && area[0] === SCRIPTSIG_NEW_TAG;
 /** A key record: a Propose in this domain whose uri is exactly KEY_RECORD_URI, whose expiry fits 32 bits and whose
  *  payload_hash is the key's commitment, taggedHash(KEY_COMMIT_TAG, 0x01 || pub32). */
 export const KEY_RECORD_DOMAIN = "csd.key";

@@ -2,7 +2,9 @@
 
 ## 0.2.5 (unreleased)
 
-- Pins csd-codec 0.1.21, csd-client 0.1.23, csd-crypto 0.1.24, csd-light 0.1.30 and cairnx-core 0.2.13. No source change.
+- From the fork height, a record whose input 0 is not in the new form's shape needs its owner's 99-byte signature, as
+  below it (csd-crypto `recordAuthor`): a re-signed old-form body has no author at any height.
+- Pins csd-codec 0.1.21, csd-client 0.1.23, csd-crypto 0.1.24, csd-light 0.1.30 and cairnx-core 0.2.13.
 
 ## 0.2.4 (unreleased)
 

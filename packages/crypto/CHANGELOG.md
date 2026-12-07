@@ -2,6 +2,8 @@
 
 ## 0.1.24 (unreleased)
 
+- `recordAuthor` checks an old-form input 0 at every height: from the fork height the coin's owner alone is the
+  author only when input 0 has the new form's shape (csd-codec `isNewSigArea`); before, any area gave the owner from H.
 - `recordAuthor`'s documentation names the check that binds a signature area to its block from H: csd-light's
   `bindBlockTxs`, given H. No behaviour change.
 - Pins `@inversealtruism/csd-codec` 0.1.21.

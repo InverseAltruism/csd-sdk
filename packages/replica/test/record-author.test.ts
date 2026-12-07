@@ -1,6 +1,6 @@
 // The author of a block read (block-read.ts bindServed, csd-crypto recordAuthor): the owner of the coin input 0
-// spends. Below the fork height H, or while H is null (the default), input 0 must also carry that owner's 99-byte
-// signature over the sighash; from H the coin alone decides. Over the recorded node captures, recordAuthor with H null
+// spends. Input 0 must also carry that owner's 99-byte signature over the sighash at every height, except from the fork
+// height H, where an input 0 in the new form's shape gives the owner on its own. Over the recorded node captures, recordAuthor with H null
 // and with H at 0 equals authorOf on every transaction whose source the capture holds, so the change moves no replay.
 import { readFileSync } from "node:fs";
 import { COINBASE_TXID, COINBASE_VOUT, SCRIPTSIG_NEW_TAG, SLH_SIG_BYTES, headerHash, merkleRoot, sighash, txid, type Tx } from "@inversealtruism/csd-codec";
@@ -65,7 +65,7 @@ const resig = signDigest(sighash(rpcTxToTx(member)), keygen().priv);
 const resigned = edit(cap.answers, EV, (b) => { b.txs[2]!.inputs[0]!.script_sig = buildScriptSig(resig.sig64, resig.pub33); });
 ok("a member re-signed by another key: AUTHOR_UNBOUND with H unnamed and with H above it",
   (await authorAt(resigned, EV, memberId)).code === "AUTHOR_UNBOUND" && (await authorAt(resigned, EV, memberId, EV + 1)).code === "AUTHOR_UNBOUND");
-ok("the same member from H: the coin's owner, never the key that signed", (await authorAt(resigned, EV, memberId, EV)).author === honest.author);
+ok("the same member from H: still AUTHOR_UNBOUND, its old-form signature checked at every height", (await authorAt(resigned, EV, memberId, EV)).code === "AUTHOR_UNBOUND");
 
 const area = "0x" + SCRIPTSIG_NEW_TAG.toString(16).padStart(2, "0") + "20".repeat(32) + "ab".repeat(SLH_SIG_BYTES);
 const newForm = edit(cap.answers, EV, (b) => { b.txs[2]!.inputs[0]!.script_sig = area; });
@@ -93,8 +93,8 @@ async function viaReadBound(a: Answers, height: number, id: string, pqHeight: nu
   try { return { author: (await readBound(s, height, only(id), null, pqHeight)).authors.get(id) ?? null, code: null, reads: n.log.length }; }
   catch (e) { return { author: null, code: e instanceof SourceError ? e.code : e instanceof ReplicaConfigError ? "CONFIG" : String(e), reads: n.log.length }; }
 }
-ok("readBound passes H on: the re-signed member is the coin owner's from H and AUTHOR_UNBOUND with H unnamed",
-  (await viaReadBound(resigned, EV, memberId, EV)).author === honest.author && (await viaReadBound(resigned, EV, memberId, null)).code === "AUTHOR_UNBOUND");
+ok("readBound passes H on: the new-form member is the coin owner's from H and AUTHOR_UNBOUND with H unnamed",
+  (await viaReadBound(newForm, EV, memberId, EV)).author === honest.author && (await viaReadBound(newForm, EV, memberId, null)).code === "AUTHOR_UNBOUND");
 const badH = [-1, 1.5, Number.NaN, 2 ** 53];
 const bad = await Promise.all(badH.flatMap((h) => [viaReadBound({}, EV, memberId, h), authorAt({}, EV, memberId, h)]));
 ok("an H that is not a height or null: ReplicaConfigError from readBound and bindServed, before anything is read",

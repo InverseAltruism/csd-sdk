@@ -80,9 +80,16 @@ applies only when the caller names H, and with H null (every default) no byte, v
   only if its first transaction is a coinbase of version 1 whose signature area is 41 to 256 bytes, starts with the
   block's height (8 bytes, little-endian) and the version byte 1, and then carries `sigTreeRoot` of the served
   transactions; else `body-mismatch`. The merkle root commits the coinbase, so the verified header then fixes every
-  signature area of the block. `verifyTxInclusion` passes the client's H. csd-crypto `recordAuthor`'s from-H rule (the
-  coin's owner whatever input 0's signature area holds) rests on that root: a caller that reads authors from H binds
-  the block with H.
+  signature area of the block. `verifyTxInclusion` passes the client's H. A served signature area is then the
+  block's; no author depends on it (see csd-crypto below).
+- csd-crypto `recordAuthor` (C10): an input 0 in the old form is checked at every height. From H the coin's owner is
+  the author without a signature check only when input 0 has the new form's shape (csd-codec `isNewSigArea`: 7,889
+  bytes, the first 1); every other area needs the owner's 99-byte signature, as below H. Before, from H any area gave
+  the owner. No valid record loses its author: below H a node takes only the 99-byte form, and from H an old-form area
+  is valid only for an unbound address under its own signature (upstream `state/utxo.rs`). So an H named too low (by
+  servers, ahead of the release constant) can credit a forged author only on a record with a new-form area, which
+  below the real H no node accepts. cairnx-replica's Scanner and block reads take it through `recordAuthor`; csd-slh's
+  `parseSigArea` now uses the same shape test.
 - csd-codec: `PQ_HEIGHT` and `KEY_RECORDS_FROM`, H and K, both `null` until the node release that names them: the one
   home a caller takes over any server's value once set. The readers still take H and K as arguments; the codec's test
   holds them to a pair a node build can have (K above 0, H named only with K at or below it), and csd-light's test

@@ -25,9 +25,9 @@
 //       >= 0 fails it as SOURCE_MALFORMED.
 //   (3) A record's own fields come from the node's raw body (boundPropose/boundAttest): the app payload, which the
 //       txid recompute binds, and the author (csd-crypto recordAuthor at the merkle-proven height): the owner of the
-//       coin the first input spends, read from that coin's source tx after its txid is recomputed; below
-//       ScanOptions.pqHeight, or while it is null, only when the first input's scriptSig is that owner's signature
-//       over the tx's sighash. A body with no author fails the scan, and a row field that disagrees fails the scan,
+//       coin the first input spends, read from that coin's source tx after its txid is recomputed, when the first
+//       input's scriptSig is that owner's signature over the tx's sighash, or from ScanOptions.pqHeight when it has
+//       the new form's shape. A body with no author fails the scan, and a row field that disagrees fails the scan,
 //       apart from the uri of a body whose uri holds U+0000 (boundPropose).
 // None of these rules applies with the flag off.
 import { MAX_TX_OUTPUTS, isCoinbaseInput, isHeight, verifyMerkleProof, txid as codecTxid, type App, type Tx } from "@inversealtruism/csd-codec";
@@ -155,9 +155,9 @@ export interface ScanOptions {
   verifiedTipHeight?: () => Promise<number>;
   // Min confirmations a tx needs before its outputs feed a payment/fee check. Default 12.
   confDepth?: number;
-  // H, the fork height from which a record's author is the owner of the coin input 0 spends whatever its signature
-  // area holds (csd-crypto recordAuthor), read with verifyInclusion on. null (the default) while no height is named:
-  // every record then needs the owner's 99-byte signature, as below H.
+  // H, the fork height from which a record whose input 0 has the new form's shape is the coin owner's without its
+  // signature read (csd-crypto recordAuthor), with verifyInclusion on. Any other input 0 needs the owner's 99-byte
+  // signature at every height. null (the default) while no height is named.
   pqHeight?: number | null;
   // The longest Retry-After (ms) a 429 or 503 is waited out before the same request goes again (http.ts waitingOut);
   // a full pull then keeps what it read across a stop (scan()). A whole number from 0 to 300,000, else

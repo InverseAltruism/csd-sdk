@@ -148,8 +148,8 @@ for (const v of SIG_VECTORS) {
 }
 
 // recordAuthor: the author is the owner of the coin input 0 spends, read from the source transaction the caller passes
-// (its txid recomputed here). Below H, or while H is unnamed, input 0 must also carry that owner's 99-byte signature
-// over the sighash (authorOf's rule); from H the coin alone decides, whatever the signature area holds.
+// (its txid recomputed here). Input 0 must also carry that owner's 99-byte signature over the sighash (authorOf's rule)
+// at every height, except from H, where an input 0 in the new form's shape gives the owner on its own.
 {
   const H = 500_000, BELOW = { height: H - 1, pqHeight: H }, AT = { height: H, pqHeight: H }, UNNAMED = { height: H, pqHeight: null };
   const A = "0x" + "11".repeat(32), C = "0x" + "33".repeat(32), addrA = addrFromPriv(A);
@@ -171,9 +171,13 @@ for (const v of SIG_VECTORS) {
     recordAuthor(newForm, source, BELOW) === null && recordAuthor(newForm, source, UNNAMED) === null);
   ok("recordAuthor: a body re-signed by another key gives null below H and with H unnamed (authorOf's answer)",
     recordAuthor(resigned, source, BELOW) === null && recordAuthor(resigned, source, UNNAMED) === null && authorOf(resigned, addrA) === null);
-  ok("recordAuthor: from H the re-signed body is the coin owner's, never the signer's", recordAuthor(resigned, source, AT) === addrA);
-  ok("recordAuthor: from H any other signature area (empty, the one byte 2, garbage) gives the owner without throwing",
-    ["0x", "0x" + SCRIPTSIG_SAME_TAG.toString(16).padStart(2, "0"), "0x" + "ff".repeat(500)].every((ss) => recordAuthor(withScriptSig(record, ss), source, AT) === addrA));
+  ok("recordAuthor: from H an old-form body re-signed by another key gives null, as below H (an H named too low credits nobody by it)",
+    recordAuthor(resigned, source, AT) === null && recordAuthor(resigned, source, { height: H + 10, pqHeight: H }) === null);
+  ok("paired: from H an unbound address's honest old-form record keeps its author", recordAuthor(honest, source, AT) === addrA &&
+    recordAuthor(honest, source, { height: H + 10, pqHeight: H }) === addrA);
+  ok("recordAuthor: from H any other signature area (empty, the one byte 2, garbage, 7,889 bytes not starting 1) gives null without throwing",
+    ["0x", "0x" + SCRIPTSIG_SAME_TAG.toString(16).padStart(2, "0"), "0x" + "ff".repeat(500), "0x" + "02" + newForm.inputs[0]!.scriptSig.slice(4)]
+      .every((ss) => recordAuthor(withScriptSig(record, ss), source, AT) === null));
 
   const coinbase: Tx = { ...record, inputs: [{ prevTxid: COINBASE_TXID, vout: COINBASE_VOUT, scriptSig: "0x00" }] };
   ok("recordAuthor: a coinbase input 0 gives null below H, from H and with H unnamed", all.every((at) => recordAuthor(coinbase, source, at) === null));

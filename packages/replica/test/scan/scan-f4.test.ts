@@ -129,8 +129,8 @@ await (async () => {
   if (warned.length !== 1) console.error("    warned:", warned);
 })();
 
-// (i) the author from the fork height H (ScanOptions.pqHeight): the owner of the coin input 0 spends, whatever input 0's
-// signature area holds. Below H, or with H unnamed (the default), today's rule: the owner's 99-byte signature.
+// (i) the author from the fork height H (ScanOptions.pqHeight): the owner of the coin input 0 spends when input 0 has the
+// new form's shape. Every other input 0, at every height, needs the owner's 99-byte signature.
 const NEW_FORM = "01" + "20".repeat(32) + "ab".repeat(SLH_SIG_BYTES);           // 7,889 bytes, as rawTxAt returns hex
 const newForm = { ...tx, inputs: [{ ...tx.inputs[0]!, scriptSig: NEW_FORM }] };   // the same txid: it strips scriptSigs
 const scanWith = async (o: Partial<typeof baseOpts> & { pqHeight?: number | null }) => {

@@ -7,7 +7,7 @@ import { ripemd160 } from "@noble/hashes/ripemd160";
 import { sha256 } from "@noble/hashes/sha256";
 import { bytesToHex, concatBytes, randomBytes } from "@noble/hashes/utils";
 import {
-  hb, hx, isCoinbaseInput, isHeight, KEY_COMMIT_TAG, SCRIPTSIG_NEW_TAG, serialize, sighash, SLH_PUB_BYTES, strip0x, taggedHash,
+  hb, hx, isCoinbaseInput, isHeight, isNewSigArea, KEY_COMMIT_TAG, SCRIPTSIG_NEW_TAG, serialize, sighash, SLH_PUB_BYTES, strip0x, taggedHash,
   txid, type Tx,
 } from "@inversealtruism/csd-codec";
 
@@ -158,8 +158,8 @@ export function authorOf(tx: Tx, prevoutScriptPubkey: string | null | undefined)
   return recoverSigner(in0.scriptSig, digest) === owner ? owner : null;
 }
 
-/** Where a record is read: its block's height, and H, the height from which the coin's owner alone is the author (null
- *  while no height is named). */
+/** Where a record is read: its block's height, and H, the height from which a new-form input 0 makes the coin's owner
+ *  the author on its own (null while no height is named). */
 export interface AuthorAt { readonly height: number; readonly pqHeight: number | null }
 
 const TXID = /^0x[0-9a-f]{64}$/;
@@ -172,9 +172,13 @@ const TXID = /^0x[0-9a-f]{64}$/;
  * bodies no node serves: the whole transaction must encode, so a later input whose scriptSig is not hex gives no
  * author (authorOf hashes the stripped transaction and does not read it); and input 0's prevTxid in another spelling
  * (upper case, no 0x) gives no author, where authorOf, given the coin's script_pubkey, never reads it. From
- * `at.pqHeight` the owner is returned whatever input 0's signature
- * area holds. From H the coinbase's signature root binds those bytes to the block; csd-light's bindBlockTxs checks
- * that root when it is given H, and a caller that reads authors from H binds the block with it. null, never a throw, on a
+ * `at.pqHeight` an input 0 in the new form's shape (csd-codec isNewSigArea) gives the owner without reading its key or
+ * signature, which the node checked against the address's key record; every other input 0, the 99-byte form among
+ * them, is checked as below H at every height. So an H named too low credits an author without a signature check only
+ * on a record with a new-form area, which below the real H no node accepts. Valid areas lose nothing: below H a node
+ * takes only the 99-byte form, and from H an old-form area is valid only for an unbound address, under its own
+ * signature. The bytes of a new-form area are the block's when csd-light's bindBlockTxs checks the coinbase's
+ * signature root, given H. null, never a throw, on a
  * coinbase or missing input 0, a malformed outpoint, a tx that does not encode, a source whose txid cannot be
  * computed or is not input 0's prevTxid, an output index past its outputs, or a height that is not a non-negative
  * safe integer.
@@ -199,7 +203,7 @@ export function recordAuthor(tx: Tx, sourceTx: Tx | null | undefined, at: Author
   const spk = sourceTx.outputs[in0.vout]?.scriptPubkey;
   const owner = addrFromScriptPubkey(spk);
   if (!owner) return null;
-  if (at.pqHeight !== null && at.height >= at.pqHeight) return owner;
+  if (at.pqHeight !== null && at.height >= at.pqHeight && isNewSigArea(hb(in0.scriptSig))) return owner;
   return authorOf(tx, spk);
 }
 
