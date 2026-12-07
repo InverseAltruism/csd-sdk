@@ -7,7 +7,7 @@ import { ripemd160 } from "@noble/hashes/ripemd160";
 import { sha256 } from "@noble/hashes/sha256";
 import { bytesToHex, concatBytes, randomBytes } from "@noble/hashes/utils";
 import {
-  hb, hx, isCoinbaseInput, isHeight, isNewSigArea, KEY_COMMIT_TAG, SCRIPTSIG_NEW_TAG, serialize, sighash, SLH_PUB_BYTES, strip0x, taggedHash,
+  hb, hx, isCoinbaseInput, isHeight, isNewSigArea, isPqHeight, KEY_COMMIT_TAG, SCRIPTSIG_NEW_TAG, serialize, sighash, SLH_PUB_BYTES, strip0x, taggedHash,
   txid, type Tx,
 } from "@inversealtruism/csd-codec";
 
@@ -180,11 +180,11 @@ const TXID = /^0x[0-9a-f]{64}$/;
  * signature. The bytes of a new-form area are the block's when csd-light's bindBlockTxs checks the coinbase's
  * signature root, given H. null, never a throw, on a
  * coinbase or missing input 0, a malformed outpoint, a tx that does not encode, a source whose txid cannot be
- * computed or is not input 0's prevTxid, an output index past its outputs, or a height that is not a non-negative
- * safe integer.
+ * computed or is not input 0's prevTxid, an output index past its outputs, a height that is not a non-negative
+ * safe integer, or an H that is neither null nor a height above 0 (csd-codec isPqHeight).
  */
 export function recordAuthor(tx: Tx, sourceTx: Tx | null | undefined, at: AuthorAt): string | null {
-  if (!isHeight(at?.height) || !(at.pqHeight === null || isHeight(at.pqHeight))) return null;
+  if (!isHeight(at?.height) || !isPqHeight(at.pqHeight)) return null;
   const in0 = tx?.inputs?.[0];
   if (!in0) return null;
   // Explicit form of the txid check below: no source hashes to the coinbase's zero txid.

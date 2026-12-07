@@ -30,7 +30,7 @@
 //       the new form's shape. A body with no author fails the scan, and a row field that disagrees fails the scan,
 //       apart from the uri of a body whose uri holds U+0000 (boundPropose).
 // None of these rules applies with the flag off.
-import { MAX_TX_OUTPUTS, isCoinbaseInput, isHeight, verifyMerkleProof, txid as codecTxid, type App, type Tx } from "@inversealtruism/csd-codec";
+import { MAX_TX_OUTPUTS, PQ_HEIGHT, isCoinbaseInput, isPqHeight, verifyMerkleProof, txid as codecTxid, type App, type Tx } from "@inversealtruism/csd-codec";
 import { recordAuthor } from "@inversealtruism/csd-crypto";
 import { ADDR_RE, DOMAIN, EPOCH_LEN, FINAL_DEPTH, isIndex, paidToFromOutputs, type AttestEvent, type ChainEvent, type ProposeEvent } from "@inversealtruism/cairnx-core";
 import { SourceError, messageOf } from "./errors.js";
@@ -157,7 +157,7 @@ export interface ScanOptions {
   confDepth?: number;
   // H, the fork height from which a record whose input 0 has the new form's shape is the coin owner's without its
   // signature read (csd-crypto recordAuthor), with verifyInclusion on. Any other input 0 needs the owner's 99-byte
-  // signature at every height. null (the default) while no height is named.
+  // signature at every height. Omitted, csd-codec PQ_HEIGHT; null while no height is named. A height above 0.
   pqHeight?: number | null;
   // The longest Retry-After (ms) a 429 or 503 is waited out before the same request goes again (http.ts waitingOut);
   // a full pull then keeps what it read across a stop (scan()). A whole number from 0 to 300,000, else
@@ -267,9 +267,8 @@ export class Scanner {
     this.merkleProofAt = opts.merkleProofAt ?? ((txid) => this.getJson(`/tx/${txid}/merkle-proof`));
     this.verifiedTipHeight = opts.verifiedTipHeight;
     this.confDepth = opts.confDepth ?? Scanner.FINALITY;
-    this.pqHeight = opts.pqHeight ?? null;
-    if (this.pqHeight !== null && !isHeight(this.pqHeight))
-      throw new Error(`scan: pqHeight ${String(this.pqHeight)} is not a height or null`);
+    this.pqHeight = opts.pqHeight === undefined ? PQ_HEIGHT : opts.pqHeight;
+    if (!isPqHeight(this.pqHeight)) throw new Error(`scan: pqHeight ${String(this.pqHeight)} is not a height above 0 or null`);
     this.waitMaxMs = waitMaxOf(opts.waitMaxMs ?? 0, "Scanner");
     if (this.verifyInclusion && (!this.headerMerkleAt || !this.rawTxAt || !this.verifiedTipHeight))
       throw new Error("scan: verifyInclusion requires headerMerkleAt (header merkle source) + rawTxAt (raw tx for txid recompute) + verifiedTipHeight (depth reference)");

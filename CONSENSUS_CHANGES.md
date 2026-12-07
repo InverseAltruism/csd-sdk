@@ -59,7 +59,7 @@ change adds a feature the audit fuel does not exercise, extend the fuel first (s
 
 ## History
 
-## csd-codec 0.1.21, csd-light 0.1.30, csd-vectors 0.1.19 (2026-12-07, Plan 94 wave 2; unreleased; dormant while H is null) - the light client's rules of H
+## csd-codec 0.1.21, csd-light 0.1.30, csd-crypto 0.1.24, cairnx-replica 0.2.5, csd-vectors 0.1.19 (2026-12-07, Plan 94 wave 2; unreleased; dormant while H is null) - the light client's rules of H
 
 What a light client checks of the node's post-quantum height H (upstream's rule at `adb01e2`): every rule below
 applies only when the caller names H, and with H null (every default) no byte, verdict or replay changes.
@@ -97,7 +97,12 @@ applies only when the caller names H, and with H null (every default) no byte, v
 - conformance: `pqblock_ref.py`, an independent standard-library reference of the tree, a block's root from each
   transaction's bytes and the coinbase rule read from the coinbase's bytes, run by `pqblock-crosslang.mjs` in
   `test:crosslang` over the reference entries, 60 random entry lists, 40 random blocks and 64 coinbase cases.
-- Not changed here: cairnx-replica's `bindServed` passes H to `recordAuthor` and not yet to `bindBlockTxs`.
+- H gets one rule and one default: csd-codec `isPqHeight` (null, or a height above 0, since K is above 0 and at most H)
+  is checked by csd-light, csd-crypto `recordAuthor`, csd-siwc and cairnx-replica, all of which refuse an H of 0, and
+  `LightClient`, `bindBlockTxs`, `bindBlockBody`, the replica's `bindServed`, `readBound` and Scanner take csd-codec
+  `PQ_HEIGHT` when the caller gives none, so the release that sets the constant turns the rules on for a caller that
+  says nothing. The replica's block reads now pass H to `bindBlockTxs`, which from H also requires a version-2 header
+  and refuses a verified height that is not a height.
 
 ## csd-light 0.1.29, csd-tx 0.1.26, csd-crypto 0.1.23, csd-codec 0.1.20, csd-vectors 0.1.18, csd-slh 0.1.0 (private) (2026-12-06, Plan 94 wave 1; unreleased; new exports and a new private package, dormant while K and H are unset) - the key record of the specification
 

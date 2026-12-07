@@ -7,7 +7,7 @@
 // spent id, else the session's /tx/:id. A node's answers bypass every cache (http.ts), so a refusal is final at once;
 // the hosted source's pages may come from an edge cache and are read again before a refusal (hosted-blocks.ts).
 import { blockEvents, blockMembers, HASH_RE, type ChainEvent, type EventRule, type EventsSoFar } from "@inversealtruism/cairnx-core";
-import { headerHash, isCoinbaseInput, isHeight, txid as codecTxid, type BlockHeader, type Tx } from "@inversealtruism/csd-codec";
+import { PQ_HEIGHT, headerHash, isCoinbaseInput, isPqHeight, txid as codecTxid, type BlockHeader, type Tx } from "@inversealtruism/csd-codec";
 import { rpcHeaderToHeader, rpcTxToTx, type CsdClient, type RpcHeaderJson, type RpcTxJson } from "@inversealtruism/csd-client";
 import { recordAuthor } from "@inversealtruism/csd-crypto";
 import { bindBlockTxs, type BoundTx } from "@inversealtruism/csd-light";
@@ -77,17 +77,18 @@ async function authorOfMember(c: CsdClient, t: BoundTx, memo: Map<string, Promis
 
 // H is the caller's setting, so a value that is not a height is the caller's error, never the server's AUTHOR_UNBOUND.
 function checkPqHeight(pqHeight: number | null): void {
-  if (pqHeight !== null && !isHeight(pqHeight)) throw new ReplicaConfigError(`pqHeight: ${String(pqHeight)} is not a height or null`);
+  if (!isPqHeight(pqHeight)) throw new ReplicaConfigError(`pqHeight: ${String(pqHeight)} is not a height above 0 or null`);
 }
 
-/** A served block bound, with the authors of `pick` bound by the rule at its height, H being `pqHeight` (null while no
- *  height is named). The caller has checked its header against its root; bindBlockTxs reads only the header's height
- *  and merkle root. Throws ReplicaConfigError for a pqHeight that is not a height or null, before anything is read,
- *  and SourceError for what was served. */
-export async function bindServed(s: Session, b: Served, pick: Pick, pqHeight: number | null = null): Promise<BoundBlock> {
+/** A served block bound, with the authors of `pick` bound by the rule at its height, H being `pqHeight` (csd-codec
+ *  PQ_HEIGHT when omitted, null while no height is named). The caller has checked its header against its root;
+ *  bindBlockTxs reads the header's height, merkle root and, from H, its version, and from H requires the coinbase's
+ *  signature root. Throws ReplicaConfigError for a pqHeight that is not a height above 0 or null, before anything is
+ *  read, and SourceError for what was served. */
+export async function bindServed(s: Session, b: Served, pick: Pick, pqHeight: number | null = PQ_HEIGHT): Promise<BoundBlock> {
   checkPqHeight(pqHeight);
   const { height, hash, header } = b, c = s.client;
-  const bound = bindBlockTxs(b.txs, { height, hash, header, chainwork: 0n, trusted: true });
+  const bound = bindBlockTxs(b.txs, { height, hash, header, chainwork: 0n, trusted: true }, pqHeight);
   if (!bound.ok) throw new SourceError(bound.kind === "malformed" ? "SOURCE_MALFORMED" : "BODY_MISMATCH", bound.reason);
   const picked = pick(bound.txs), memo = new Map<string, Promise<Tx>>(), authors = new Map<string, string>();
   for (let i = 0; i < picked.length; i += PREFETCH) {
@@ -97,9 +98,10 @@ export async function bindServed(s: Session, b: Served, pick: Pick, pqHeight: nu
   return { height, hash, header, txs: bound.txs, authors };
 }
 
-/** The node's block at `height`, bound, the node being the header root; throws ReplicaConfigError for a pqHeight that
- *  is not a height or null, before the node is asked, and SourceError for what it served. */
-export async function readBound(s: Session, height: number, pick: Pick, prev: string | null, pqHeight: number | null = null): Promise<BoundBlock> {
+/** The node's block at `height`, bound, the node being the header root, with H as bindServed takes it; throws
+ *  ReplicaConfigError for a pqHeight that is not a height above 0 or null, before the node is asked, and SourceError
+ *  for what it served. */
+export async function readBound(s: Session, height: number, pick: Pick, prev: string | null, pqHeight: number | null = PQ_HEIGHT): Promise<BoundBlock> {
   checkPqHeight(pqHeight);
   return bindServed(s, headerOf(await s.client.blockByHeight(height), height, prev), pick, pqHeight);
 }

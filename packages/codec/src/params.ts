@@ -104,6 +104,9 @@ export const MAX_COINBASE_SCRIPTSIG_BYTES_PQ = 256;
 
 /** A block height, or a transaction's position in its block: a non-negative safe integer. */
 export const isHeight = (n: unknown): n is number => typeof n === "number" && Number.isSafeInteger(n) && n >= 0;
+/** H as a node build can have it: null while unnamed, else a height above 0 (K is above 0 and at most H, so a 0 is an
+ *  unnamed H read as a number). */
+export const isPqHeight = (h: unknown): h is number | null => h === null || (isHeight(h) && h > 0);
 
 /** block_reward(height): INITIAL_REWARD halved every HALVING_INTERVAL, 0 after MAX_HALVINGS. */
 export function blockReward(height: number): number {

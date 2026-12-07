@@ -161,8 +161,8 @@ await (async () => {
   const cb = [await scanWith({ ...cbOpts }), await scanWith({ ...cbOpts, pqHeight: H })];
   ok("a coinbase input 0 has no author with H unnamed and from H, and its zero txid is never read",
     cb.every((r) => noAuthor.test(r.err)) && reads.every((t) => t === CB));
-  ok("a pqHeight that is not a height or null throws at construction",
-    [-1, 1.5, Number.NaN].every((pqHeight) => { try { new Scanner({ ...baseOpts, pqHeight }); return false; } catch { return true; } }));
+  ok("a pqHeight that is not a height above 0 or null throws at construction",
+    [-1, 0, 1.5, Number.NaN].every((pqHeight) => { try { new Scanner({ ...baseOpts, pqHeight }); return false; } catch { return true; } }));
 })();
 
 // (e) misconfiguration: verifyInclusion without ALL required sources → constructor throws

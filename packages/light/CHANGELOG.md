@@ -4,12 +4,14 @@ Releases before 0.1.27 are recorded in the repo's `CONSENSUS_CHANGES.md`.
 
 ## 0.1.30 (unreleased)
 
-- The rules of the fork height H, given as `LightClient`'s option `pqHeight` (null by default: nothing changes while
-  it is unnamed; a value that is not a height above 0 throws). From H a header's version must be 2 (live sync,
+- The rules of the fork height H, given as `LightClient`'s option `pqHeight` (csd-codec `PQ_HEIGHT` when omitted,
+  null until a release names it; explicit null keeps today's rules; a value that is not a height above 0 throws). From H a header's version must be 2 (live sync,
   `tryReorg`, seeds and restores); a fresh header may be at most 600 s ahead of the clock or exactly its parent's time
   plus 60 s; stored headers (`fromSnapshot`, and `fromRecords` with the new `at.stored: true`) keep the 7,200-s bound
   with that exception.
-- `bindBlockTxs` and `bindBlockBody` take H as a third argument (null by default): from H a block binds only if its
+- `bindBlockTxs` and `bindBlockBody` take H as a third argument (`PQ_HEIGHT` by default; `bindBlockBody` checks it
+  before reading the body); from H a header of another version than 2 is malformed, as is a verified height that is
+  not a height; from H a block binds only if its
   coinbase carries the height, the version byte and the signature root of the block's other transactions, so the
   verified header fixes every signature area. `verifyTxInclusion` passes the client's H.
 - Pins `@inversealtruism/csd-codec` 0.1.21 and `@inversealtruism/csd-client` 0.1.23.

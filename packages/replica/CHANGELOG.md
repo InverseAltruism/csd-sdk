@@ -2,6 +2,9 @@
 
 ## 0.2.5 (unreleased)
 
+- `bindServed` and `readBound` pass H to csd-light `bindBlockTxs`, so from H a block binds only with a version-2 header
+  and the coinbase's signature root; H defaults to csd-codec `PQ_HEIGHT` there and in `ScanOptions.pqHeight`, and 0 is
+  refused with the other values that are not a height above 0.
 - From the fork height, a record whose input 0 is not in the new form's shape needs its owner's 99-byte signature, as
   below it (csd-crypto `recordAuthor`): a re-signed old-form body has no author at any height.
 - Pins csd-codec 0.1.21, csd-client 0.1.23, csd-crypto 0.1.24, csd-light 0.1.30 and cairnx-core 0.2.13.

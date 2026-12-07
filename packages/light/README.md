@@ -17,7 +17,8 @@ clock); that its `bits` are those the LWMA rule demands from the 45 headers befo
 bits within the proof-of-work limit. Of the branches it is given it follows the one with the most chainwork
 (`tryReorg` replaces the chain it holds with a heavier branch).
 
-From the fork height H, given as the option `pqHeight` (null by default, which keeps those rules at every height), a
+From the fork height H, given as the option `pqHeight` (csd-codec's `PQ_HEIGHT` when omitted, null until a release
+names it; null keeps those rules at every height), a
 header's version must be 2, and a fresh header may be at most 10 minutes ahead of the clock or stamped exactly its
 parent's time plus 60 seconds, whichever is later, as the node applies it. Headers restored from storage, which were
 checked when they were fresh (`fromSnapshot`, and `fromRecords` with `stored: true`), keep the 2-hour bound at every
@@ -57,7 +58,8 @@ lower-case hex; the app type `None`, `Propose` or `Attest`), else the result is 
 runs through the same bind.
 
 The txids leave every signature area out, so without more a served signature is committed by nothing. Given H (the
-third argument, `pqHeight`; `verifyTxInclusion` passes the client's), a block at or above H binds only if its coinbase
+third argument, `pqHeight`, csd-codec's `PQ_HEIGHT` when omitted; `verifyTxInclusion` passes the client's), a block at
+or above H binds only if its header is version 2 (else `malformed`) and its coinbase
 keeps the rule of H: version 1, a signature area of 41 to 256 bytes that starts with the block's height (8 bytes,
 little-endian) and the version byte 1 and then carries the signature root (csd-codec `sigTreeRoot`, RFC 9162's tree
 over the whole-transaction hash of every transaction after the coinbase). The merkle root commits the coinbase, so

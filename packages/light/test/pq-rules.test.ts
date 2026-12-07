@@ -42,7 +42,8 @@ const at = (version: number, time: number): BlockHeader => ({ ...tip.header, ver
 
 console.log("H is a height above 0 or null:");
 for (const bad of [0, -1, 1.5, "5", Number.NaN]) ok(`LightClient refuses pqHeight ${String(bad)}`, /H must be a height above 0 or null/.test(errOf(() => new LightClient({ pqHeight: bad as never }))));
-ok("paired: null, absent and 1 are taken", new LightClient({ pqHeight: null }).pqHeight === null && new LightClient().pqHeight === null && new LightClient({ pqHeight: 1 }).pqHeight === 1);
+ok("paired: null and 1 are taken; absent is csd-codec's PQ_HEIGHT", new LightClient({ pqHeight: null }).pqHeight === null &&
+  new LightClient().pqHeight === PQ_HEIGHT && new LightClient({ pqHeight: undefined }).pqHeight === PQ_HEIGHT && new LightClient({ pqHeight: 1 }).pqHeight === 1);
 
 console.log("the header's version from H:");
 {
@@ -159,6 +160,14 @@ const tamper = (json: RpcTxJson[]) => json.map((j, i) => i === 1 ? { ...j, input
   const noCb = block(a, [b]);
   ok("a block whose first transaction is not a coinbase is refused at H", refused(bind(noCb.json, noCb.verified), /tx 0 is not a coinbase/));
   for (const badH of [0, -1, "200000"]) ok(`bindBlockTxs refuses H ${JSON.stringify(badH)}`, /H must be a height above 0 or null/.test(errOf(() => bindBlockTxs(good.json, good.verified, badH as never))));
+  ok("bindBlockBody refuses a bad H before it reads the body (not JSON, H 0: a throw, not a result)",
+    /H must be a height above 0 or null/.test(errOf(() => bindBlockBody("not json", good.verified, 0 as never))));
+  const v1 = { ...good.verified, header: { ...good.verified.header, version: 1 } };
+  const r1 = bindBlockTxs(good.json, v1, BH);
+  ok("called directly, a header of version 1 at H is malformed; below H it binds",
+    !r1.ok && r1.kind === "malformed" && /header version 1/.test(r1.reason) && bindBlockTxs(good.json, { ...v1, height: BH - 1 }, BH).ok === true);
+  const badV = bindBlockTxs(good.json, { ...good.verified, height: 1.5 } as never, BH), badV2 = bindBlockTxs(good.json, { ...good.verified, height: "200000" } as never, null);
+  ok("a verified height that is not a height is malformed, with H and without", !badV.ok && badV.kind === "malformed" && !badV2.ok && badV2.kind === "malformed");
 
   // verifyTxInclusion passes the client's H to the bind: a node serving the tampered body is caught there.
   const fake = (json: RpcTxJson[]) => ({

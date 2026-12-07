@@ -196,7 +196,9 @@ for (const v of SIG_VECTORS) {
   ok("recordAuthor: a height or H that is not a non-negative safe integer gives null",
     [{ height: -1, pqHeight: H }, { height: 1.5, pqHeight: null }, { height: Number.NaN, pqHeight: H }, { height: H, pqHeight: -5 },
       { height: H, pqHeight: 2 ** 53 }, { height: H, pqHeight: undefined as unknown as null }].every((at) => recordAuthor(honest, source, at) === null));
-  ok("recordAuthor: H at 0 makes every height from H", recordAuthor(newForm, source, { height: 0, pqHeight: 0 }) === addrA);
+  ok("recordAuthor: H at 0 (an unnamed H read as a number) gives null; H at 1 makes every later height from H",
+    recordAuthor(newForm, source, { height: 0, pqHeight: 0 }) === null && recordAuthor(honest, source, { height: 5, pqHeight: 0 }) === null &&
+    recordAuthor(newForm, source, { height: 1, pqHeight: 1 }) === addrA);
   // The second difference from authorOf below H: authorOf, given the coin's script_pubkey, never reads input 0's
   // prevTxid, and the sighash reads either spelling to the same bytes, so the signature still verifies.
   const upperPrev = sign({ ...record, inputs: [{ ...record.inputs[0]!, prevTxid: txid(source).toUpperCase().replace("0X", "0x") }] }, A);
@@ -224,7 +226,7 @@ for (const [name, rec, src, height] of [["Propose", GOLDEN_PROPOSE_TX, GOLDEN_PR
   ok(`${name} vector: its source recomputes to input 0's prevTxid and output ${in0.vout} pays the owner`,
     txid(src.tx as Tx) === in0.prevTxid && src.tx.outputs[in0.vout]!.scriptPubkey === src.owner);
   ok(`${name} vector: recordAuthor names the owner below H, with H unnamed and from H`,
-    [{ height, pqHeight: height + 1 }, { height, pqHeight: null }, { height, pqHeight: height }, { height, pqHeight: 0 }]
+    [{ height, pqHeight: height + 1 }, { height, pqHeight: null }, { height, pqHeight: height }, { height, pqHeight: 1 }]
       .every((at) => recordAuthor(tx, src.tx as Tx, at) === src.owner));
   ok(`${name} vector: authorOf names the same owner`, authorOf(tx, src.owner) === src.owner);
 }

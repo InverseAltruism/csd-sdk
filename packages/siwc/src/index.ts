@@ -18,7 +18,7 @@
 // IMPORTANT: this library is stateless. SINGLE-USE NONCE is the relying party's responsibility:
 // issue a fresh nonce per attempt, store it bound to the browser session, and DELETE it atomically
 // on a successful verify. The signature is NOT a bearer token — after verify, issue your OWN session.
-import { taggedHash, sha256d, GENESIS_HASH, isWellFormedUtf16, hb, isHeight, SLH_PUB_BYTES, SLH_SIG_BYTES } from "@inversealtruism/csd-codec";
+import { taggedHash, sha256d, GENESIS_HASH, isWellFormedUtf16, hb, isHeight, isPqHeight, SLH_PUB_BYTES, SLH_SIG_BYTES } from "@inversealtruism/csd-codec";
 import { signDigest, verifyDigest, addrFromPub, isValidAddr, keyCommitment, newAddress } from "@inversealtruism/csd-crypto";
 import { utf8ToBytes, bytesToHex, randomBytes } from "@noble/hashes/utils";
 
@@ -287,7 +287,7 @@ export function verifySiwcWithKeyRecord(
   expected: VerifyKeyedExpected,
 ): VerifyKeyedResult {
   const { key, chain, verifySlh } = expected;
-  if (!chain || !isHeight(chain.nextHeight) || !(chain.pqHeight === null || (isHeight(chain.pqHeight) && chain.pqHeight > 0)))
+  if (!chain || !isHeight(chain.nextHeight) || !isPqHeight(chain.pqHeight))
     return { ok: false, reason: "bad-chain" };
   if (typeof verifySlh !== "function") return { ok: false, reason: "bad-verifier" };
   if (!key || typeof key.address !== "string" || !(key.commitment === null || (typeof key.commitment === "string" && HASH_HEX.test(key.commitment.toLowerCase()))))

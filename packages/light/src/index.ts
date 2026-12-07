@@ -21,7 +21,7 @@
 import {
   type BlockHeader, headerHashBytes, hx, hb, sha256d, serializeHeader, deserializeHeader, HEADER_BYTES,
   GENESIS_HASH, INITIAL_BITS, LWMA_WINDOW, MAX_U128,
-  MTP_WINDOW, MIN_BLOCK_SPACING_SECS, MAX_FUTURE_DRIFT_SECS, MAX_FUTURE_DRIFT_SECS_PQ, HEADER_VERSION_PQ,
+  MTP_WINDOW, MIN_BLOCK_SPACING_SECS, MAX_FUTURE_DRIFT_SECS, MAX_FUTURE_DRIFT_SECS_PQ, HEADER_VERSION_PQ, PQ_HEIGHT,
 } from "@inversealtruism/csd-codec";
 import { CsdClient, rpcHeaderToHeader, type RpcTxJson } from "@inversealtruism/csd-client";
 import { expectedBitsFromWindow, powOkMemo, workForBitsMemo } from "./lwma.js";
@@ -139,7 +139,8 @@ export interface LightClientOptions {
    *  seeded, offered to tryReorg, or restored from a snapshot) must match, else it's rejected (optional trust
    *  anchor). A seed's top (seedTrusted, syncFromCheckpoint) is pinned only when it is also listed here. */
   checkpoints?: Record<number, string>;
-  /** H, the fork height; null (the default) while unnamed, which keeps today's rules at every height. From H a header's
+  /** H, the fork height; csd-codec PQ_HEIGHT when omitted (null until a release names it), and null keeps today's rules
+   *  at every height. From H a header's
    *  version must be HEADER_VERSION_PQ; a fresh header's time may be at most the clock plus MAX_FUTURE_DRIFT_SECS_PQ,
    *  or exactly its parent's time plus MIN_BLOCK_SPACING_SECS; and verifyTxInclusion binds a block body only if its
    *  coinbase carries the block's signature root (bind.ts). A height above 0, else the constructor throws. */
@@ -166,7 +167,7 @@ export class LightClient {
     this.batch = opts.headersBatchProvider;
     this.hasHeaderSource = !!(opts.headerProvider ?? this.client);
     this.checkpoints = opts.checkpoints ?? {};
-    const h = opts.pqHeight ?? null;
+    const h = opts.pqHeight === undefined ? PQ_HEIGHT : opts.pqHeight;
     checkPqHeight(h, "LightClient");
     this.pqHeight = h;
     this.provider = opts.headerProvider ?? (async (h: number) => {
@@ -245,7 +246,8 @@ export class LightClient {
       if (header.prev.toLowerCase() !== parent.hash.toLowerCase()) throw new Error(`broken prev link at ${height}`);
       this.checkVersion(height, header);
       // Timestamp consensus rules: mirror chain/index.rs (min-spacing, MTP, future-drift). A branch timed slowly to steer
-      // the LWMA difficulty down must then fork far enough back (README.md). Enforced BEFORE bits/PoW, as the node does.
+      // the LWMA difficulty down must then fork far enough back (README.md). Judged before bits and PoW; the node judges
+      // the clock bound last, which names another first error for a header wrong in both but gives the same verdict.
       this.checkTimeRules(height, header, window, parent, stored);
       const exp = expectedBitsFromWindow(window, height);
       if (header.bits !== exp) throw new Error(`bad bits at ${height}: header ${header.bits.toString(16)} != LWMA ${exp.toString(16)}`);
@@ -547,8 +549,8 @@ export class LightClient {
     // present in the snapshot, REGARDLESS of the attacker-controllable `trusted` flag (H4).
     // Trust-skip is honoured ONLY for the genuine seed prefix (the first LWMA_WINDOW headers,
     // whose window extends below baseHeight and so cannot be re-derived), exactly the run
-    // seedTrusted legitimately trusts. Check order mirrors verifyOne (time BEFORE bits BEFORE
-    // PoW, as the node does). The H3 time rules are deterministic for min-spacing/MTP and the
+    // seedTrusted legitimately trusts. Check order mirrors verifyOne (time, then bits, then PoW;
+    // the node judges the clock bound last, with the same verdict). The H3 time rules are deterministic for min-spacing/MTP and the
     // wall-clock future-drift bound only loosens as time passes, so an honestly-synced snapshot
     // fails on restore only when the clock is set back more than MAX_FUTURE_DRIFT_SECS behind a stored
     // header (test/records.test.ts), the stored bound at every height; the caller then cold-starts.
