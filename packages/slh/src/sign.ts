@@ -3,8 +3,7 @@
 // 32-byte sighash; and sign-in signatures under SLH_SIGNIN_CONTEXT over csd-siwc's 32-byte digest, which no node reads. The library's top-level sign and verify are the pure interface; its `.internal` and `.prehash`
 // surfaces are the two modes the node refuses, and nothing here calls them.
 import { slh_dsa_sha2_128s as slh } from "@noble/post-quantum/slh-dsa.js";
-import { SLH_PUB_BYTES, SLH_SIG_BYTES, SLH_SIGNIN_CONTEXT, SLH_TX_CONTEXT, utf8ToBytes } from "@inversealtruism/csd-codec";
-import { isBytesOf } from "./bytes.js";
+import { SLH_PUB_BYTES, SLH_SIG_BYTES, SLH_SIGNIN_CONTEXT, SLH_TX_CONTEXT, isBytesOf, utf8ToBytes } from "@inversealtruism/csd-codec";
 
 /** The 48 bytes a key is made from: SK.seed, SK.prf and PK.seed, 16 bytes each, in that order. */
 export const SLH_SEED_BYTES = 48;
@@ -55,8 +54,8 @@ function signUnder(digest: Uint8Array, secretKey: Uint8Array, context: Uint8Arra
 
 /** False, never a throw, for a wrong length or type of any argument and for any throw of the library. */
 function verifyUnder(digest32: Uint8Array, sig: Uint8Array, pub32: Uint8Array, context: Uint8Array): boolean {
-  if (!isBytesOf(digest32, DIGEST_BYTES) || !isBytesOf(sig, SLH_SIG_BYTES) || !isBytesOf(pub32, SLH_PUB_BYTES)) return false;
   try {
+    if (!isBytesOf(digest32, DIGEST_BYTES) || !isBytesOf(sig, SLH_SIG_BYTES) || !isBytesOf(pub32, SLH_PUB_BYTES)) return false;
     return verifyPure(sig, digest32, pub32, context);
   } catch {
     return false;

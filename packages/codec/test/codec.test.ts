@@ -13,8 +13,10 @@ import {
   MAX_COINBASE_SCRIPTSIG_BYTES_PQ, PQ_HEIGHT, KEY_RECORDS_FROM, SLH_SIGNIN_CONTEXT, type Tx,
   TX_VERSION, MIN_OUTPUT_VALUE, MIN_FEE_TX, MIN_FEE_PER_BYTE, MIN_FEE_PROPOSE, MIN_FEE_ATTEST, COINBASE_MATURITY, SCRIPTSIG_SAME_BYTES,
   MAX_TX_BYTES, MAX_TX_INPUTS, MAX_TX_OUTPUTS, MAX_DOMAIN_BYTES, MAX_URI_BYTES, MAX_BLOCK_BYTES, MAX_BLOCK_BYTES_PQ,
-  MAX_BLOCK_BYTES_WITHOUT_SIGNATURES_PQ, deserializeBlock, blockBytesWithoutSignatures, concatBytes, rustTrim,
+  MAX_BLOCK_BYTES_WITHOUT_SIGNATURES_PQ, deserializeBlock, blockBytesWithoutSignatures, concatBytes, rustTrim, isBytes, isBytesOf, isNewSigArea,
 } from "../src/index.js";
+import { Buffer } from "node:buffer";
+import { runInNewContext } from "node:vm";
 import { sha256 } from "@noble/hashes/sha256";
 import { GOLDEN_HEADER, GOLDEN_TX, GOLDEN_POW, GOLDEN_GENESIS, TX_VECTORS, HEADER_VECTORS, LIVE_BLOCKS, KEY_RECORD_FIXED, KEY_RECORD_BINDING_TX, KEY_RECORD_KEYS, KEY_RECORD_NEW_FORM_SIG, SIG_TREE_RFC9162, PQ_BLOCK_PARAMS } from "@inversealtruism/csd-vectors";
 
@@ -345,6 +347,37 @@ eq("rustTrim strips tab, NEL, NBSP and U+3000 and keeps U+FEFF and U+200B", ["\t
   ok("so does one of MAX_TX_OUTPUTS + 1 outputs", deserializeBlock(blockBytes([cb, wide])).txs[1]!.outputs.length === MAX_TX_OUTPUTS + 1 && throws(() => deserialize(serialize(wide))));
   const many: Tx = { ...spend, inputs: Array.from({ length: MAX_TX_INPUTS + 1 }, (_, n) => ({ ...spend.inputs[0]!, vout: n })) };
   ok("and one of MAX_TX_INPUTS + 1 inputs, which deserialize refuses", deserializeBlock(blockBytes([cb, many])).txs[1]!.inputs.length === MAX_TX_INPUTS + 1 && throws(() => deserialize(serialize(many))));
+}
+
+console.log("isBytes and isBytesOf (a Uint8Array from any realm, nothing else, never a throw):");
+{
+  const ok = (n: string, c: boolean) => eq(n, c, true);
+  const calm = (f: () => boolean): boolean | "threw" => { try { return f(); } catch { return "threw"; } };
+  const foreignU8 = runInNewContext("new Uint8Array(32)") as Uint8Array;
+  const foreignSub = runInNewContext("class Sub extends Uint8Array {}; new Sub(32)") as Uint8Array;
+  const noCtor = runInNewContext("new Uint8Array(32)") as Uint8Array;
+  Object.defineProperty(noCtor, "constructor", { value: null });
+  const longer = new Uint8Array(48);
+  Object.defineProperty(longer, "length", { value: 32 });
+  ok("a Uint8Array, a Buffer, another realm's Uint8Array, its subclass, and one whose constructor is null: bytes of their length",
+    [new Uint8Array(32), Buffer.alloc(32), foreignU8, foreignSub, noCtor].every((b) => calm(() => isBytesOf(b, 32)) === true));
+  ok("paired: each at another length is refused", calm(() => !isBytesOf(new Uint8Array(31), 32) && !isBytesOf(Buffer.alloc(33), 32) &&
+    !isBytesOf(foreignU8, 31) && !isBytesOf(foreignSub, 33) && !isBytesOf(noCtor, 31)) === true);
+  const named = (b: object) => Object.defineProperty(Object.defineProperty(b, "constructor", { value: { name: "Uint8Array" } }), "BYTES_PER_ELEMENT", { value: 1 });
+  const dvNoCtor = Object.defineProperty(new DataView(new ArrayBuffer(32)), "constructor", { value: undefined });
+  const lookalikes: unknown[] = [
+    new Uint16Array(32), new Int8Array(32), new Uint8ClampedArray(32), new DataView(new ArrayBuffer(32)), runInNewContext("new Uint16Array(32)"),
+    named(new Uint16Array(32)), named(new Int8Array(32)), named(new Uint8ClampedArray(32)), dvNoCtor,
+    { constructor: { name: "Uint8Array" }, length: 32, BYTES_PER_ELEMENT: 1 }, new Proxy(new Uint8Array(32), {}), [0, 1], "00", 32, null, undefined,
+  ];
+  ok("other typed arrays and DataViews, whatever their constructor says, a plain object, a proxy, an array, a string, a number, null: refused without a throw",
+    lookalikes.every((b) => calm(() => isBytes(b)) === false && calm(() => isBytesOf(b, 32)) === false));
+  ok("a Uint8Array's own length property does not change its length", isBytesOf(longer, 48) && !isBytesOf(longer, 32));
+  const area = new Uint8Array(SCRIPTSIG_NEW_BYTES); area[0] = SCRIPTSIG_NEW_TAG;
+  const foreignArea = runInNewContext("const a = new Uint8Array(n); a[0] = t; a", { n: SCRIPTSIG_NEW_BYTES, t: SCRIPTSIG_NEW_TAG }) as Uint8Array;
+  ok("isNewSigArea: the new form's shape from this realm and another", isNewSigArea(area) && isNewSigArea(foreignArea));
+  ok("isNewSigArea: false, never a throw, for a DataView without a constructor and a Uint16Array of the same length",
+    calm(() => isNewSigArea(dvNoCtor as unknown as Uint8Array)) === false && calm(() => isNewSigArea(new Uint16Array(SCRIPTSIG_NEW_BYTES).fill(SCRIPTSIG_NEW_TAG) as unknown as Uint8Array)) === false);
 }
 
 console.log(`\n${fail === 0 ? "ALL PASS" : "FAILURES"}: ${pass} passed, ${fail} failed`);

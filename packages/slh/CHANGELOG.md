@@ -19,8 +19,11 @@
   csd-crypto for the old form's check and the addresses.
 - Every signature `signTxDigest` and `signSignInDigest` make is verified under the same context by the public key
   that ends the secret key before it is returned; one that does not verify throws and is not returned.
-  `verifyTxDigest` and `verifySignInDigest` give false for any throw of the library's verifier. Every function that
-  takes bytes takes a Uint8Array made in another realm (noble's `isBytes`), as csd-codec's `isNewSigArea` now does.
+  `verifyTxDigest` and `verifySignInDigest` give false for any throw of the library's verifier and for any argument
+  that is not a Uint8Array of the right length. Every function that takes bytes takes a Uint8Array made in another
+  realm and refuses every other typed array or DataView whatever its own properties say (csd-codec's `isBytes` and
+  `isBytesOf`, which `isNewSigArea` uses too). `parseSigArea` gives null, never a throw, for anything that is not an
+  area.
 - NIST's ACVP known answers for SLH-DSA-SHA2-128s (keyGen, sigGen and sigVer of the pure interface, and signatures of
   the other two modes refused), through the one pure signer and verifier every signing function calls.
 - `slhTxSigner(key, addr)`: the transaction signer csd-tx 0.1.27's builders and `signTx` take as `signer`. The new form

@@ -5,8 +5,7 @@
 // in test/derive.test.ts are the function.
 import { hkdf } from "@noble/hashes/hkdf.js";
 import { sha256, sha512 } from "@noble/hashes/sha2.js";
-import { utf8ToBytes } from "@inversealtruism/csd-codec";
-import { isBytesOf } from "./bytes.js";
+import { isBytesOf, utf8ToBytes } from "@inversealtruism/csd-codec";
 import { slhKeygen, SLH_SEED_BYTES, type SlhKeyPair } from "./sign.js";
 
 /** Kind 1 makes the new-form address of an index of this seed, hash160(0x01 || pub), at generation 0 only. */

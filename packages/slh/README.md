@@ -149,7 +149,9 @@ and deterministic signature of each of the 30 derived seeds against fips205 0.5.
 verify (a module hook, Node 22.15 or later): `signTxDigest`, `signSignInDigest`, the deterministic variant and
 `slhTxSigner` throw and give nothing out, a throw in verify is a false verdict, and with no fault the same calls sign.
 `test/realm.test.ts` passes bytes made in another realm (a `vm` context) to every function that takes bytes, each with
-the same result as this realm's, and refuses what only looks like bytes.
+the same result as this realm's, and refuses what only looks like bytes (another typed array or a DataView of the same
+length, one whose `constructor` was changed or removed, a plain object) with a refusal, a null or a false, never a
+throw from a verifier or the parser.
 `test/txsigner.test.ts` runs `slhTxSigner` through csd-tx's builders: section 3's key record signed in the new form
 by key A against section 4's area and signature, one signature then the byte 2 on three coins, hedged signatures that
 differ and verify, a signature that does not verify (a changed bit, another key's) refused with nothing signed, a

@@ -2,8 +2,7 @@
 // pinned by test/txsigner.test.ts, which signs through csd-tx's builders). One signature per transaction: the new form
 // on the first input, which is the address's first, and the same form on every later one, as the node reads an
 // address's inputs from H (state/utxo.rs, check_inputs_pq).
-import { SLH_PUB_BYTES, hb, hx } from "@inversealtruism/csd-codec";
-import { isBytesOf } from "./bytes.js";
+import { SLH_PUB_BYTES, hb, hx, isBytesOf } from "@inversealtruism/csd-codec";
 import { newSigArea, sameSigArea } from "./sigarea.js";
 import { SLH_SECRET_BYTES, signTxDigest, verifyTxDigest, type SlhKeyPair } from "./sign.js";
 

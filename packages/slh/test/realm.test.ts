@@ -3,7 +3,7 @@
 // on this realm's bytes, and things that only look like bytes are still refused.
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
-import { SCRIPTSIG_NEW_BYTES, hexToBytes, hx, sighash, type Tx } from "@inversealtruism/csd-codec";
+import { SCRIPTSIG_NEW_BYTES, SLH_PUB_BYTES, hexToBytes, hx, sighash, type Tx } from "@inversealtruism/csd-codec";
 import { KEY_DERIVATION_PHRASES } from "@inversealtruism/csd-vectors";
 import {
   KIND_ADDRESS, KIND_NEW_ADDRESS, deriveKey, deriveSecret, newSigArea, parseSigArea, sameSigArea, signSignInDigest, signTxDigest,
@@ -64,6 +64,24 @@ ok("newSigArea refuses them as the key", throws(() => newSigArea(runInNewContext
 ok("parseSigArea gives null for them", parseSigArea(u16) === null && parseSigArea(fake) === null);
 ok("verifyTxDigest gives false for them", verifyTxDigest(fake, sig, key.publicKey) === false);
 ok("deriveSecret refuses them as the seed", throws(() => deriveSecret(runInNewContext("new Uint16Array(32)") as unknown as Uint8Array, { kind: KIND_NEW_ADDRESS, index: 0 })));
+
+console.log("what claims to be bytes by its own properties is refused, and nothing here throws from a verifier or the parser:");
+const calm = <T>(f: () => T): T | "threw" => { try { return f(); } catch { return "threw"; } };
+const named = <T extends object>(b: T): Uint8Array =>
+  Object.defineProperty(Object.defineProperty(b, "constructor", { value: { name: "Uint8Array" } }), "BYTES_PER_ELEMENT", { value: 1 }) as unknown as Uint8Array;
+ok("a Uint16Array of 32 elements that names itself Uint8Array: refused as the key, false as the digest",
+  throws(() => newSigArea(named(new Uint16Array(SLH_PUB_BYTES)), sig)) && verifyTxDigest(named(new Uint16Array(32)), sig, key.publicKey) === false);
+ok("a Uint16Array holding the single value 2 is not the same form", calm(() => parseSigArea(new Uint16Array([2]) as unknown as Uint8Array)) === null);
+const dvNoCtor = Object.defineProperty(new DataView(new ArrayBuffer(32)), "constructor", { value: undefined }) as unknown as Uint8Array;
+ok("a DataView without a constructor: false from both verifiers, null from parseSigArea, no throw",
+  calm(() => verifyTxDigest(dvNoCtor, sig, key.publicKey)) === false && calm(() => verifySignInDigest(dvNoCtor, si, key.publicKey)) === false &&
+  calm(() => parseSigArea(dvNoCtor)) === null);
+const nullCtor = Object.defineProperty(foreign(digest), "constructor", { value: null }) as Uint8Array;
+ok("another realm's digest whose constructor is null: a verdict from verifyTxDigest, not a throw", typeof calm(() => verifyTxDigest(nullCtor, sig, key.publicKey)) === "boolean");
+const trapped = newSigArea(key.publicKey, sig);
+Object.defineProperty(trapped, "subarray", { value: () => { throw new Error("own subarray"); } });
+ok("an area whose own subarray throws: null from parseSigArea, no throw", calm(() => parseSigArea(trapped)) === null);
+ok("paired: the same area without the trap reads back", parseSigArea(newSigArea(key.publicKey, sig))?.form === "new");
 
 console.log(`\n${fail === 0 ? "ALL PASS" : "FAILURES"}: ${pass} passed, ${fail} failed`);
 process.exit(fail === 0 ? 0 : 1);

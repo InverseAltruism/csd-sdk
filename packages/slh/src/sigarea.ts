@@ -13,8 +13,9 @@ import {
   SCRIPTSIG_SAME_TAG,
   SLH_PUB_BYTES,
   SLH_SIG_BYTES,
+  isBytes,
+  isBytesOf,
 } from "@inversealtruism/csd-codec";
-import { isBytes, isBytesOf } from "./bytes.js";
 
 export type SigArea =
   | { form: "old" }
@@ -41,10 +42,15 @@ export const sameSigArea = (): Uint8Array => Uint8Array.of(SCRIPTSIG_SAME_TAG);
  *  parse_scriptsig layout: 99 bytes, the first SCRIPTSIG_OLD_TAG and byte 65 SCRIPTSIG_OLD_PUB_TAG. Never throws. */
 export function parseSigArea(area: Uint8Array): SigArea | null {
   if (!isBytes(area)) return null;
-  if (isNewSigArea(area)) {
-    return { form: "new", pub: new Uint8Array(area.subarray(1, 1 + SLH_PUB_BYTES)), sig: new Uint8Array(area.subarray(1 + SLH_PUB_BYTES)) };
+  try {
+    if (isNewSigArea(area)) {
+      return { form: "new", pub: new Uint8Array(area.subarray(1, 1 + SLH_PUB_BYTES)), sig: new Uint8Array(area.subarray(1 + SLH_PUB_BYTES)) };
+    }
+    if (isBytesOf(area, SCRIPTSIG_OLD_BYTES) && area[0] === SCRIPTSIG_OLD_TAG && area[1 + SCRIPTSIG_OLD_TAG] === SCRIPTSIG_OLD_PUB_TAG) return { form: "old" };
+    if (isBytesOf(area, SCRIPTSIG_SAME_BYTES) && area[0] === SCRIPTSIG_SAME_TAG) return { form: "same" };
+    return null;
+  } catch {
+    // A Uint8Array whose own properties were redefined to throw, or whose buffer was detached mid-read: not an area.
+    return null;
   }
-  if (area.length === SCRIPTSIG_OLD_BYTES && area[0] === SCRIPTSIG_OLD_TAG && area[1 + SCRIPTSIG_OLD_TAG] === SCRIPTSIG_OLD_PUB_TAG) return { form: "old" };
-  if (area.length === SCRIPTSIG_SAME_BYTES && area[0] === SCRIPTSIG_SAME_TAG) return { form: "same" };
-  return null;
 }
