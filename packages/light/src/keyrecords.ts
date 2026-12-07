@@ -79,12 +79,17 @@ function checkState(state: KeyRecordState): void {
  * included; a state carried past an undone block keeps that block's records as seen, and the records bind nothing
  * when the winning branch mines them.
  *
+ * `onBind`, when given, is called with each entry that sets its author's binding and the binding it set, in order, so
+ * a reader that shows which records bound folds a run in one call. Each call copies the state, whose `seen` grows with
+ * every key record: a run folded one entry per call costs the square of its length, so fold a run in one call.
+ *
  * Throws on rules a node build cannot have, on a state `checkState` refuses, on an entry whose position does not come
  * strictly after the one before it (the state's last position for the first), on an author that is not an address as
  * the node writes it, on a given txid that is not one as the node writes it, and on a key record with no inputs and
  * no txid.
  */
-export function applyKeyRecords(state: KeyRecordState, entries: Iterable<KeyRecordEntry>, rules: KeyRecordRules): KeyRecordState {
+export function applyKeyRecords(state: KeyRecordState, entries: Iterable<KeyRecordEntry>, rules: KeyRecordRules,
+  onBind?: (entry: KeyRecordEntry, binding: KeyBinding) => void): KeyRecordState {
   checkRules(rules);
   checkState(state);
   const keys = new Map(state.keys), seen = new Set(state.seen), { keyRecordsFrom: k, pqHeight: h } = rules;
@@ -103,7 +108,9 @@ export function applyKeyRecords(state: KeyRecordState, entries: Iterable<KeyReco
     if (k === null || e.height < k) continue;
     const replaces = h !== null && e.height >= h;
     if (!replaces && keys.has(e.author)) continue;
-    keys.set(e.author, { commitment, txid: id, height: e.height, pos: e.pos });
+    const binding: KeyBinding = { commitment, txid: id, height: e.height, pos: e.pos };
+    keys.set(e.author, binding);
+    onBind?.(e, binding);
   }
   return { keys, seen, last };
 }

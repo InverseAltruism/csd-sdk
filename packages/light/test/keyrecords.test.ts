@@ -25,6 +25,17 @@ for (const c of KEY_RECORD_FOLD_CASES) {
   ok(`fold: ${c.name}`, JSON.stringify(got) === JSON.stringify(want) && JSON.stringify(fromBody) === JSON.stringify(want), JSON.stringify(got));
   ok(`fold: ${c.name}: each entry's txid and bytes are its body's`, c.entries.every((e) => txid(e.tx as Tx) === e.txid && hx(serialize(e.tx as Tx)) === e.txBytes));
 }
+// onBind in one call names exactly the entries that a fold one entry per call sees change their author's binding.
+const at = (e: KeyRecordEntry) => `${e.height}:${e.pos}`;
+for (const c of KEY_RECORD_FOLD_CASES) {
+  const es = c.entries as KeyRecordEntry[];
+  const stepwise: string[] = [];
+  es.reduce((s, e) => { const n = applyKeyRecords(s, [e], c.rules); if (n.keys.get(e.author) !== s.keys.get(e.author)) stepwise.push(at(e)); return n; }, stateOf(c.start));
+  const called: string[] = [];
+  const end = applyKeyRecords(stateOf(c.start), es, c.rules, (e, b) => { called.push(at(e)); if (b.txid !== (e.txid ?? b.txid)) called.push("txid differs"); });
+  ok(`onBind: ${c.name}: the entries that bound, in order, in one call`, called.join() === stepwise.join() &&
+    JSON.stringify(view(end)) === JSON.stringify(view(applyKeyRecords(stateOf(c.start), es, c.rules))));
+}
 for (const r of KEY_RECORD_REFUSED_FOLDS) ok(`refused: ${r.name}`, throws(() => applyKeyRecords(stateOf(r.start), r.entries as KeyRecordEntry[], r.rules)));
 
 // A named H needs a K above 0 (the node's params: PQ_ACTIVATION_HEIGHT == u64::MAX || KEY_RECORDS_FROM_HEIGHT > 0).

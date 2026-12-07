@@ -23,7 +23,10 @@ Releases before 0.1.27 are recorded in the repo's `CONSENSUS_CHANGES.md`.
   hand), a seen entry that is not a txid as the node writes it, and a binding whose record is not in the set. A
   `KeyRecordEntry` may carry `txid`, used in place of one computed from `tx`: a reader that keeps a record's payload
   and not its bytes must give it, and a key record with no inputs (a payload alone) and no txid is refused. When a
-  block is undone, a caller goes on from the state saved before it, `seen` included.
+  block is undone, a caller goes on from the state saved before it, `seen` included. `applyKeyRecords` takes an
+  optional `onBind(entry, binding)`, called for each entry that sets its author's binding, so a reader that shows which
+  records bound folds a run in one call: each call copies the state, so one entry per call costs the square of the
+  run's length.
 - Pins `@inversealtruism/csd-codec` 0.1.21 and `@inversealtruism/csd-client` 0.1.23.
 
 ## 0.1.29 (unreleased)

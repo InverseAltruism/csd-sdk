@@ -82,7 +82,9 @@ is fed every key record of the addresses it folds from the first block on: a fol
 a page in the middle of the chain cannot tell a first appearance from a later one. When a block is undone, the fold
 goes on from the state saved before that block, `seen` included. An entry may carry its `txid`; a reader that keeps
 a record's payload and not its bytes must give it, since two records with the same payload are two transactions, and
-a key record with no inputs and no txid is refused. It is the reader's account, not the node's, and it refuses rules
+a key record with no inputs and no txid is refused. An optional fourth argument, `onBind(entry, binding)`, is called
+for each entry that sets its author's binding, so a reader that shows which records bound folds a run in one call;
+each call copies the state, so a run folded one entry per call costs the square of its length. It is the reader's account, not the node's, and it refuses rules
 a node build cannot have (K at 0, K
 above H, or H named without K), entries that do not come strictly after the one before (or after the state's last
 position), an author or state key that is not an address as the node writes it, a txid that is not one as the node
