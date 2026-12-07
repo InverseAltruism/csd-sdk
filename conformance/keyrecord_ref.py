@@ -179,6 +179,12 @@ def read_tx(tx_hex):
 # rule has not come, the old curve key signed the record, and that key stops being the address's key once it has a
 # record: so a record only binds an address that has none. Once the new rule holds, only the bound key can sign, so
 # the record replaces. The next transaction, in the same block or later, already sees it.
+#
+# A record counts at its transaction's first appearance in the chain and at no later one, whatever the height of
+# either: the node remembers every record it has met, below K too, and a transaction it has met before binds nobody.
+# So the reader keeps the ids of the records it has met with its bindings, and a reader that cannot show it has met
+# every record since the first block (no such list, an id that is not one, a binding whose record is not on the list)
+# is not given an answer.
 
 def rules_of(rules):
     k, h = rules["keyRecordsFrom"], rules["pqHeight"]
@@ -193,10 +199,17 @@ def rules_of(rules):
 def counts(height, k): return k is not None and height >= k
 def new_rule_holds(height, h): return h is not None and height >= h
 
+def txid_of(t):
+    unhex(t, 32)
+    return t
+
 def fold(rules, start, entries):
     k, h = rules_of(rules)
+    if not isinstance(start.get("seen"), list): raise ValueError("the start does not say which records it has met")
+    met = {txid_of(t) for t in start["seen"]}
     bound = {}
     for b in start["keys"]:
+        if b["txid"] not in met: raise ValueError("a binding whose record the start has not met")
         bound[address(b["address"])] = {"commitment": b["commitment"], "txid": b["txid"], "height": b["height"], "pos": b["pos"]}
     at = None if start["last"] is None else (whole_number(start["last"]["height"]), whole_number(start["last"]["pos"]))
     for e in entries:
@@ -205,10 +218,13 @@ def fold(rules, start, entries):
         at = here
         who = address(e["author"])
         tid, commitment = read_tx(e["txBytes"])
-        if commitment is None or not counts(here[0], k): continue
+        if commitment is None: continue
+        first = tid not in met
+        met.add(tid)
+        if not first or not counts(here[0], k): continue
         if who in bound and not new_rule_holds(here[0], h): continue
         bound[who] = {"commitment": commitment, "txid": tid, "height": here[0], "pos": here[1]}
-    return {"keys": [{"address": a, **bound[a]} for a in sorted(bound)],
+    return {"keys": [{"address": a, **bound[a]} for a in sorted(bound)], "seen": sorted(met),
             "last": None if at is None else {"height": at[0], "pos": at[1]}}
 
 def verdict(f):

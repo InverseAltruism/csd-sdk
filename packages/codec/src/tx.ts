@@ -16,6 +16,7 @@ import { sha256 } from "@noble/hashes/sha256";
 import { concatBytes, utf8ToBytes } from "@noble/hashes/utils";
 import { hb, hx, hbFixed, u32, u64, lenBytes, sha256d, utf8Strict } from "./bytes.js";
 import { CHAIN_ID_HASH, MAX_TX_BYTES, MAX_TX_INPUTS, MAX_TX_OUTPUTS } from "./params.js";
+import { deserializeHeader, HEADER_BYTES, type BlockHeader } from "./header.js";
 
 export type App =
   | { type: "None" }
@@ -123,6 +124,22 @@ function readApp(r: Reader): App {
   throw new Error(`unknown AppPayload variant ${tag}`);
 }
 
+// One transaction from `r`; `limits` refuses an input or output count above the node's caps before its read loop.
+function readTx(r: Reader, limits: boolean): Tx {
+  const version = r.u32();
+  const nIn = Number(r.u64());
+  if (limits && nIn > MAX_TX_INPUTS) throw new Error(`too many inputs (${nIn} > MAX_TX_INPUTS=${MAX_TX_INPUTS})`);
+  const inputs: TxInput[] = [];
+  for (let i = 0; i < nIn; i++) inputs.push({ prevTxid: r.fixedHex(32), vout: r.u32(), scriptSig: hx(r.vec()) });
+  const nOut = Number(r.u64());
+  if (limits && nOut > MAX_TX_OUTPUTS) throw new Error(`too many outputs (${nOut} > MAX_TX_OUTPUTS=${MAX_TX_OUTPUTS})`);
+  const outputs: TxOutput[] = [];
+  for (let i = 0; i < nOut; i++) outputs.push({ value: r.u64(), scriptPubkey: r.fixedHex(20) });
+  const locktime = r.u32();
+  const app = readApp(r);
+  return { version, inputs, outputs, locktime, app };
+}
+
 /**
  * Parse consensus bincode bytes back into a Tx (mirror of `serialize`). Enforces the SAME limits the
  * Rust node does at the mempool boundary (MAX_TX_BYTES / MAX_TX_INPUTS / MAX_TX_OUTPUTS) and rejects
@@ -133,17 +150,39 @@ function readApp(r: Reader): App {
 export function deserialize(bytes: Uint8Array): Tx {
   if (bytes.length > MAX_TX_BYTES) throw new Error(`tx too large (${bytes.length} > MAX_TX_BYTES=${MAX_TX_BYTES})`);
   const r = new Reader(bytes);
-  const version = r.u32();
-  const nIn = Number(r.u64());
-  if (nIn > MAX_TX_INPUTS) throw new Error(`too many inputs (${nIn} > MAX_TX_INPUTS=${MAX_TX_INPUTS})`);
-  const inputs: TxInput[] = [];
-  for (let i = 0; i < nIn; i++) inputs.push({ prevTxid: r.fixedHex(32), vout: r.u32(), scriptSig: hx(r.vec()) });
-  const nOut = Number(r.u64());
-  if (nOut > MAX_TX_OUTPUTS) throw new Error(`too many outputs (${nOut} > MAX_TX_OUTPUTS=${MAX_TX_OUTPUTS})`);
-  const outputs: TxOutput[] = [];
-  for (let i = 0; i < nOut; i++) outputs.push({ value: r.u64(), scriptPubkey: r.fixedHex(20) });
-  const locktime = r.u32();
-  const app = readApp(r);
+  const tx = readTx(r, true);
   if (r.offset !== bytes.length) throw new Error(`trailing bytes after tx (${bytes.length - r.offset} extra) — non-canonical encoding`);
-  return { version, inputs, outputs, locktime, app };
+  return tx;
+}
+
+/** A block: its header and its transactions, the coinbase first (the node's types::Block). */
+export interface Block { header: BlockHeader; txs: Tx[] }
+
+/**
+ * Parse a block's consensus bytes: the 84-byte header, a u64 count, then each transaction as `deserialize` reads one.
+ * Trailing bytes are refused. No size or count limit applies here, as none applies in the node's decode of a block: a
+ * transaction over MAX_TX_BYTES or its counts decodes and is refused by the transaction rules after (csd-slh
+ * verifyTx), and the block's size is judged on its bytes (MAX_BLOCK_BYTES, MAX_BLOCK_BYTES_PQ, and from H
+ * blockBytesWithoutSignatures against MAX_BLOCK_BYTES_WITHOUT_SIGNATURES_PQ). Throws on bytes that are no block.
+ */
+export function deserializeBlock(bytes: Uint8Array): Block {
+  const r = new Reader(bytes);
+  const header = deserializeHeader(r.take(HEADER_BYTES));
+  const n = Number(r.u64());
+  const txs: Tx[] = [];
+  // Each transaction reads at least 28 bytes, so a forged count ends in "unexpected end of bytes", not a long loop.
+  for (let i = 0; i < n; i++) txs.push(readTx(r, false));
+  if (r.offset !== bytes.length) throw new Error(`trailing bytes after block (${bytes.length - r.offset} extra)`);
+  return { header, txs };
+}
+
+/** The size of `block` without its signatures, the node's crypto::block_bytes_without_signatures: `bytes`, the block's
+ *  size in the consensus encoding, less the signature area of every input of every transaction after the coinbase,
+ *  each area emptied to its 8-byte length. The coinbase stays whole. Throws when `bytes` is not a safe integer at
+ *  least the signature bytes it takes away, which no encoded block is. */
+export function blockBytesWithoutSignatures(block: Block, bytes: number): number {
+  let signatures = 0;
+  for (const tx of block.txs.slice(1)) for (const i of tx.inputs) signatures += hb(i.scriptSig).length;
+  if (!Number.isSafeInteger(bytes) || bytes < signatures) throw new Error(`blockBytesWithoutSignatures: ${bytes} is not the size of a block with ${signatures} signature bytes`);
+  return bytes - signatures;
 }

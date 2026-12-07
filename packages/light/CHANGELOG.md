@@ -2,8 +2,9 @@
 
 Releases before 0.1.27 are recorded in the repo's `CONSENSUS_CHANGES.md`.
 
-## 0.1.30 (unreleased)
+## 0.1.30
 
+- `keyRecordCommitment` lives in csd-codec, which csd-slh's `verifyTx` also reads; csd-light re-exports it, unchanged.
 - The rules of the fork height H, given as `LightClient`'s option `pqHeight` (csd-codec `PQ_HEIGHT` when omitted,
   null until a release names it; explicit null keeps today's rules; a value that is not a height above 0 throws). From H a header's version must be 2 (live sync,
   `tryReorg`, seeds and restores); a fresh header may be at most 600 s ahead of the clock or exactly its parent's time
@@ -14,9 +15,21 @@ Releases before 0.1.27 are recorded in the repo's `CONSENSUS_CHANGES.md`.
   not a height; from H a block binds only if its
   coinbase carries the height, the version byte and the signature root of the block's other transactions, so the
   verified header fixes every signature area. `verifyTxInclusion` passes the client's H.
+- A key record counts at its first appearance in the chain, as the node counts it: `applyKeyRecords` skips an entry
+  whose txid it has met before, at any height, so a record first seen below K binds nothing when its transaction
+  appears again from K, and from H an older record appearing again after a newer one moves nothing. `KeyRecordState`
+  gains `seen`, the txid of every key record folded (below K, while K is null and those that bound nothing included);
+  `emptyKeyRecordState()` starts it empty. The fold refuses a state without the set (0.1.29's shape, or one made by
+  hand), a seen entry that is not a txid as the node writes it, and a binding whose record is not in the set. A
+  `KeyRecordEntry` may carry `txid`, used in place of one computed from `tx`: a reader that keeps a record's payload
+  and not its bytes must give it, and a key record with no inputs (a payload alone) and no txid is refused. When a
+  block is undone, a caller goes on from the state saved before it, `seen` included. `applyKeyRecords` takes an
+  optional `onBind(entry, binding)`, called for each entry that sets its author's binding, so a reader that shows which
+  records bound folds a run in one call: each call copies the state, so one entry per call costs the square of the
+  run's length.
 - Pins `@inversealtruism/csd-codec` 0.1.21 and `@inversealtruism/csd-client` 0.1.23.
 
-## 0.1.29 (unreleased)
+## 0.1.29
 
 - New `keyRecordCommitment(tx)` and `applyKeyRecords(state, entries, rules)` with `emptyKeyRecordState()`: the reader's
   fold of the node's key records (`src/state/keys.rs`). With K null no record counts; with K named and H null the

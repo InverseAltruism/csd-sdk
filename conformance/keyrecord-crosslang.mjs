@@ -58,11 +58,13 @@ for (const [i, e] of txs.entries()) {
 for (const [i, b] of BAD_TXS.entries()) {
   ok(`malformed transaction bytes ${i}: refused by both`, verdict(() => deserialize(hb(b))) === "refused" && p.txs[txs.length + i] === "refused");
 }
-const stateOf = (s) => ({ keys: new Map(s.keys.map(({ address, ...b }) => [address, b])), last: s.last });
-const view = (s) => ({ keys: [...s.keys].map(([address, b]) => ({ address, ...b })).sort((a, b) => (a.address < b.address ? -1 : 1)), last: s.last });
+// A start without `seen` stays without it, as a state saved before the set existed.
+const stateOf = (s) => ({ keys: new Map(s.keys.map(({ address, ...b }) => [address, b])), ...(s.seen ? { seen: new Set(s.seen) } : {}), last: s.last });
+const view = (s) => ({ keys: [...s.keys].map(([address, b]) => ({ address, ...b })).sort((a, b) => (a.address < b.address ? -1 : 1)), seen: [...s.seen].sort(), last: s.last });
 for (const [i, c] of KEY_RECORD_FOLD_CASES.entries()) {
-  const js = view(applyKeyRecords(stateOf(c.start), c.entries, c.rules));
-  const want = { keys: c.expected.keys.map(({ address, commitment, txid, height, pos }) => ({ address, commitment, txid, height, pos })), last: c.expected.last };
+  // Each entry without its txid, so the fold derives it from the body as the reference derives it from the bytes.
+  const js = view(applyKeyRecords(stateOf(c.start), c.entries.map(({ tx, author, height, pos }) => ({ tx, author, height, pos })), c.rules));
+  const want = { keys: c.expected.keys.map(({ address, commitment, txid, height, pos }) => ({ address, commitment, txid, height, pos })), seen: c.expected.seen, last: c.expected.last };
   ok(`fold "${c.name}": JS`, same(js, want), JSON.stringify(js));
   ok(`fold "${c.name}": Python`, same(p.folds[i], want), JSON.stringify(p.folds[i]));
 }

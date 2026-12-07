@@ -29,7 +29,9 @@ export type BlockBind =
 // root while a consumer that reads the served text (verifyTxInclusion returns it) is told another id or drops a record.
 /** An address as the node writes it: 0x and 40 lower-case hex digits. */
 export const ADDR = /^0x[0-9a-f]{40}$/;
-const HASH = /^0x[0-9a-f]{64}$/, BYTES = /^0x(?:[0-9a-f]{2})*$/;
+/** A hash as the node writes it (a txid among them): 0x and 64 lower-case hex digits. */
+export const HASH = /^0x[0-9a-f]{64}$/;
+const BYTES = /^0x(?:[0-9a-f]{2})*$/;
 const offForm = (v: unknown, form: RegExp): boolean => typeof v !== "string" || !form.test(v);
 
 /** The first field of a tx that rebuilt without error to the txid `id` which the node would not have written so, or

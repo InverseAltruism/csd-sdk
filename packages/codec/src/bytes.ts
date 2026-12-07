@@ -4,6 +4,19 @@ import { sha256 } from "@noble/hashes/sha256";
 
 export { bytesToHex, hexToBytes, concatBytes, utf8ToBytes };
 
+// The getters of %TypedArray%.prototype read a view's internal slots: they answer the same for a Uint8Array made in
+// another realm (an iframe, a vm context), where `instanceof Uint8Array` is false, and an object's own properties
+// (`constructor`, `length`) cannot change their answer.
+const typedArrayProto = Object.getPrototypeOf(Uint8Array.prototype) as object;
+const tagOf = Object.getOwnPropertyDescriptor(typedArrayProto, Symbol.toStringTag)!.get!;
+const lengthOf = Object.getOwnPropertyDescriptor(typedArrayProto, "length")!.get!;
+
+/** True for a Uint8Array from any realm, a subclass such as Buffer included; false for every other value, including
+ *  other typed arrays and DataViews whatever their properties say. Never throws. */
+export const isBytes = (b: unknown): b is Uint8Array => tagOf.call(b) === "Uint8Array";
+/** True for a Uint8Array (as isBytes) of exactly `n` bytes. Never throws. */
+export const isBytesOf = (b: unknown, n: number): b is Uint8Array => isBytes(b) && lengthOf.call(b) === n;
+
 export const strip0x = (h: string): string => (h.startsWith("0x") ? h.slice(2) : h);
 export const hb = (h: string): Uint8Array => hexToBytes(strip0x(h));
 export const hx = (b: Uint8Array): string => "0x" + bytesToHex(b);
@@ -60,6 +73,18 @@ export function isWellFormedUtf16(s: string): boolean {
   }
   return true;
 }
+
+// Rust's char::is_whitespace, the Unicode White_Space property. JS String#trim strips another set: it strips U+FEFF,
+// which is not White_Space, and keeps U+0085, which is.
+const RUST_WS = /[\t\n\v\f\r \u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]/;
+
+/** `s` without leading and trailing Unicode White_Space, as the node's str::trim gives it. */
+export const rustTrim = (s: string): string => {
+  let a = 0, b = s.length;
+  while (a < b && RUST_WS.test(s.charAt(a))) a++;
+  while (b > a && RUST_WS.test(s.charAt(b - 1))) b--;
+  return s.slice(a, b);
+};
 
 /** UTF-8 bytes of `s`; throws on an unpaired surrogate, which `utf8ToBytes` would map to U+FFFD (so two
  *  different strings would encode alike) and Python's `str.encode("utf-8")` refuses. */

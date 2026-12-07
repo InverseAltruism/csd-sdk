@@ -6,3 +6,4 @@ export * from "./params.js";
 export * from "./tx.js";
 export * from "./header.js";
 export * from "./content.js";
+export * from "./keyrecord.js";

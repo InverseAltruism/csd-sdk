@@ -3,7 +3,7 @@
 // 32-byte sighash; and sign-in signatures under SLH_SIGNIN_CONTEXT over csd-siwc's 32-byte digest, which no node reads. The library's top-level sign and verify are the pure interface; its `.internal` and `.prehash`
 // surfaces are the two modes the node refuses, and nothing here calls them.
 import { slh_dsa_sha2_128s as slh } from "@noble/post-quantum/slh-dsa.js";
-import { SLH_PUB_BYTES, SLH_SIG_BYTES, SLH_SIGNIN_CONTEXT, SLH_TX_CONTEXT, utf8ToBytes } from "@inversealtruism/csd-codec";
+import { SLH_PUB_BYTES, SLH_SIG_BYTES, SLH_SIGNIN_CONTEXT, SLH_TX_CONTEXT, isBytesOf, utf8ToBytes } from "@inversealtruism/csd-codec";
 
 /** The 48 bytes a key is made from: SK.seed, SK.prf and PK.seed, 16 bytes each, in that order. */
 export const SLH_SEED_BYTES = 48;
@@ -14,14 +14,12 @@ const DIGEST_BYTES = 32;
 const TX_CONTEXT = utf8ToBytes(SLH_TX_CONTEXT);
 const SIGNIN_CONTEXT = utf8ToBytes(SLH_SIGNIN_CONTEXT);
 
-const isBytes = (b: unknown, n: number): b is Uint8Array => b instanceof Uint8Array && b.length === n;
-
 export interface SlhKeyPair { publicKey: Uint8Array; secretKey: Uint8Array }
 
 /** The key pair FIPS 205 derives from 48 bytes. Throws on anything but 48 bytes (the library would make a random key
  *  from a missing seed). */
 export function slhKeygen(seed48: Uint8Array): SlhKeyPair {
-  if (!isBytes(seed48, SLH_SEED_BYTES)) throw new Error(`slhKeygen: the seed must be ${SLH_SEED_BYTES} bytes`);
+  if (!isBytesOf(seed48, SLH_SEED_BYTES)) throw new Error(`slhKeygen: the seed must be ${SLH_SEED_BYTES} bytes`);
   const { publicKey, secretKey } = slh.keygen(seed48);
   return { publicKey, secretKey };
 }
@@ -40,21 +38,33 @@ export function verifyPure(sig: Uint8Array, msg: Uint8Array, pub: Uint8Array, co
   return slh.verify(sig, msg, pub, { context });
 }
 
+// Every signature is checked before it is returned: under the same context, by the public key that ends the secret
+// key (FIPS 205: SK.seed, SK.prf, PK.seed, PK.root). A signature that does not verify is never given out.
 function signUnder(digest: Uint8Array, secretKey: Uint8Array, context: Uint8Array, deterministic: boolean, who: string): Uint8Array {
   // The library signs a message of any length; the node's message is the 32-byte sighash and nothing else, and a
-  // sign-in's is the 32-byte csd-siwc digest. A secret key of another length or type is refused by the library's own
-  // decode.
-  if (!isBytes(digest, DIGEST_BYTES)) throw new Error(`${who}: the digest must be ${DIGEST_BYTES} bytes`);
-  return signPure(digest, secretKey, context, deterministic ? false : undefined);
+  // sign-in's is the 32-byte csd-siwc digest.
+  if (!isBytesOf(digest, DIGEST_BYTES)) throw new Error(`${who}: the digest must be ${DIGEST_BYTES} bytes`);
+  if (!isBytesOf(secretKey, SLH_SECRET_BYTES)) throw new Error(`${who}: the secret key must be ${SLH_SECRET_BYTES} bytes`);
+  const sig = signPure(digest, secretKey, context, deterministic ? false : undefined);
+  if (!verifyUnder(digest, sig, secretKey.subarray(SLH_SECRET_BYTES - SLH_PUB_BYTES), context)) {
+    throw new Error(`${who}: the signature did not verify under the key; none is returned`);
+  }
+  return sig;
 }
 
+/** False, never a throw, for a wrong length or type of any argument and for any throw of the library. */
 function verifyUnder(digest32: Uint8Array, sig: Uint8Array, pub32: Uint8Array, context: Uint8Array): boolean {
-  if (!isBytes(digest32, DIGEST_BYTES) || !isBytes(sig, SLH_SIG_BYTES) || !isBytes(pub32, SLH_PUB_BYTES)) return false;
-  return verifyPure(sig, digest32, pub32, context);
+  try {
+    if (!isBytesOf(digest32, DIGEST_BYTES) || !isBytesOf(sig, SLH_SIG_BYTES) || !isBytesOf(pub32, SLH_PUB_BYTES)) return false;
+    return verifyPure(sig, digest32, pub32, context);
+  } catch {
+    return false;
+  }
 }
 
-/** A transaction signature (SLH_SIG_BYTES) over `digest = sighash(tx)`, hedged: fresh randomness in every call.
- *  Throws on a digest other than 32 bytes or a secret key other than SLH_SECRET_BYTES. */
+/** A transaction signature (SLH_SIG_BYTES) over `digest = sighash(tx)`, hedged: fresh randomness in every call, and
+ *  checked under the key before it is returned. Throws on a digest other than 32 bytes, a secret key other than
+ *  SLH_SECRET_BYTES, or a signature that does not verify. */
 export function signTxDigest(digest32: Uint8Array, secretKey64: Uint8Array): Uint8Array {
   return signUnder(digest32, secretKey64, TX_CONTEXT, false, "signTxDigest");
 }

@@ -57,9 +57,9 @@ ok("every live-only suite runs from test:live, and the root test:live reaches th
 const exitCheck = [...ci.matchAll(/^\s*- run: (.*exit-check\.ts.*)$/gm)].map((m) => m[1]!);
 ok("CI runs the exit check once, offline, from packed tarballs", exitCheck.length === 1 && exitCheck.every((r) => r.trim() === "pnpm exec tsx packages/replica/scripts/exit-check.ts"), exitCheck.join(" | "));
 
-// The block scripts read a node (the differential also the indexer) over a whole height range: maintainer tools,
-// run by hand, in no CI step and no package script.
-const LIVE_SCRIPTS = ["capture-events-fixture.mjs", "events-live-differential.mjs", "scan-repeated-txids.mjs", "record-author-chain.mjs"];
+// The block scripts read a node (the differential also the indexer) over a whole height range, and the test-network
+// run sends transactions: maintainer tools, run by hand, in no CI step and no package script.
+const LIVE_SCRIPTS = ["capture-events-fixture.mjs", "events-live-differential.mjs", "scan-repeated-txids.mjs", "record-author-chain.mjs", "pq-testnet-run.mjs"];
 const manifests = ["package.json", ...readdirSync(new URL("../packages", import.meta.url)).map((p) => `packages/${p}/package.json`)];
 const runners = [ci, ...manifests.map((f) => Object.values(scripts(f)).join("\n"))];
 const runAnywhere = LIVE_SCRIPTS.filter((s) => runners.some((text) => text.includes(s)));

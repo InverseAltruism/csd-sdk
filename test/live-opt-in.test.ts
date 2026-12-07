@@ -4,6 +4,8 @@
 import assert from "node:assert/strict";
 import { createServer } from "node:net";
 import { spawnSync } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import path from "node:path";
 
@@ -44,9 +46,14 @@ for (const [file] of LIVE_CAPABLE.filter(([f]) => liveOnly(f))) {
   pass++;
   console.log(`  ok ${file}: CSD_RPC set, no node -> fails by name`);
 }
-// The block scripts (conformance/chain-read.mjs, the replica's capture script, the pin generator) are opt-in the same way: with no node
-// named they refuse by name (exit 2) without a request, and with one that does not answer they fail by name (exit 1).
+// The block scripts (conformance/chain-read.mjs, the replica's capture script, the pin generator) and the test-network
+// run are opt-in the same way: with no node named they refuse by name (exit 2) without a request, and with one that
+// does not answer they fail by name (exit 1). The run reads a test phrase and a test key from files.
+const runInputs = mkdtempSync(path.join(tmpdir(), "csd-pq-run-"));
+writeFileSync(path.join(runInputs, "phrase"), "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about\n");
+writeFileSync(path.join(runInputs, "key"), "2a".repeat(32) + "\n");
 const BLOCK_SCRIPTS: [string, string[]][] = [
+  ["conformance/pq-testnet-run.mjs", ["--phrase-file", path.join(runInputs, "phrase"), "--priv-file", path.join(runInputs, "key"), "--coin", `${"11".repeat(32)}:0`]],
   ["conformance/capture-events-fixture.mjs", ["--to", "117000"]],
   ["conformance/events-live-differential.mjs", []],
   ["conformance/scan-repeated-txids.mjs", []],
@@ -70,4 +77,5 @@ for (const [file, args] of BLOCK_SCRIPTS) {
   pass++;
   console.log(`  ok ${file}: CSD_RPC set, no node -> fails by name`);
 }
+rmSync(runInputs, { recursive: true });
 console.log(`live opt-in: ${pass} passed`);

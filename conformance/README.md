@@ -66,7 +66,9 @@ this directory, only the JS implementation existed, so the contract was asserted
   bytes, derives its txid and its record itself, and carries its own RIPEMD-160. Keys that are not 0x and 64
   lower-case hex digits, transaction bytes with a byte too many or too few, and every case of
   `KEY_RECORD_REFUSED_FOLDS` (rules no node build can have, entries out of order, authors and state keys not written as
-  the node writes an address) must be refused by both. It first requires the vector file to be
+  the node writes an address, a start without the set of records already seen or with a binding outside it) must be
+  refused by both. Each fold's state includes that set: a key record counts at its first appearance, so a txid seen
+  before binds nothing, at any height. It first requires the vector file to be
   `gen-keyrecord-vectors.mjs --check`'s output: that generator writes the fold cases from expectations written by hand,
   filling in only the txids, bytes and positions the codec and the order give.
 - **`derive-crosslang.mjs`:** the derivation of SLH-DSA keys from a BIP-39 seed, frozen on 2026-12-07: every case of
@@ -151,6 +153,19 @@ csd-crypto `authorOf`, at most 8 requests in flight. Compare the end hash each p
   csd-crypto `recordAuthor` with the fork height unnamed and at 0 against `authorOf`, from the source transaction
   with its txid recomputed; prints the counts, split by app payload, and exits 1 on any difference. The whole-chain
   form of `packages/replica/test/record-author.test.ts`, which compares the recorded captures offline.
+
+- **`pq-testnet-run.mjs`:** `--rpc <node> --phrase-file <file> --priv-file <file> [--coin <txid:vout>]`: the signer on
+  a test network of upstream's post-quantum candidate (its `scripts/height.sh` with `KEEP=1` and a K below H). It sends
+  transactions: before H the test address's key record in the old form, counted from K; from H a payment from it in
+  the new form; an old-form spend of it, which the node must refuse for its key record; the first new-form spend of the
+  phrase's new address; a spend of two of the address's coins (one new-form signature and the byte 2); and a change of
+  key signed by the current key. Each step is read back from `/key`, `/tx` and the block, whose body is bound to its
+  header (from H through the coinbase's signature root). Without `--coin` it waits for the address's one available
+  coin. It refuses an `--rpc` off loopback or on the live units' or the mining node's port, a tip or H at or above
+  10,000, a K not below H, and, right before each send, H or K moved or the step's height condition gone, by `/rules`
+  or by the tip read after it. Its own reads and csd-client's requests refuse a redirect, so no answer moves a request
+  past that loopback and port check. A failure after the first record says the address is bound. `test/pq-testnet-run.test.ts` runs it against a stand-in node,
+  offline, with a node that answers wrongly for each read-back.
 
 Run: `pnpm test:crosslang` (primitives + resolve); in `cairnx`, `npm run test:integration` (real chain).
 
