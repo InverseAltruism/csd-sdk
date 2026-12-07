@@ -148,6 +148,18 @@ csd-crypto `authorOf`, at most 8 requests in flight. Compare the end hash each p
   with its txid recomputed; prints the counts, split by app payload, and exits 1 on any difference. The whole-chain
   form of `packages/replica/test/record-author.test.ts`, which compares the recorded captures offline.
 
+- **`pq-testnet-run.mjs`:** `--rpc <node> --phrase-file <file> --priv-file <file> [--coin <txid:vout>]`: the signer on
+  a test network of upstream's post-quantum candidate (its `scripts/height.sh` with `KEEP=1` and a K below H). It sends
+  transactions: before H the test address's key record in the old form, counted from K; from H a payment from it in
+  the new form; an old-form spend of it, which the node must refuse for its key record; the first new-form spend of the
+  phrase's new address; a spend of two of the address's coins (one new-form signature and the byte 2); and a change of
+  key signed by the current key. Each step is read back from `/key`, `/tx` and the block, whose body is bound to its
+  header (from H through the coinbase's signature root). Without `--coin` it waits for the address's one available
+  coin. It refuses an `--rpc` off loopback or on the live units' or the mining node's port, a tip or H at or above
+  10,000, a K not below H, and, right before each send, H or K moved or the step's height condition gone. A failure
+  after the first record says the address is bound. `test/pq-testnet-run.test.ts` runs it against a stand-in node,
+  offline, with a node that answers wrongly for each read-back.
+
 Run: `pnpm test:crosslang` (primitives + resolve); in `cairnx`, `npm run test:integration` (real chain).
 
 **Status:** META-1 is co-signed across the determinism-critical primitives AND the complete `resolve()`

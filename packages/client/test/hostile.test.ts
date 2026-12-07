@@ -198,6 +198,12 @@ console.log("verifyInputValues badInput naming (M1):");
   // happy path anchor: two good coins verify, total sums, NO badInput
   const happy = await verifyInputValues({ tx: async () => ({ ok: true, tx: goodBody }) as never }, [A, { txid: goodId, vout: 0 }]);
   ok("happy path: ok + summed total + no badInput", happy.ok === true && happy.total === 10_000_000 && happy.badInput === undefined);
+  ok("happy path: the owner of each coin, in input order, from the authenticated source", JSON.stringify(happy.owners) === JSON.stringify(["0x" + "00".repeat(20), "0x" + "00".repeat(20)]));
+  {
+    const otherBody = { version: 1, inputs: [], outputs: [{ value: 7, script_pubkey: "0x" + "AB".repeat(20) }], locktime: 0, app: { type: "None" } };
+    const two = await verifyInputValues({ tx: async (id: string) => ({ ok: true, tx: id === goodId ? goodBody : otherBody }) as never }, [A, { txid: idOf(otherBody), vout: 0 }]);
+    ok("two owners: each coin's own, lower case with 0x", two.ok === true && JSON.stringify(two.owners) === JSON.stringify(["0x" + "00".repeat(20), "0x" + "ab".repeat(20)]));
+  }
   // 1. unreachable (client.tx throws)
   ok("branch: tx() throws → names the coin", names(await verifyInputValues({ tx: async () => { throw new Error("down"); } }, [BAD]), BAD));
   // 2. no usable body (the {ok:false} not-in-a-block state)

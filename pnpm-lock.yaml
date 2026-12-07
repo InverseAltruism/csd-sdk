@@ -183,6 +183,9 @@ importers:
       '@inversealtruism/csd-siwc':
         specifier: workspace:*
         version: link:../siwc
+      '@inversealtruism/csd-tx':
+        specifier: workspace:*
+        version: link:../tx
       '@inversealtruism/csd-vectors':
         specifier: workspace:*
         version: link:../vectors

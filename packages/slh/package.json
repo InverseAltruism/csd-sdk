@@ -19,8 +19,8 @@
   ],
   "scripts": {
     "build": "tsup src/index.ts --format esm --dts --clean",
-    "test": "tsx test/slh.test.ts && tsx test/sigarea.test.ts && tsx test/derive.test.ts && tsx test/acvp.test.ts && tsx test/signin.test.ts && tsx test/fips205.test.ts",
-    "test:upstream": "tsx test/upstream-fixtures.test.ts",
+    "test": "tsx test/slh.test.ts && tsx test/sigarea.test.ts && tsx test/derive.test.ts && tsx test/acvp.test.ts && tsx test/signin.test.ts && tsx test/fips205.test.ts && tsx test/txsigner.test.ts",
+    "test:upstream": "tsx test/upstream-fixtures.test.ts && tsx test/upstream-txsigner.test.ts",
     "prepack": "pnpm build",
     "prepublishOnly": "node ../../scripts/publish-guard.mjs"
   },
@@ -33,6 +33,7 @@
   "devDependencies": {
     "@inversealtruism/csd-crypto": "workspace:*",
     "@inversealtruism/csd-siwc": "workspace:*",
+    "@inversealtruism/csd-tx": "workspace:*",
     "@inversealtruism/csd-vectors": "workspace:*"
   },
   "license": "MIT",
