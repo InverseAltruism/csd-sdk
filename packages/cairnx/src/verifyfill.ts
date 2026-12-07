@@ -77,7 +77,8 @@ export interface FillSpvIo {
   // seller lacked the backing was never created on chain, so the resolver denies every fclaim on it ("unknown
   // offer"), while synthetic backing materializes it in the replay, which can then grant the fclaim and return
   // safe:true. A verdict over synthetic backing is conditional on that resolver-trusted admission (the served offer
-  // existing and open).
+  // existing and open). A synthetic event at or above H needs a fee like a proven one (provenEvent), or the verdict
+  // refuses.
   // Every other id is MERKLE-PROVEN via provenEvent. Inside such a window a real event moves the replay toward the
   // chain's state; a real event added alone (an fclaim proven without the holds before it) can make the replay
   // grant what the chain denied, and the fclaims in the window's lowest GAP_NEEDED blocks are not decided by it
@@ -95,6 +96,10 @@ export interface FillSpvIo {
   // yields only the merkle-proven record body bound to its on-chain payload_hash. `proposer` and `attester` are
   // the prevout-bound author (csd-crypto authorOf over the proven body and the coin its input 0 spends), never the
   // signer read from the scriptSig, which the txid does not commit; an event whose author cannot be bound is null.
+  // From H (csd-codec PQ_HEIGHT) its `fee` is required (CONVENTION section 42) and is the fee proved from the
+  // transactions its inputs spend, not a figure a server states: an event that paid the minimum, given one unit low,
+  // is void in the replay, and on another buyer's earlier fclaim that can turn a denied fill safe. A fee the seam
+  // cannot prove is left out, and the verdict refuses.
   provenEvent(id: string): Promise<ProvenEvent | null>;
 }
 
