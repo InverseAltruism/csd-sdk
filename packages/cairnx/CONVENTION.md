@@ -2077,9 +2077,9 @@ writes anything, so the caller reads the fee again and gives the block again. A 
 
 **A reader's fee is exact.** The rule holds at every height, so a fee read too low voids a record the chain says paid,
 and on the chain's history every record paid exactly the minimum: there is no margin. A reader that cannot establish
-the value of every input (an indexer that skips an input whose coin it does not hold) gives no fee, never the sum of
-what it found: below H that is taken, from H it stops the replay instead of forking it. A replica without its own node
-proves fees from H only, from the transactions its inputs spend, and gives none below H.
+the value of every input gives no fee, never the sum of what it found: below H that is taken, from H it stops the
+replay instead of forking it. A replica without its own node proves fees from H only, from the transactions its inputs
+spend, and gives none below H.
 
 `test/vectors/cases-minfee.json` (format 1) holds the vectors, `{name, events, tipHeight, pqHeight, expect}`, with
 `expect` either `{state}`, the canonical state, or `{error}`, the reason no state is given; `conformance/minfee-crosslang.mjs`
