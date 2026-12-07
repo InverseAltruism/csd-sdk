@@ -10,7 +10,7 @@ import {
   SLH_PUB_BYTES, SLH_SIG_BYTES, SLH_TX_CONTEXT, SCRIPTSIG_OLD_BYTES, SCRIPTSIG_OLD_TAG, SCRIPTSIG_OLD_PUB_TAG, SCRIPTSIG_NEW_TAG, isHeight, SCRIPTSIG_NEW_BYTES, SCRIPTSIG_SAME_TAG,
   KEY_RECORD_DOMAIN, KEY_RECORD_URI, KEY_RECORD_EXPIRY_MAX, KEY_COMMIT_TAG, hx, u64, utf8ToBytes,
   wtxid, sigTreeRoot, sigTreeRootOfEntries, sha256d, HEADER_VERSION_PQ, MAX_FUTURE_DRIFT_SECS_PQ, COINBASE_VERSION_PQ, COINBASE_FIXED_BYTES_PQ,
-  MAX_COINBASE_SCRIPTSIG_BYTES_PQ, type Tx,
+  MAX_COINBASE_SCRIPTSIG_BYTES_PQ, PQ_HEIGHT, KEY_RECORDS_FROM, type Tx,
 } from "../src/index.js";
 import { sha256 } from "@noble/hashes/sha256";
 import { GOLDEN_HEADER, GOLDEN_TX, GOLDEN_POW, GOLDEN_GENESIS, TX_VECTORS, HEADER_VECTORS, LIVE_BLOCKS, KEY_RECORD_FIXED, KEY_RECORD_BINDING_TX, KEY_RECORD_KEYS, KEY_RECORD_NEW_FORM_SIG, SIG_TREE_RFC9162, PQ_BLOCK_PARAMS } from "@inversealtruism/csd-vectors";
@@ -278,6 +278,15 @@ eq("epochOf(V29 = 88,000) floors to 2,933", epochOf(88_000), 2_933);
     sigTreeRoot([cb]) === T.empty && sigTreeRoot([cb, b.tx]) === leaf(b.tx) && sigTreeRoot([{ ...cb, locktime: 6 }, b.tx]) === leaf(b.tx));
   ok("a changed signature or another order changes the root", sigTreeRoot([cb, b.tx, resigned]) !== sigTreeRoot([cb, b.tx, b.tx]) &&
     sigTreeRoot([cb, b.tx, resigned]) !== sigTreeRoot([cb, resigned, b.tx]));
+}
+
+// H and K: unnamed (null, not undefined) until the release that names them; once named, a pair a node build can have.
+{
+  const ok = (n: string, c: boolean) => eq(n, c, true);
+  ok("PQ_HEIGHT and KEY_RECORDS_FROM are null while the node names neither", PQ_HEIGHT === null && KEY_RECORDS_FROM === null);
+  const k = KEY_RECORDS_FROM as number | null, h = PQ_HEIGHT as number | null;
+  ok("a named K is a height above 0; a named H needs a named K at or below it",
+    (k === null || (isHeight(k) && k > 0)) && (h === null || (isHeight(h) && k !== null && k <= h)));
 }
 
 console.log(`\n${fail === 0 ? "ALL PASS" : "FAILURES"}: ${pass} passed, ${fail} failed`);

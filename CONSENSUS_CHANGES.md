@@ -83,6 +83,10 @@ applies only when the caller names H, and with H null (every default) no byte, v
   signature area of the block. `verifyTxInclusion` passes the client's H. csd-crypto `recordAuthor`'s from-H rule (the
   coin's owner whatever input 0's signature area holds) rests on that root: a caller that reads authors from H binds
   the block with H.
+- csd-codec: `PQ_HEIGHT` and `KEY_RECORDS_FROM`, H and K, both `null` until the node release that names them: the one
+  home a caller takes over any server's value once set. The readers still take H and K as arguments; the codec's test
+  holds them to a pair a node build can have (K above 0, H named only with K at or below it), and csd-light's test
+  passes them to the light client, the key-record fold and the block bind.
 - conformance: `pqblock_ref.py`, an independent standard-library reference of the tree, a block's root from each
   transaction's bytes and the coinbase rule read from the coinbase's bytes, run by `pqblock-crosslang.mjs` in
   `test:crosslang` over the reference entries, 60 random entry lists, 40 random blocks and 64 coinbase cases.

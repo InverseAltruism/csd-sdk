@@ -48,9 +48,15 @@ export const MAX_URI_BYTES = 512;
 /** Largest u128: the node clamps per-block work to u128 and saturating_adds cumulative chainwork. */
 export const MAX_U128 = (1n << 128n) - 1n;
 
-// The post-quantum rule change, dormant: the node's section of the same name. The fork height H and the height key
-// records count from are not constants here: none is named, so every reader takes them as arguments, null while
-// unnamed.
+// The post-quantum rule change, dormant: the node's section of the same name. Every reader takes H and K as arguments,
+// null while unnamed; PQ_HEIGHT and KEY_RECORDS_FROM below are their one home once a node release names them.
+
+/** H, the fork height (the node's PQ_ACTIVATION_HEIGHT), null until the release that names it. A caller takes this
+ *  value over any server's when it is set. */
+export const PQ_HEIGHT: number | null = null;
+/** K, the height key records count from (the node's KEY_RECORDS_FROM_HEIGHT), null until the release that names it.
+ *  Named, it is above 0 and at most H. */
+export const KEY_RECORDS_FROM: number | null = null;
 
 /** SLH-DSA-SHA2-128s (FIPS 205), the one new signature: public key and signature lengths. */
 export const SLH_PUB_BYTES = 32;

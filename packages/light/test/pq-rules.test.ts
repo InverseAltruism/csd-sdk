@@ -7,10 +7,10 @@
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { LightClient, bindBlockBody, bindBlockTxs, type HeaderProvider, type VerifiedHeader } from "../src/index.js";
+import { LightClient, applyKeyRecords, bindBlockBody, bindBlockTxs, emptyKeyRecordState, type HeaderProvider, type VerifiedHeader } from "../src/index.js";
 import type { CsdClient, RpcTxJson } from "@inversealtruism/csd-client";
 import {
-  COINBASE_TXID, COINBASE_VOUT, HEADER_BYTES, LWMA_WINDOW, headerHash, hx, merkleRoot, serializeHeader, sigTreeRoot, txid, u64,
+  COINBASE_TXID, COINBASE_VOUT, HEADER_BYTES, KEY_RECORDS_FROM, LWMA_WINDOW, PQ_HEIGHT, headerHash, hx, merkleRoot, serializeHeader, sigTreeRoot, txid, u64,
   type BlockHeader, type Tx,
 } from "@inversealtruism/csd-codec";
 
@@ -175,6 +175,15 @@ const tamper = (json: RpcTxJson[]) => json.map((j, i) => i === 1 ? { ...j, input
   ok("verifyTxInclusion with H: the tampered body is not a verified inclusion", caught.included === false && /signature root/.test(caught.reason ?? ""));
   ok("paired: the honest body is a verified inclusion", honest.included === true && honest.trustLevel === "verified-inclusion");
   ok("without H the tampered body is a verified inclusion, carrying the served signature", before.included === true && before.tx?.inputs[0]?.script_sig.endsWith("ab") === true);
+}
+
+console.log("csd-codec's PQ_HEIGHT and KEY_RECORDS_FROM, the one home of H and K once named:");
+{
+  const g = block(coinbase(areaOf(BH, honestRoot)));
+  ok("they are a pair every reader takes: the light client, the key-record fold and the block bind",
+    errOf(() => new LightClient({ pqHeight: PQ_HEIGHT })) === "" &&
+    errOf(() => applyKeyRecords(emptyKeyRecordState(), [], { keyRecordsFrom: KEY_RECORDS_FROM, pqHeight: PQ_HEIGHT })) === "" &&
+    errOf(() => bindBlockTxs(g.json, g.verified, PQ_HEIGHT)) === "");
 }
 
 console.log(`\n${fail === 0 ? "ALL PASS" : "FAILURES"}: ${pass} passed, ${fail} failed`);
