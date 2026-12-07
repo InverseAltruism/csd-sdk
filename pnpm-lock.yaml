@@ -167,6 +167,9 @@ importers:
       '@inversealtruism/csd-codec':
         specifier: workspace:*
         version: link:../codec
+      '@inversealtruism/csd-crypto':
+        specifier: workspace:*
+        version: link:../crypto
       '@noble/curves':
         specifier: 2.4.0
         version: 2.4.0
@@ -177,12 +180,12 @@ importers:
         specifier: 0.7.1
         version: 0.7.1
     devDependencies:
-      '@inversealtruism/csd-crypto':
-        specifier: workspace:*
-        version: link:../crypto
       '@inversealtruism/csd-siwc':
         specifier: workspace:*
         version: link:../siwc
+      '@inversealtruism/csd-tx':
+        specifier: workspace:*
+        version: link:../tx
       '@inversealtruism/csd-vectors':
         specifier: workspace:*
         version: link:../vectors

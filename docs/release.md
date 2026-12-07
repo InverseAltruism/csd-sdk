@@ -110,7 +110,9 @@ window.
 
 ## csd-slh's release gate
 
-csd-slh signs with keys that will hold coins, so its window adds three steps, each run from the release worktree:
+csd-slh signs with keys that will hold coins. Its first publish waits until its code has been read independently by
+models of three vendors with no high or medium finding left open; that condition is checked by the maintainer and is
+not a script. Every window of it then adds three steps, each run from the release worktree:
 
 1. `node conformance/gen-fips205-vectors.mjs --check` (needs cargo; it builds `conformance/fips205-kat` offline from
    its committed `Cargo.lock`, which must pin fips205 0.5.0 with the node's crate checksum) prints that

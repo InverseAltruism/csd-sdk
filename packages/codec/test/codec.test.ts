@@ -11,7 +11,12 @@ import {
   KEY_RECORD_DOMAIN, KEY_RECORD_URI, KEY_RECORD_EXPIRY_MAX, KEY_COMMIT_TAG, hx, u64, utf8ToBytes,
   wtxid, sigTreeRoot, sigTreeRootOfEntries, sha256d, HEADER_VERSION_PQ, MAX_FUTURE_DRIFT_SECS_PQ, COINBASE_VERSION_PQ, COINBASE_FIXED_BYTES_PQ,
   MAX_COINBASE_SCRIPTSIG_BYTES_PQ, PQ_HEIGHT, KEY_RECORDS_FROM, SLH_SIGNIN_CONTEXT, type Tx,
+  TX_VERSION, MIN_OUTPUT_VALUE, MIN_FEE_TX, MIN_FEE_PER_BYTE, MIN_FEE_PROPOSE, MIN_FEE_ATTEST, COINBASE_MATURITY, SCRIPTSIG_SAME_BYTES,
+  MAX_TX_BYTES, MAX_TX_INPUTS, MAX_TX_OUTPUTS, MAX_DOMAIN_BYTES, MAX_URI_BYTES, MAX_BLOCK_BYTES, MAX_BLOCK_BYTES_PQ,
+  MAX_BLOCK_BYTES_WITHOUT_SIGNATURES_PQ, deserializeBlock, blockBytesWithoutSignatures, concatBytes, rustTrim, isBytes, isBytesOf, isNewSigArea,
 } from "../src/index.js";
+import { Buffer } from "node:buffer";
+import { runInNewContext } from "node:vm";
 import { sha256 } from "@noble/hashes/sha256";
 import { GOLDEN_HEADER, GOLDEN_TX, GOLDEN_POW, GOLDEN_GENESIS, TX_VECTORS, HEADER_VECTORS, LIVE_BLOCKS, KEY_RECORD_FIXED, KEY_RECORD_BINDING_TX, KEY_RECORD_KEYS, KEY_RECORD_NEW_FORM_SIG, SIG_TREE_RFC9162, PQ_BLOCK_PARAMS } from "@inversealtruism/csd-vectors";
 
@@ -288,6 +293,96 @@ eq("epochOf(V29 = 88,000) floors to 2,933", epochOf(88_000), 2_933);
   const k = KEY_RECORDS_FROM as number | null, h = PQ_HEIGHT as number | null;
   ok("K and H are named together (a node reports K only with H): both null, or K a height above 0 at or below H",
     (k === null) === (h === null) && (k === null || (isHeight(k) && k > 0 && isHeight(h) && k <= h)));
+}
+
+// The node's values at adb01e2, src/params/mod.rs: MAX_TX_BYTES :30, MAX_TX_INPUTS :31, MAX_TX_OUTPUTS :32,
+// MAX_SCRIPTSIG_BYTES :33, MAX_DOMAIN_BYTES :34, MAX_URI_BYTES :35, MAX_BLOCK_BYTES :39, MIN_FEE_PROPOSE :105,
+// MIN_FEE_ATTEST :106, SCRIPTSIG_NEW_BYTES :167, COINBASE_MATURITY :177, MIN_FEE_TX :195, MIN_FEE_PER_BYTE :196,
+// MIN_OUTPUT_VALUE :197, TX_VERSION :200, MAX_BLOCK_BYTES_PQ :329, MAX_BLOCK_BYTES_WITHOUT_SIGNATURES_PQ :346; the
+// single byte of the same form, src/state/utxo.rs:798 (validate_tx_structure_noncoinbase).
+{
+  const ok = (n: string, c: boolean) => eq(n, c, true);
+  ok("the transaction limits: 100,000 bytes, 512 inputs, 512 outputs; a topic 128 bytes, a text 512",
+    MAX_TX_BYTES === 100_000 && MAX_TX_INPUTS === 512 && MAX_TX_OUTPUTS === 512 && MAX_DOMAIN_BYTES === 128 && MAX_URI_BYTES === 512);
+  ok("the signature areas' lengths: 99, 7,889 and 1", SCRIPTSIG_OLD_BYTES === 99 && SCRIPTSIG_NEW_BYTES === 7_889 && SCRIPTSIG_SAME_BYTES === 1);
+  ok("the fee floors before H: 25,000,000 a record, 5,000,000 an attestation", MIN_FEE_PROPOSE === 25_000_000 && MIN_FEE_ATTEST === 5_000_000);
+  ok("from H: version 1, outputs of 10,000 at least, a fee of 10,000 and 1 a byte at least, a reward's wait of 100 blocks",
+    TX_VERSION === 1 && MIN_OUTPUT_VALUE === 10_000 && MIN_FEE_TX === 10_000 && MIN_FEE_PER_BYTE === 1 && COINBASE_MATURITY === 100);
+  ok("the block limits: 2 MiB before H, 8 MiB from H with 2 MiB of it outside signatures",
+    MAX_BLOCK_BYTES === 2_097_152 && MAX_BLOCK_BYTES_PQ === 8_388_608 && MAX_BLOCK_BYTES_WITHOUT_SIGNATURES_PQ === 2_097_152);
+}
+
+// rustTrim: the node's str::trim, Unicode White_Space, which JS String#trim does not match.
+eq("rustTrim strips tab, NEL, NBSP and U+3000 and keeps U+FEFF and U+200B", ["\t a \u0085", "\u00a0\u3000b", "\ufeff", "\u200b"].map(rustTrim), ["a", "b", "\ufeff", "\u200b"]);
+
+// A block from its consensus bytes, and its size without signatures.
+{
+  const ok = (n: string, c: boolean) => eq(n, c, true);
+  const throws = (f: () => unknown) => { try { f(); return false; } catch { return true; } };
+  const header = HEADER_VECTORS[0]!.header;
+  const cb: Tx = { version: 1, inputs: [{ prevTxid: COINBASE_TXID, vout: COINBASE_VOUT, scriptSig: hx(new Uint8Array(45).fill(7)) }], outputs: [{ value: 50n, scriptPubkey: "0x" + "01".repeat(20) }], locktime: 9, app: { type: "None" } };
+  const spend: Tx = { version: 1, inputs: [
+    { prevTxid: "0x" + "aa".repeat(32), vout: 0, scriptSig: hx(new Uint8Array(SCRIPTSIG_NEW_BYTES).fill(1)) },
+    { prevTxid: "0x" + "aa".repeat(32), vout: 1, scriptSig: "0x02" },
+  ], outputs: [{ value: 10_000n, scriptPubkey: "0x" + "02".repeat(20) }], locktime: 0, app: { type: "None" } };
+  const blockBytes = (txs: Tx[]) => concatBytes(serializeHeader(header), u64(txs.length), ...txs.map(serialize));
+  const bytes = blockBytes([cb, spend, GOLDEN_TX.tx]);
+  const block = deserializeBlock(bytes);
+  ok("a block decodes to its header and its transactions, each re-encoding to its bytes",
+    hx(serializeHeader(block.header)) === hx(serializeHeader(header)) && block.txs.length === 3 &&
+    block.txs.every((t, i) => hx(serialize(t)) === hx(serialize([cb, spend, GOLDEN_TX.tx][i]!))));
+  const sigs = SCRIPTSIG_NEW_BYTES + 1 + hb(GOLDEN_TX.tx.inputs[0]!.scriptSig).length;
+  ok("its size without signatures: every area of every transaction after the coinbase taken away, the coinbase's kept",
+    blockBytesWithoutSignatures(block, bytes.length) === bytes.length - sigs);
+  ok("a block of its coinbase alone loses nothing", blockBytesWithoutSignatures(deserializeBlock(blockBytes([cb])), blockBytes([cb]).length) === blockBytes([cb]).length);
+  ok("a size below the signature bytes is refused", throws(() => blockBytesWithoutSignatures(block, sigs - 1)) && throws(() => blockBytesWithoutSignatures(block, 1.5)));
+  ok("a trailing byte or a missing one is refused", throws(() => deserializeBlock(concatBytes(bytes, new Uint8Array(1)))) && throws(() => deserializeBlock(bytes.subarray(0, bytes.length - 1))));
+  const forged = concatBytes(serializeHeader(header), u64(2n ** 40n), serialize(cb));
+  const t0 = Date.now();
+  ok("a count of 2^40 over one transaction's bytes ends at the end of the bytes", throws(() => deserializeBlock(forged)) && Date.now() - t0 < 1_000);
+  const big: Tx = { ...spend, inputs: [{ ...spend.inputs[0]!, scriptSig: hx(new Uint8Array(MAX_TX_BYTES)) }] };
+  ok("a transaction over MAX_TX_BYTES decodes inside a block, as in the node, and alone it is refused",
+    deserializeBlock(blockBytes([cb, big])).txs[1]!.inputs[0]!.scriptSig.length === 2 + 2 * MAX_TX_BYTES && throws(() => deserialize(serialize(big))));
+  const wide: Tx = { ...spend, outputs: Array.from({ length: MAX_TX_OUTPUTS + 1 }, () => spend.outputs[0]!) };
+  ok("so does one of MAX_TX_OUTPUTS + 1 outputs", deserializeBlock(blockBytes([cb, wide])).txs[1]!.outputs.length === MAX_TX_OUTPUTS + 1 && throws(() => deserialize(serialize(wide))));
+  const many: Tx = { ...spend, inputs: Array.from({ length: MAX_TX_INPUTS + 1 }, (_, n) => ({ ...spend.inputs[0]!, vout: n })) };
+  ok("and one of MAX_TX_INPUTS + 1 inputs, which deserialize refuses", deserializeBlock(blockBytes([cb, many])).txs[1]!.inputs.length === MAX_TX_INPUTS + 1 && throws(() => deserialize(serialize(many))));
+}
+
+console.log("isBytes and isBytesOf (a Uint8Array from any realm, nothing else, never a throw):");
+{
+  const ok = (n: string, c: boolean) => eq(n, c, true);
+  const calm = (f: () => boolean): boolean | "threw" => { try { return f(); } catch { return "threw"; } };
+  const foreignU8 = runInNewContext("new Uint8Array(32)") as Uint8Array;
+  const foreignSub = runInNewContext("class Sub extends Uint8Array {}; new Sub(32)") as Uint8Array;
+  const noCtor = runInNewContext("new Uint8Array(32)") as Uint8Array;
+  Object.defineProperty(noCtor, "constructor", { value: null });
+  const longer = new Uint8Array(48);
+  Object.defineProperty(longer, "length", { value: 32 });
+  ok("a Uint8Array, a Buffer, another realm's Uint8Array, its subclass, and one whose constructor is null: bytes of their length",
+    [new Uint8Array(32), Buffer.alloc(32), foreignU8, foreignSub, noCtor].every((b) => calm(() => isBytesOf(b, 32)) === true));
+  ok("paired: each at another length is refused", calm(() => !isBytesOf(new Uint8Array(31), 32) && !isBytesOf(Buffer.alloc(33), 32) &&
+    !isBytesOf(foreignU8, 31) && !isBytesOf(foreignSub, 33) && !isBytesOf(noCtor, 31)) === true);
+  const named = (b: object) => Object.defineProperty(Object.defineProperty(b, "constructor", { value: { name: "Uint8Array" } }), "BYTES_PER_ELEMENT", { value: 1 });
+  const dvNoCtor = Object.defineProperty(new DataView(new ArrayBuffer(32)), "constructor", { value: undefined });
+  const lookalikes: unknown[] = [
+    new Uint16Array(32), new Int8Array(32), new Uint8ClampedArray(32), new DataView(new ArrayBuffer(32)), runInNewContext("new Uint16Array(32)"),
+    named(new Uint16Array(32)), named(new Int8Array(32)), named(new Uint8ClampedArray(32)), dvNoCtor,
+    Object.defineProperty(new Uint16Array(32), Symbol.toStringTag, { value: "Uint8Array" }),
+    { constructor: { name: "Uint8Array" }, length: 32, BYTES_PER_ELEMENT: 1 }, new Proxy(new Uint8Array(32), {}), [0, 1], "00", 32, null, undefined,
+  ];
+  ok("other typed arrays and DataViews, whatever their constructor says, a plain object, a proxy, an array, a string, a number, null: refused without a throw",
+    lookalikes.every((b) => calm(() => isBytes(b)) === false && calm(() => isBytesOf(b, 32)) === false));
+  ok("a Uint8Array's own length property does not change its length", isBytesOf(longer, 48) && !isBytesOf(longer, 32));
+  const area = new Uint8Array(SCRIPTSIG_NEW_BYTES); area[0] = SCRIPTSIG_NEW_TAG;
+  const foreignArea = runInNewContext("const a = new Uint8Array(n); a[0] = t; a", { n: SCRIPTSIG_NEW_BYTES, t: SCRIPTSIG_NEW_TAG }) as Uint8Array;
+  ok("isNewSigArea: the new form's shape from this realm and another", isNewSigArea(area) && isNewSigArea(foreignArea));
+  ok("isNewSigArea: false, never a throw, for a DataView without a constructor and a Uint16Array of the same length",
+    calm(() => isNewSigArea(dvNoCtor as unknown as Uint8Array)) === false &&
+    calm(() => isNewSigArea(named(new Uint16Array(SCRIPTSIG_NEW_BYTES).fill(SCRIPTSIG_NEW_TAG)) as unknown as Uint8Array)) === false);
+  const longArea = new Uint8Array(SCRIPTSIG_NEW_BYTES + 1); longArea[0] = SCRIPTSIG_NEW_TAG;
+  Object.defineProperty(longArea, "length", { value: SCRIPTSIG_NEW_BYTES });
+  ok("isNewSigArea: one byte too long is not the new form, whatever its own length property says", isNewSigArea(longArea) === false);
 }
 
 console.log(`\n${fail === 0 ? "ALL PASS" : "FAILURES"}: ${pass} passed, ${fail} failed`);

@@ -323,13 +323,16 @@ export function rpcTxToTx(j: RpcTxJson): Tx {
  *  a forged body whose recomputed txid still matches the prevout is impossible. Fail-CLOSED: any
  *  unreachable/forged/missing source aborts. Returns the verified input total (use it to compute
  *  change from REAL values, not the reported ones). RPC-facing builders (wallet, cairn-sdk) should
- *  call this before assembling a spend; csd-tx itself is pure and cannot fetch. */
+ *  call this before assembling a spend; csd-tx itself is pure and cannot fetch. On success `owners` names the address
+ *  each input's coin pays, in input order (0x and lower case), read from the same authenticated source: csd-tx's
+ *  Verified builders refuse a signer's coin that pays another address. */
 export async function verifyInputValues(
   client: { tx(id: string): Promise<RpcTxInfo> },
   inputs: { txid: string; vout: number }[],
-): Promise<{ ok: boolean; total: number; badInput?: { txid: string; vout: number } }> {
+): Promise<{ ok: boolean; total: number; badInput?: { txid: string; vout: number }; owners?: string[] }> {
   const norm = (s: string) => String(s).toLowerCase().replace(/^0x/, "");
   let total = 0;
+  const owners: string[] = [];
   for (const i of inputs) {
     // M1: every failure names the offending input (`badInput`) so the caller (buildSendVerified) can
     // exclude exactly that coin and retry, instead of the whole selection being bricked by one
@@ -349,8 +352,9 @@ export async function verifyInputValues(
     if (!Number.isSafeInteger(v) || v <= 0) return { ok: false, total: 0, badInput: i };
     total += v;
     if (!Number.isSafeInteger(total)) return { ok: false, total: 0, badInput: i };
+    owners.push("0x" + norm(out.scriptPubkey));
   }
-  return { ok: true, total };
+  return { ok: true, total, owners };
 }
 
 /** Convert a node /block header JSON into the codec's BlockHeader. */
