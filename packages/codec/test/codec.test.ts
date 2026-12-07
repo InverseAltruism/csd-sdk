@@ -343,6 +343,8 @@ eq("rustTrim strips tab, NEL, NBSP and U+3000 and keeps U+FEFF and U+200B", ["\t
     deserializeBlock(blockBytes([cb, big])).txs[1]!.inputs[0]!.scriptSig.length === 2 + 2 * MAX_TX_BYTES && throws(() => deserialize(serialize(big))));
   const wide: Tx = { ...spend, outputs: Array.from({ length: MAX_TX_OUTPUTS + 1 }, () => spend.outputs[0]!) };
   ok("so does one of MAX_TX_OUTPUTS + 1 outputs", deserializeBlock(blockBytes([cb, wide])).txs[1]!.outputs.length === MAX_TX_OUTPUTS + 1 && throws(() => deserialize(serialize(wide))));
+  const many: Tx = { ...spend, inputs: Array.from({ length: MAX_TX_INPUTS + 1 }, (_, n) => ({ ...spend.inputs[0]!, vout: n })) };
+  ok("and one of MAX_TX_INPUTS + 1 inputs, which deserialize refuses", deserializeBlock(blockBytes([cb, many])).txs[1]!.inputs.length === MAX_TX_INPUTS + 1 && throws(() => deserialize(serialize(many))));
 }
 
 console.log(`\n${fail === 0 ? "ALL PASS" : "FAILURES"}: ${pass} passed, ${fail} failed`);

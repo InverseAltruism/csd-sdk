@@ -81,10 +81,12 @@ node with nothing moved.
 signature in turn and the amounts, or from H every coin, the amounts and the fee floor before any signature, then
 before H the record floors, then the payload. In a block from H the node checks every signature after the block's
 other rules, so a transaction refused for a bad signature and a later rule is refused there for the later one; the
-verdict is the same. Outpoints are compared as bytes. The payload's state (a proposal's expiry, an attestation's
-proposal) and the node's relay policy (its fee rate minimum, its pool's limits) are not read. The signature areas are
-classified by `parseSigArea`, the old form checked by csd-crypto's `verifyDigest` and the new by `verifyTxDigest`; the
-constants are csd-codec's.
+verdict is the same. Outpoints are compared as bytes. Left to the caller, since the node checks them outside those
+functions: a record's `expires_epoch` against the epoch of the block it is judged for (a check that needs only the
+height, made in the node's `validate_tx_for_mempool` and in a block), an attestation's record (whether it exists and
+has not expired), and the node's relay policy (its fee rate minimum, its pool's limits). A comparison with
+`validate_tx_for_mempool` filters the first two. The signature areas are classified by `parseSigArea`, the old form
+checked by csd-crypto's `verifyDigest` and the new by `verifyTxDigest`; the constants are csd-codec's.
 
 | Code | Refused when |
 |---|---|
@@ -105,7 +107,7 @@ constants are csd-codec's.
 | `old-key-prefix` | from H, an old-form key whose first byte is not 2 or 3 |
 | `pubkey-hash-mismatch` | the key does not hash to the coin's address (the old form, or from H the new form on an address without a key record) |
 | `bad-ecdsa-signature` | the old form's signature does not verify over `sighash(tx)`, by any of the node's checks (a key that is not a curve point, high S, a wrong signature) |
-| `bad-slh-signature` | the new form's signature does not verify over `sighash(tx)` |
+| `bad-slh-signature` | the new form's signature does not verify over `sighash(tx)` (the node's library takes any 32 bytes as a key, so the node has no separate refusal for the key) |
 | `key-not-committed` | from H, the new form's key is not the one the address's key record commits to |
 | `old-form-on-bound-address` | from H, an address's first input carries 99 bytes and the address has a key record |
 | `first-input-form` | from H, an address's first input is in neither full form |
@@ -154,8 +156,10 @@ differ and verify, a signature that does not verify (a changed bit, another key'
 change of key signed by the current generation and a new address's spend by its own key.
 `verifytx.test.ts` builds, for every reason code, a transaction the node refuses for exactly that reason, and the
 honest paths before and from H (the old form; a new address's new form and byte 2; mixed addresses, a bound one in the
-new form and byte 2 between another's 99 bytes; key records on both sides of H), the node's order where two rules
-fail, and the refusals of a malformed call. `test:upstream` (opt-in, `CSD_UPSTREAM_PQ_FIXTURES` naming the node's
+new form and byte 2 between another's 99 bytes; key records on both sides of H), each limit at the value the node
+still admits (exactly `MAX_TX_BYTES`, 512 inputs, 512 outputs, sums of 2^64 - 1, two outputs of one transaction), the
+text's trim and its length in UTF-8 bytes on each side of H, the node's order where two rules fail, and the refusals
+of a malformed call. `test:upstream` (opt-in, `CSD_UPSTREAM_PQ_FIXTURES` naming the node's
 `tests/fixtures`; skipped when unset, and those files are not committed here) checks noble's values as the node reads
 them, NIST's sigVer file, the node's and the kit's new-form transactions, and `verifyTx` on them, on the node's
 refused form byte and on its mainnet transactions with the coins they spend; `test/upstream-txsigner.test.ts` makes

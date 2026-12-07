@@ -292,6 +292,70 @@ console.log("the node's order where two rules fail:");
   expect("before H, a record under its floor with an empty topic: the floor first", run(wire(cheap), BEFORE, [coin(A, 1_000_000_000n)]), "fee-below-propose-floor");
 }
 
+console.log("the rules at their edges:");
+{
+  // A later 99-byte input from H is checked as the first one is: its key's first byte, its key's hash, its signature.
+  const t2 = txOf(2, [10_000n]), old2 = oldArea(t2, PRIV_A), coinsA2 = [coin(A, 20_000n), coin(A, 20_000n)];
+  const prefix1 = old2.slice(); prefix1[66] = 1;
+  expect("from H, the old form, then 99 bytes of the old layout with a bit of its signature flipped", run(wire(withAreas(t2, [old2, flip(old2, 10)])), FROM_H, coinsA2), "bad-ecdsa-signature");
+  expect("from H, the old form, then 99 bytes whose key begins with the byte 1", run(wire(withAreas(t2, [old2, prefix1])), FROM_H, coinsA2), "old-key-prefix");
+  expect("from H, the old form, then B's 99 bytes on A's coin", run(wire(withAreas(t2, [old2, oldArea(t2, PRIV_B)])), FROM_H, coinsA2), "pubkey-hash-mismatch");
+  // The key's first byte is read before its hash: a key beginning with 1 on a coin of an address it does not hash to.
+  const one = oldArea(txOf(1, [90_000n]), PRIV_A); one[66] = 1;
+  expect("from H, a key beginning with the byte 1 on the coin of an address it does not hash to", run(wire(withAreas(txOf(1, [90_000n]), [one])), FROM_H, [coin(A, 100_000n)]), "old-key-prefix");
+  // An outpoint is the transaction and the output: two outputs of one transaction are two coins.
+  const X = "0x" + "ab".repeat(32);
+  const twoOuts = signedOld({ ...txOf(1, [30_000n]), inputs: [{ prevTxid: X, vout: 0, scriptSig: "0x" }, { prevTxid: X, vout: 1, scriptSig: "0x" }] }, PRIV_A);
+  expect("before H, outputs 0 and 1 of one transaction", run(wire(twoOuts), BEFORE, [coin(A, 20_000n), coin(A, 20_000n)]), 10_000n);
+  expect("from H, the same", run(wire(twoOuts), FROM_H, [coin(A, 20_000n), coin(A, 20_000n)]), 10_000n);
+  expect("from H, version 0", run(wire(signedOld(txOf(1, [90_000n], NONE, 0), PRIV_A)), FROM_H, [coin(A, 100_000n)]), "version");
+}
+{
+  // The text: from H it is empty only with no bytes; before H blank after the node's str::trim, which is not JavaScript's.
+  const at = (app: App, side: At) => {
+    const fee = side === BEFORE ? BigInt(MIN_FEE_PROPOSE) : 100_000n;
+    return run(wire(signedOld(txOf(1, [1_000_000_000n - fee], app), PRIV_A)), side, [coin(A, 1_000_000_000n)]);
+  };
+  const okBefore = BigInt(MIN_FEE_PROPOSE), okFrom = 100_000n;
+  expect("from H, a text of one space", at(propose({ uri: " " }), FROM_H), okFrom);
+  expect("from H, a text of one tab", at(propose({ uri: "\t" }), FROM_H), okFrom);
+  expect("before H, a text of U+FEFF only, which str::trim keeps and String.prototype.trim drops", at(propose({ uri: "\uFEFF" }), BEFORE), okBefore);
+  expect("before H, a text of U+0085 only, which str::trim drops and String.prototype.trim keeps", at(propose({ uri: "\u0085" }), BEFORE), "uri-empty");
+  // The text's length is its UTF-8 bytes: 257 characters of two bytes each are 514 bytes.
+  for (const side of [BEFORE, FROM_H]) {
+    const name = side === BEFORE ? "before H" : "from H", fine = side === BEFORE ? okBefore : okFrom;
+    expect(`${name}, a text of 257 two-byte characters (514 bytes)`, at(propose({ uri: "é".repeat(257) }), side), "uri-too-long");
+    expect(`${name}, a text of 256 two-byte characters (512 bytes)`, at(propose({ uri: "é".repeat(256) }), side), fine);
+  }
+}
+{
+  // Each limit is a ceiling the node admits: exactly MAX_TX_BYTES, 512 inputs, 512 outputs, sums of 2^64 - 1.
+  const U64 = (1n << 64n) - 1n, half = 1n << 63n;
+  const sums = signedOld(txOf(2, [half, half - 1n]), PRIV_A);
+  expect("before H, inputs and outputs each summing to 2^64 - 1", run(wire(sums), BEFORE, [coin(A, half), coin(A, half - 1n)]), 0n);
+  const inMax = signedOld(txOf(2, [half, half - 1n - 10_000n]), PRIV_A);
+  expect("from H, inputs summing to 2^64 - 1", run(wire(inMax), FROM_H, [coin(A, half), coin(A, U64 - half)]), 10_000n);
+  const ins512 = signedOld(txOf(512, [1_000_000n]), PRIV_A), size512 = BigInt(serialize(ins512).length);
+  expect("from H, 512 inputs of one address", run(wire(ins512), FROM_H, Array.from({ length: 512 }, (_, n) => coin(A, n === 0 ? 1_000_000n + size512 : 0n))), size512);
+  const outs512 = signedOld(txOf(1, Array.from({ length: 512 }, () => BigInt(MIN_OUTPUT_VALUE))), PRIV_A);
+  expect("from H, 512 outputs of MIN_OUTPUT_VALUE", run(wire(outs512), FROM_H, [coin(A, 512n * BigInt(MIN_OUTPUT_VALUE) + 100_000n)]), 100_000n);
+  // MAX_TX_BYTES exactly: the new forms of N1 and of K2's new address on inputs 0 and 1, then A's 99 bytes on `k`
+  // inputs, outputs and a record's text filling the rest to the byte.
+  const k = 500, N2 = newAddress(hx(K2.publicKey));
+  const shape = (m: number, uri: string) => txOf(2 + k, Array.from({ length: m }, () => BigInt(MIN_OUTPUT_VALUE)), propose({ uri }));
+  const placeholders = (t: Tx) => withAreas(t, [fill(SCRIPTSIG_NEW_BYTES, 1), fill(SCRIPTSIG_NEW_BYTES, 1), ...Array.from({ length: k }, () => fill(99, 64))]);
+  let body: Tx | null = null;
+  for (let m = 1; m <= 512 && !body; m++) {
+    const rest = 100_000 - serialize(placeholders(shape(m, ""))).length;
+    if (rest >= 1 && rest <= 512) body = shape(m, "a".repeat(rest));
+  }
+  ok("a body of exactly MAX_TX_BYTES signed is found", body !== null && serialize(placeholders(body)).length === 100_000);
+  const old = oldArea(body!, PRIV_A), full = withAreas(body!, [slhArea(body!, K1), slhArea(body!, K2), ...Array.from({ length: k }, () => old)]);
+  const outSum = full.outputs.reduce((x, o) => x + BigInt(o.value), 0n);
+  ok("signed, it is MAX_TX_BYTES bytes", serialize(full).length === 100_000);
+  expect("from H, a transaction of exactly MAX_TX_BYTES paying one a byte", run(wire(full), FROM_H, [coin(N1, outSum + 100_000n), coin(N2, 0n), ...Array.from({ length: k }, () => coin(A, 0n))]), 100_000n);
+}
+
 console.log("a call no node is asked: refused with a throw");
 {
   const t = signedOld(txOf(1, [90_000n]), PRIV_A), c = [coin(A, 100_000n)];

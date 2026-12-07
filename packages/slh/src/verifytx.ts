@@ -1,6 +1,8 @@
 // The node's transaction rules as a pure verifier: what mempool admission decides with state/utxo.rs
 // (validate_tx_structure_noncoinbase, validate_tx_inputs_outputs before H or check_inputs_pq from H, enforce_app_fee_floor,
-// validate_app_sanity), in its order, one reason per refusal. Payload state (a proposal's expiry) is not read here.
+// validate_app_sanity), in its order, one reason per refusal. Left to the caller: a record's expires_epoch against the
+// block's epoch (it needs only the height) and an attestation's record, both outside those functions, so a comparison
+// with the node's validate_tx_for_mempool filters them.
 import {
   COINBASE_MATURITY, KEY_RECORD_DOMAIN, MAX_DOMAIN_BYTES, MAX_TX_BYTES, MAX_TX_INPUTS, MAX_TX_OUTPUTS, MAX_URI_BYTES, MIN_FEE_ATTEST,
   MIN_FEE_PER_BYTE, MIN_FEE_PROPOSE, MIN_FEE_TX, MIN_OUTPUT_VALUE, SCRIPTSIG_NEW_BYTES, SCRIPTSIG_OLD_BYTES, SCRIPTSIG_OLD_TAG,
