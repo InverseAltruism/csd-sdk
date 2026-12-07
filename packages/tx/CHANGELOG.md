@@ -1,15 +1,5 @@
 # Changelog
 
-## 0.1.28 (unreleased)
-
-- Every builder and `signTx` sign through a signer: `priv` as before, or `signer`, a new `TxSigner`
-  `{ addr, signInputs(digest, inputs) }` (exactly one of the two; `SignWith` is the type). `addr` takes the change and
-  is an input, never derived from a key. `curveSigner(priv)` is the default signer and gives the same bytes as 0.1.27
-  for every builder (pinned by fingerprints in the test). A signer that throws, or that returns anything but one 0x-hex
-  area per input, makes the builder return `ok: false` with nothing signed; `signTx` throws.
-- `buildKeyRecordVerified` takes the signer as well, so a change of key from the post-quantum height is signed by the
-  current key through csd-slh's `slhTxSigner`.
-
 ## 0.1.27 (unreleased)
 
 - New `keyRecordTiming(next)`: the check `buildKeyRecordVerified` makes before it selects a coin, exported for a
@@ -19,6 +9,15 @@
   block's epoch plus `KEY_RECORD_EXPIRY_EPOCHS` (24, about a day), so a record does not stay valid long after it was
   signed; a bound key never expires. A given expiry below the next block's epoch is now
   refused, as the node refuses it; up to `KEY_RECORD_EXPIRY_MAX` stays allowed.
+- Every builder and `signTx` sign through a signer: `priv` as before, or `signer`, a new `TxSigner`
+  `{ addr, signInputs(digest, inputs) }` (exactly one of the two; `SignWith` is the type). `addr` takes the change and
+  is an input, never derived from a key. `curveSigner(priv)` is the default signer and gives the same bytes as the
+  builders made before it, for every builder (pinned by fingerprints in the test). A signer that throws, or that
+  returns anything but one 0x-hex area per input, makes the builder return `ok: false` with nothing signed; `signTx`
+  throws. A builder given neither `priv` nor `signer` returns `ok: false` where it threw before; a bad `priv` still
+  throws.
+- `buildKeyRecordVerified` takes the signer as well, so a change of key from the post-quantum height is signed by the
+  current key through csd-slh's `slhTxSigner`.
 - Pins `@inversealtruism/csd-codec` 0.1.21 and `@inversealtruism/csd-crypto` 0.1.24.
 
 ## 0.1.26 (unreleased)

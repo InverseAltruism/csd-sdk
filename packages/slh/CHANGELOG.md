@@ -1,13 +1,5 @@
 # Changelog
 
-## 0.1.1 (unreleased)
-
-- `slhTxSigner(key, addr)`: the transaction signer csd-tx 0.1.28's builders and `signTx` take as `signer`. The new form
-  on the first input of the address and the single byte 2 on every later one, hedged under `csd/tx/v1`, each signature
-  verified under the key before it is returned; the address is an input, never derived from the key. Pinned by
-  section 4 of the key-record set and, opt-in, by the kit's transaction from the node's fixtures, made again byte for
-  byte.
-
 ## 0.1.0
 
 - First version, unreleased; no longer marked private, published once the reads and checks its README names pass. `slhKeygen` (48 bytes to the SLH-DSA-SHA2-128s key pair), `signTxDigest` (pure FIPS 205
@@ -22,3 +14,8 @@
   `csd/siwc/v1` (csd-codec `SLH_SIGNIN_CONTEXT`), the verifier csd-siwc's `verifySiwcWithKeyRecord` takes.
 - NIST's ACVP known answers for SLH-DSA-SHA2-128s (keyGen, sigGen and sigVer of the pure interface, and signatures of
   the other two modes refused), through the one pure signer and verifier every signing function calls.
+- `slhTxSigner(key, addr)`: the transaction signer csd-tx 0.1.27's builders and `signTx` take as `signer`. The new form
+  on the first input of the address and the single byte 2 on every later one, hedged under `csd/tx/v1`, each signature
+  verified under the key before it is returned; the address is an input, never derived from the key. Pinned by
+  section 4 of the key-record set and, opt-in, by the kit's transaction from the node's fixtures, made again byte for
+  byte.

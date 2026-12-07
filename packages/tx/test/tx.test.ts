@@ -316,7 +316,7 @@ console.log("\nkeyRecordTiming, the check a wallet that assembles its own record
 
 // Every builder signs through a TxSigner. The curve signer of `priv` is the default, and its bytes are the ones the
 // builders made before the callback existed: the fingerprints below (sha256d of the signed bytes) were taken from
-// csd-tx 0.1.27 on these inputs, and an explicit curveSigner gives the same.
+// csd-tx before the callback (commit 964c2df) on these inputs, and an explicit curveSigner gives the same.
 console.log("\nthe signer callback:");
 {
   const coins: Utxo[] = [
@@ -342,7 +342,7 @@ console.log("\nthe signer callback:");
   ];
   for (const [name, want, build] of builds) {
     const byPriv = await build({ priv: PRIV }), bySigner = await build({ signer: curveSigner(PRIV) });
-    ok(`${name}: priv signs the bytes of 0.1.27, and curveSigner(priv) the same`, byPriv.ok && fp(byPriv) === want && bySigner.ok && fp(bySigner) === want);
+    ok(`${name}: priv signs the bytes of before the callback, and curveSigner(priv) the same`, byPriv.ok && fp(byPriv) === want && bySigner.ok && fp(bySigner) === want);
   }
 
   // A signer of another address: its address takes the change, its areas go on the inputs in order, and it is asked

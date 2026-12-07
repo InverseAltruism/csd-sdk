@@ -59,11 +59,11 @@ change adds a feature the audit fuel does not exercise, extend the fuel first (s
 
 ## History
 
-## csd-tx 0.1.28, csd-slh 0.1.1 (2026-12-07, Plan 94 C9; unreleased; no byte of an existing builder changes; the new form is dormant while H is null) - the signer callback
+## csd-tx 0.1.27, csd-slh 0.1.0 (2026-12-07, Plan 94 C9, with wave 2's versions; unreleased; no byte of an existing builder changes; the new form is dormant while H is null) - the signer callback
 
 csd-tx's builders and `signTx` sign through a `TxSigner` `{ addr, signInputs(digest, inputs) }`. The curve signer of
-`priv` stays the default and makes the bytes of csd-tx 0.1.27 for every builder: the test pins sha256d of each
-builder's signed bytes as 0.1.27 made them, and the frozen 279-byte key record of the key-record set. The signer's
+`priv` stays the default and makes the bytes the builders made before the callback: the test pins sha256d of each
+builder's signed bytes as they were made before it, and the frozen 279-byte key record of the key-record set. The signer's
 address takes the change and is an input, never derived from a key, since a bound address signs with a key that does
 not hash to it. csd-slh's `slhTxSigner(key, addr)` writes the areas the node requires from H for one address's inputs
 (upstream `state/utxo.rs`, `check_inputs_pq`): the new form `[1][pub32][sig]` on the first input and the single byte 2
