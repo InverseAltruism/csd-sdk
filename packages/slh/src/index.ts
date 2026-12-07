@@ -4,3 +4,4 @@ export { slhKeygen, signTxDigest, verifyTxDigest, signSignInDigest, verifySignIn
 export { newSigArea, parseSigArea, sameSigArea, type SigArea } from "./sigarea.js";
 export { deriveKey, deriveSecret, signingSeed, KIND_ADDRESS, KIND_NEW_ADDRESS, type KeySlot } from "./derive.js";
 export { slhTxSigner, type SlhTxSigner } from "./txsigner.js";
+export { verifyTx, TX_REFUSALS, type SpentCoin, type TxRefusal, type TxVerdict, type VerifyTxContext } from "./verifytx.js";

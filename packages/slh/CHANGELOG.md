@@ -13,6 +13,10 @@
   own post-quantum fixture files read from a local checkout.
 - `signSignInDigest` and `verifySignInDigest`: sign-in signatures over csd-siwc's digest under their own context,
   `csd/siwc/v1` (csd-codec `SLH_SIGNIN_CONTEXT`), the verifier csd-siwc's `verifySiwcWithKeyRecord` takes.
+- `verifyTx(tx, ctx)` and `TX_REFUSALS`: the node's transaction rules as a pure verifier (mempool admission's
+  structure, coins, fee floors, signature forms by address and payload rules, before and from H, in the node's order),
+  `{ ok: true, fee }` or `{ ok: false, code }` with one code per refusal the node makes. csd-slh now depends on
+  csd-crypto for the old form's check and the addresses.
 - NIST's ACVP known answers for SLH-DSA-SHA2-128s (keyGen, sigGen and sigVer of the pure interface, and signatures of
   the other two modes refused), through the one pure signer and verifier every signing function calls.
 - `slhTxSigner(key, addr)`: the transaction signer csd-tx 0.1.27's builders and `signTx` take as `signer`. The new form

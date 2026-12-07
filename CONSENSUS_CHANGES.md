@@ -75,6 +75,26 @@ With a signer, csd-tx's Verified builders spend only coins that pay the signer's
 0.1.23's `verifyInputValues` now names from each authenticated source transaction (no other change to it); the pure
 builders keep `priv` alone.
 
+## csd-slh 0.1.0, csd-codec 0.1.21 (2026-12-07; unreleased; no byte, verdict or replay changes) - verifyTx, the node's transaction rules
+
+A second implementation of the node's verdict on a transaction (upstream's rules at `adb01e2`, state/utxo.rs), so that
+a differential test can compare whole-transaction verdicts and reasons with the node's.
+
+- csd-slh `verifyTx(tx, ctx)`: what the node's mempool admission decides with `validate_tx_structure_noncoinbase`,
+  `validate_tx_inputs_outputs` (before H), `check_inputs_pq` (from H), `enforce_app_fee_floor` and
+  `validate_app_sanity`, in the node's order (from H every coin and the fee floor before any signature), from the coins
+  the inputs spend and the addresses' key record commitments. `{ ok: true, fee }` or `{ ok: false, code }`, the code
+  from `TX_REFUSALS`, one per refusal the node makes. A block from H checks signatures after its other rules, so where
+  a signature and a later rule both fail the block names the later one; the verdict is the same. Signature areas are
+  classified by `parseSigArea`; the old form goes through csd-crypto (`verifyDigest`, the addresses), so csd-slh now
+  depends on csd-crypto.
+- csd-codec: the node's constants those rules read, each pinned against the node's params in the codec test:
+  `TX_VERSION` (1), `MIN_OUTPUT_VALUE` (10,000), `MIN_FEE_TX` (10,000), `MIN_FEE_PER_BYTE` (1), `COINBASE_MATURITY`
+  (100), `SCRIPTSIG_SAME_BYTES` (1), `MAX_BLOCK_BYTES` (2,097,152) and `MAX_BLOCK_BYTES_WITHOUT_SIGNATURES_PQ`
+  (2,097,152); `keyRecordCommitment`, moved from csd-light (which re-exports it); `rustTrim`, moved from csd-crypto;
+  `deserializeBlock`, a block from its consensus bytes with no size or count limit, as the node decodes one; and
+  `blockBytesWithoutSignatures`, the node's measure of a block from H, the coinbase kept whole.
+
 ## csd-codec 0.1.21, csd-light 0.1.30, csd-crypto 0.1.24, cairnx-replica 0.2.5, csd-vectors 0.1.19 (2026-12-07, Plan 94 wave 2; unreleased; dormant while H is null) - the light client's rules of H
 
 What a light client checks of the node's post-quantum height H (upstream's rule at `adb01e2`): every rule below

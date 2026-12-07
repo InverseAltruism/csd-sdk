@@ -1,8 +1,10 @@
 // The reader's fold of key records (the node's post-quantum rule): which key commitment each address is bound to after
 // a run of mined transactions. It mirrors the node's apply_key_record (compute-substrate src/state/keys.rs); it is the
 // reader's account of the chain, not the node's: the node decides spending from its own state.
-import { hbFixed, hx, isHeight, KEY_RECORD_DOMAIN, KEY_RECORD_EXPIRY_MAX, KEY_RECORD_URI, txid, type Tx } from "@inversealtruism/csd-codec";
+import { isHeight, keyRecordCommitment, txid, type Tx } from "@inversealtruism/csd-codec";
 import { ADDR } from "./bind.js";
+
+export { keyRecordCommitment };
 
 /** Where a transaction sits: its block's height and its position in the block (the coinbase is 0). */
 export interface KeyRecordPosition { readonly height: number; readonly pos: number }
@@ -25,18 +27,6 @@ export interface KeyRecordRules { readonly keyRecordsFrom: number | null; readon
 
 /** A state with no binding, before any transaction. */
 export const emptyKeyRecordState = (): KeyRecordState => ({ keys: new Map(), last: null });
-
-const expiryFits = (e: unknown): boolean =>
-  typeof e === "bigint" ? e >= 0n && e <= BigInt(KEY_RECORD_EXPIRY_MAX) : isHeight(e) && e <= KEY_RECORD_EXPIRY_MAX;
-
-/** The commitment `tx` names when its payload is exactly a key record (a Propose in KEY_RECORD_DOMAIN whose uri is
- *  exactly KEY_RECORD_URI and whose expiry is an integer from 0 to KEY_RECORD_EXPIRY_MAX), lowercase with 0x; else
- *  null. Throws on a payload_hash that is not 32 bytes of hex, which the codec cannot encode. */
-export function keyRecordCommitment(tx: Tx): string | null {
-  const app = tx.app;
-  if (app.type !== "Propose" || app.domain !== KEY_RECORD_DOMAIN || app.uri !== KEY_RECORD_URI || !expiryFits(app.expiresEpoch)) return null;
-  return hx(hbFixed(app.payloadHash, 32));
-}
 
 /** Throws unless `rules` are a pair a node build can have: each a height or null, a named K above 0, a named H with a
  *  named K, and K at most H. */

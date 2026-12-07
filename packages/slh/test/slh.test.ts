@@ -116,7 +116,7 @@ for (const [name, d, s, p] of cases) {
 
 console.log("the package root:");
 ok("exports exactly the public API, and not the deterministic signer",
-  JSON.stringify(Object.keys(root).sort()) === JSON.stringify(["KIND_ADDRESS", "KIND_NEW_ADDRESS", "SLH_SECRET_BYTES", "SLH_SEED_BYTES", "deriveKey", "deriveSecret", "newSigArea", "parseSigArea", "sameSigArea", "signSignInDigest", "signTxDigest", "signingSeed", "slhKeygen", "slhTxSigner", "verifySignInDigest", "verifyTxDigest"]));
+  JSON.stringify(Object.keys(root).sort()) === JSON.stringify(["KIND_ADDRESS", "KIND_NEW_ADDRESS", "SLH_SECRET_BYTES", "SLH_SEED_BYTES", "TX_REFUSALS", "deriveKey", "deriveSecret", "newSigArea", "parseSigArea", "sameSigArea", "signSignInDigest", "signTxDigest", "signingSeed", "slhKeygen", "slhTxSigner", "verifySignInDigest", "verifyTx", "verifyTxDigest"]));
 ok("the seed and secret key lengths are the library's", root.SLH_SEED_BYTES === slh.lengths.seed && root.SLH_SECRET_BYTES === slh.lengths.secretKey);
 
 console.log(`\n${fail === 0 ? "ALL PASS" : "FAILURES"}: ${pass} passed, ${fail} failed`);

@@ -39,9 +39,15 @@ export const MIN_FEE_ATTEST = 5_000_000; // 0.05 CSD
 export const MAX_TX_BYTES = 100_000; // 100 KB (node params: MAX_TX_BYTES)
 export const MAX_TX_INPUTS = 512;
 export const MAX_TX_OUTPUTS = 512;
+/** The largest block the node takes before the post-quantum height H, consensus bytes (node params: MAX_BLOCK_BYTES). */
+export const MAX_BLOCK_BYTES = 2 * 1024 * 1024;
 /** The largest block the node takes from the post-quantum height H, consensus bytes (node params: MAX_BLOCK_BYTES_PQ);
- *  2 MiB before H. Of it, at most 2 MiB is anything but signature areas. */
+ *  MAX_BLOCK_BYTES before H. */
 export const MAX_BLOCK_BYTES_PQ = 8 * 1024 * 1024;
+/** From H the most a block holds outside the signature areas of its transactions after the coinbase
+ *  (blockBytesWithoutSignatures): MAX_BLOCK_BYTES, so the room above it is for signatures alone (node params:
+ *  MAX_BLOCK_BYTES_WITHOUT_SIGNATURES_PQ). */
+export const MAX_BLOCK_BYTES_WITHOUT_SIGNATURES_PQ = MAX_BLOCK_BYTES;
 // App-payload byte caps the node enforces (node params/mod.rs: MAX_DOMAIN_BYTES / MAX_URI_BYTES; UTF-8
 // byte lengths, not code points). B8-sdklow: exported so builders can refuse at build time what the node
 // would reject at submit time (reject-more; a build-success/broadcast-failure is a silent trap).
@@ -80,6 +86,8 @@ export const SCRIPTSIG_OLD_PUB_TAG = 33;
 export const SCRIPTSIG_NEW_TAG = 1;
 export const SCRIPTSIG_NEW_BYTES = 1 + SLH_PUB_BYTES + SLH_SIG_BYTES; // 7,889
 export const SCRIPTSIG_SAME_TAG = 2;
+/** The same form's length: the single byte SCRIPTSIG_SAME_TAG. */
+export const SCRIPTSIG_SAME_BYTES = 1;
 /** Whether a signature area has the new form's shape: SCRIPTSIG_NEW_BYTES long, the first byte SCRIPTSIG_NEW_TAG. The
  *  shape only; whether the key and signature are valid is the node's (and csd-slh's) check. */
 export const isNewSigArea = (area: Uint8Array): boolean =>
@@ -96,6 +104,19 @@ export const HEADER_VERSION_PQ = 2;
 /** From H the bound on a fresh header's time: the clock plus this, or exactly its parent's time plus
  *  MIN_BLOCK_SPACING_SECS, whichever is later. MAX_FUTURE_DRIFT_SECS stays the bound before H and on stored headers. */
 export const MAX_FUTURE_DRIFT_SECS_PQ = 10 * 60;
+/** From H a transaction's version is exactly this (node params: TX_VERSION); before H the node does not read it. */
+export const TX_VERSION = 1;
+/** From H every new output holds at least this (node params: MIN_OUTPUT_VALUE); smaller coins that exist stay spendable. */
+export const MIN_OUTPUT_VALUE = 10_000;
+/** From H every transaction pays at least the larger of MIN_FEE_TX and MIN_FEE_PER_BYTE for each byte of its whole
+ *  consensus encoding, signature areas included, whatever it carries (node params: MIN_FEE_TX). MIN_FEE_PROPOSE and
+ *  MIN_FEE_ATTEST are the floors before H. */
+export const MIN_FEE_TX = 10_000;
+/** From H the fee floor for each byte of a transaction's whole encoding (node params: MIN_FEE_PER_BYTE). */
+export const MIN_FEE_PER_BYTE = 1;
+/** From H a block reward is spendable this many blocks after its block, at height + COINBASE_MATURITY and above (node
+ *  params: COINBASE_MATURITY); before H the node has no such wait. */
+export const COINBASE_MATURITY = 100;
 /** From H the coinbase's signature area: the block's height (8 bytes, little-endian), COINBASE_VERSION_PQ, the 32-byte
  *  signature root (sigTreeRoot), then the miner's own bytes, MAX_COINBASE_SCRIPTSIG_BYTES_PQ at most in all. */
 export const COINBASE_VERSION_PQ = 1;
