@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.5 (unreleased)
+
+- Pins csd-codec 0.1.21, csd-client 0.1.23, csd-crypto 0.1.24, csd-light 0.1.30 and cairnx-core 0.2.13. No source change.
+
 ## 0.2.4 (unreleased)
 
 - The Scanner (with `verifyInclusion`) and the block reads (`bindServed`, `readBound`) bind a record's author with

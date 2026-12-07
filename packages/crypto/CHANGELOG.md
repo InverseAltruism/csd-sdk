@@ -1,9 +1,10 @@
 # Changelog
 
-## Unreleased
+## 0.1.24 (unreleased)
 
 - `recordAuthor`'s documentation names the check that binds a signature area to its block from H: csd-light's
   `bindBlockTxs`, given H. No behaviour change.
+- Pins `@inversealtruism/csd-codec` 0.1.21.
 
 ## 0.1.23 (unreleased)
 

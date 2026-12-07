@@ -59,7 +59,7 @@ change adds a feature the audit fuel does not exercise, extend the fuel first (s
 
 ## History
 
-## csd-codec, csd-light (2026-12-07, Plan 94 wave 2; unreleased; dormant while H is null) - the light client's rules of H
+## csd-codec 0.1.21, csd-light 0.1.30, csd-vectors 0.1.19 (2026-12-07, Plan 94 wave 2; unreleased; dormant while H is null) - the light client's rules of H
 
 What a light client checks of the node's post-quantum height H (upstream's rule at `adb01e2`): every rule below
 applies only when the caller names H, and with H null (every default) no byte, verdict or replay changes.

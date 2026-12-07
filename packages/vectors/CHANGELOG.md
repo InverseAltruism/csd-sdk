@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.19 (unreleased)
+
+- New `KEY_DERIVATION_*`: the SLH-DSA key derivation's vectors, frozen on 2026-12-07 (`KEY_DERIVATION_PHRASES`, 30
+  cases over three phrases; `KEY_DERIVATION_DOORWAY`; `KEY_DERIVATION_PASSPHRASES`; `KEY_DERIVATION_BINDING`, one whole
+  binding with a derived key). New `SIG_TREE_RFC9162` and `PQ_BLOCK_PARAMS`: the signature tree's reference values and
+  the coinbase constants of the post-quantum height.
+
 ## 0.1.18 (unreleased)
 
 - New `KEY_RECORD_*`: the key-record set frozen with the node's maintainer on 2026-12-04, sections 1 to 5, value for

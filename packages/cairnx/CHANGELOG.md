@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.13 (unreleased)
+
+- Pins `@inversealtruism/csd-codec` 0.1.21. No source change; `resolve()` is unchanged.
+
 ## 0.2.12 (unreleased)
 
 - Pins `@inversealtruism/csd-codec` 0.1.20. The `ProposeEvent.proposer` comment says the address of the coin input 0
