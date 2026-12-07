@@ -401,6 +401,21 @@ console.log("\nthe signer callback:");
     const foreignKr = await buildKeyRecordVerified({ pub32: KEY_RECORD_KEY_A.pub32, next: { height: 160_000, keyRecordsFrom: 160_000 },
       utxos: coins, verify: verifyOwned(() => ALIEN), signer: counting });
     ok("a key record from another address's coins: refused, nothing signed", foreignKr.ok === false && foreignKr.tx === undefined && asked.n === 2);
+    const foreignAtt = await buildAttestVerified({ ...att, utxos: coins, outputs: outs, verify: verifyOwned(() => ALIEN), signer: counting });
+    ok("an attestation from another address's coins: refused, nothing signed", foreignAtt.ok === false && foreignAtt.tx === undefined && asked.n === 2);
+    const ownAtt = await buildAttestVerified({ ...att, utxos: coins, outputs: outs, verify: others, signer: counting });
+    ok("paired: the same attestation from the signer's own coins is signed", ownAtt.ok === true && asked.n === 3);
+  }
+
+  // The signer's address is read once: a signer whose addr changes while its coins are verified (a getter over a shared
+  // account) has its change paid to the address the coins were checked against.
+  {
+    let current = OTHER;
+    const shifting = { get addr() { return current; }, signInputs: other.signInputs } as TxSigner;
+    const switching: typeof verify = async (ins) => { current = ALIEN; return others(ins); };
+    const r = await buildSendVerified({ outputs: outs, fee: 1_000, utxos: coins, verify: switching, signer: shifting });
+    ok("a signer whose addr changes during the verification: the change goes to the address checked", r.ok === true && r.tx?.outputs.length === 2 &&
+      r.tx.outputs[1]!.scriptPubkey === OTHER);
   }
 
   // Refused, nothing signed: each with its paired honest path above (priv alone, or signer alone, builds).

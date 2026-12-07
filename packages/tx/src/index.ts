@@ -142,9 +142,12 @@ function signerOf(p: SignWith): TxSigner | { error: string } {
     return curveSigner(priv);
   }
   const s = signer as Partial<TxSigner> | null;
-  if (typeof s?.signInputs !== "function") return { error: "signer.signInputs must be a function" };
-  if (typeof s.addr !== "string" || !isValidAddr(s.addr)) return { error: "signer.addr must be a 0x… 20-byte address" };
-  return s as TxSigner;
+  const sign = s?.signInputs, addr = s?.addr;
+  if (typeof sign !== "function") return { error: "signer.signInputs must be a function" };
+  if (typeof addr !== "string" || !isValidAddr(addr)) return { error: "signer.addr must be a 0x… 20-byte address" };
+  // `addr` is read here once: the coins' owners are checked against this value and the change is paid to it, whatever
+  // the signer's own addr reads later.
+  return { addr, signInputs: (digest, inputs) => sign.call(s, digest, inputs) };
 }
 
 export interface BuildResult extends Partial<Signed> { ok: boolean; error?: string; change?: number; inTotal?: number; fee?: number }
