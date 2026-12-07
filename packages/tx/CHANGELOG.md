@@ -1,5 +1,42 @@
 # Changelog
 
+## 0.1.28 (unreleased)
+
+- The rules from the fork height H, judged by the height of the block a transaction is built for. Every builder takes
+  `height` (that block, for a transaction sent now the next one) and `pqHeight` (H, csd-codec `PQ_HEIGHT` when
+  omitted); `buildKeyRecordVerified` takes `pqHeight` and reads the height from `next`. `selectInputs` takes them as
+  its fourth and fifth arguments. While H is null nothing changes and `height` is not read: every builder makes the
+  bytes it made before. With H named and no height a builder returns `ok: false` and `selectInputs` throws a
+  `RangeError`, since the rules differ on the two sides of H. From H:
+  - the fee of the final transaction, signatures and the change decision included, must be at least csd-codec
+    `rulesFeeFloor` of its bytes (10,000, or 1 a byte above 10,000 bytes), else `ok: false`; a fee under a node's
+    default price (`nodeFeeFloor`) builds with `warning`;
+  - `buildPropose`, `buildAttest` and their Verified forms take that floor in place of 0.25 and 0.05 CSD, which stay
+    their floors below H. Their fee is the caller's at every height and they compute none; a `cairnx:v1` record pays
+    cairnx-core's `CONVENTION_MIN_FEE_*`, which they do not check;
+  - every output holds at least `MIN_OUTPUT_VALUE` (10,000), else `ok: false`;
+  - change under the new `LEAST_CHANGE` (a node's flat price and the output floor, 110,000) is added to the fee, within
+    the max-fee backstop; past the backstop change that is a valid output stays one, and for smaller change the builder
+    selects once more for `MIN_OUTPUT_VALUE` more and refuses only if no coin is left. A
+    transaction with no other output keeps its change as its one output, which holds at least `MIN_OUTPUT_VALUE`: the
+    selection takes another coin for it, and a verified total that leaves less is refused;
+  - `selectInputs` and every builder skip a block reward with fewer than `COINBASE_MATURITY` (100) confirmations;
+  - the signed transaction is at most `MAX_TX_BYTES`, else `ok: false` (reachable only with a custom signer);
+  - `buildSendVerified` takes `fee` as optional: left out, the fee is a node's default price for the transaction's
+    bytes, computed from its shape before signing (`src/price.ts`). One pass over every spendable coin, largest first
+    (unlike `selectInputs`, a mature block reward is not left for last), tries both shapes at each prefix: a change
+    output of at least `LEAST_CHANGE`, or none with the remainder to the fee while it is under `LEAST_CHANGE` plus one
+    change output's price over the price; past `maxFee`, change of at least `MIN_OUTPUT_VALUE` stays an output. No
+    change output is chosen past `MAX_TX_OUTPUTS` or `MAX_TX_BYTES`. The coins are then verified, the fee fitted again
+    on their verified total, and the transaction signed once. The signer's areas' lengths come from the new optional
+    `TxSigner.areaBytes` (csd-slh's `slhTxSigner` and `curveSigner` name theirs); a signer that names none is asked
+    once for two areas over a digest of zeros. If the signed bytes then cost more than the fee, no transaction is
+    returned. A refusal for `maxFee` names `maxFee` only where a larger `maxFee` would build; where every
+    transaction the coins pay would pass `MAX_TX_BYTES` with the signer's areas, the refusal names the size.
+    `buildKeyRecordVerified`'s default fee is that price from H and `MIN_FEE_PROPOSE` below.
+- `BuildResult` gains `warning?: string`, set from H only.
+- Pins `@inversealtruism/csd-codec` 0.1.22 and `@inversealtruism/csd-crypto` 0.1.25.
+
 ## 0.1.27
 
 - New `keyRecordTiming(next)`: the check `buildKeyRecordVerified` makes before it selects a coin, exported for a

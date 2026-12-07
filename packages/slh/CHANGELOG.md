@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.1 (unreleased)
+
+- `slhTxSigner`'s signer names its areas' lengths as `areaBytes`, `[SCRIPTSIG_NEW_BYTES, SCRIPTSIG_SAME_BYTES]` (7,889
+  and 1), which csd-tx 0.1.28's `buildSendVerified` reads to compute a fee from the transaction's shape, so that it
+  signs once.
+- `verifyTx` reads the rules' fee floor from H from csd-codec's `rulesFeeFloor`; no verdict changes.
+- Pins `@inversealtruism/csd-codec` 0.1.22 and `@inversealtruism/csd-crypto` 0.1.25.
+
 ## 0.1.0
 
 - First version: SLH-DSA-SHA2-128s, the signature of the chain's post-quantum rule. `slhKeygen` (48 bytes to the key

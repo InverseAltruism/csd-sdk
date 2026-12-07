@@ -1,7 +1,7 @@
 // The maker's sizer, notional, curve and fee sum live in cairnx-core/mm. These cases are the
 // maker's own fixtures (ladder, bids, fills, curve table) run against the moved functions.
 import assert from "node:assert/strict";
-import { makerRebate, tradeFee, FEE_BPS, FEE_BPS_V16, MIN_FEE_ATTEST } from "../src/index.js";
+import { makerRebate, tradeFee, FEE_BPS, FEE_BPS_V16, CONVENTION_MIN_FEE_ATTEST } from "../src/index.js";
 import {
   acceptBid, expScaled, rfqBuyAllIn, rfqFillAllIn, sizeBid, sunriseCurve, tierFor, tradeNotional,
 } from "../src/mm/index.js";
@@ -146,7 +146,7 @@ t("rfqBuyAllIn / rfqFillAllIn: the swap probe pins, and every leg rounds up", ()
 });
 
 t("rfqFillAllIn(n, feeBps): the offer's own rate, FEE_BPS_V16 when absent", () => {
-  const n = 123_456_789n, sum = (bps: number) => n + tradeFee(n, bps) + makerRebate(n) + BigInt(MIN_FEE_ATTEST);
+  const n = 123_456_789n, sum = (bps: number) => n + tradeFee(n, bps) + makerRebate(n) + CONVENTION_MIN_FEE_ATTEST;
   assert.equal(rfqFillAllIn(n, FEE_BPS), sum(FEE_BPS));
   assert.equal(rfqFillAllIn(n, FEE_BPS), rfqFillAllIn(n) - (tradeFee(n, FEE_BPS_V16) - tradeFee(n, FEE_BPS)));
   assert.equal(rfqFillAllIn(n, 0), sum(0));

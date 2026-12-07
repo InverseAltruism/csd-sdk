@@ -19,7 +19,11 @@ export interface RpcBlock { ok: boolean; hash: string; height?: number; chainwor
 export interface RpcTip { tip: string; height: number; chainwork: string }
 export interface RpcUtxo { txid: string; vout: number; value: number; height: number; confirmations: number; coinbase: boolean }
 export interface RpcUtxos { ok: boolean; addr20: string; count: number; confirmed_balance: number; utxos: RpcUtxo[] }
-export interface RpcSubmit { ok: boolean; txid: string; mempool_len?: number; err?: string | null }
+/** `/tx/submit`'s answer. `code`, on a refusal the node can name, says what kind it is, as the node sends it: from the
+ *  node's list `node_price` (under that node's own price, not judged further), `min_fee`, `min_output`, `duplicate`
+ *  and `conflict`; absent on any other refusal and on a taken transaction. A caller acts on the codes it knows and
+ *  reads any other as a refusal without one. */
+export interface RpcSubmit { ok: boolean; txid: string; mempool_len?: number; err?: string | null; code?: string }
 
 // The shapes below are the node's handlers (compute-substrate src/api/mod.rs): proposal_get, all_proposals_by_domain
 // (RecentProposalsResp), domains_list (DomainsResp) and health (HealthResp).

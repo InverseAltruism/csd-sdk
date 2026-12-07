@@ -8,4 +8,10 @@ Part of the [Compute Substrate SDK](https://github.com/InverseAltruism/csd-sdk) 
 npm i @inversealtruism/csd-codec
 ```
 
+`params` holds the node's consensus constants, the fork height H
+(`PQ_HEIGHT`, null until a node release names it) and the rules from it (`MIN_OUTPUT_VALUE`, `MIN_FEE_TX`,
+`MIN_FEE_PER_BYTE`, `rulesFeeFloor`, `COINBASE_MATURITY`). `DEFAULT_MIN_FEE_TX`, `DEFAULT_MIN_FEE_PER_BYTE` and
+`nodeFeeFloor` are a node's default price from H, not consensus: an operator sets its own. `MIN_FEE_PROPOSE` and
+`MIN_FEE_ATTEST` are the rules' record floors before H only.
+
 See the [repo README](https://github.com/InverseAltruism/csd-sdk#readme) and [examples/quickstart.mjs](https://github.com/InverseAltruism/csd-sdk/blob/master/examples/quickstart.mjs) for usage. MIT.

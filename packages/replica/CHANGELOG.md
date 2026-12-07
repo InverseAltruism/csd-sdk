@@ -5,6 +5,7 @@
 - Pins cairnx-core 0.2.14, the convention's minimum fee at every height (CONVENTION §42). The replica gives no fee yet:
   below H its replay is unchanged, and from H, once a release names it, the replay throws `FeeUnknownError` and decides
   nothing until the replica proves each event's fee from the transactions its inputs spend.
+- Pins csd-codec 0.1.22, csd-client 0.1.24, csd-crypto 0.1.25 and csd-light 0.1.31 with it.
 
 ## 0.2.5
 

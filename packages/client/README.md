@@ -15,6 +15,10 @@ logged, so a caller can tell why a node or a proxy refused a request. A body tha
 waited for further, and the error has no `body`. A 4xx is not retried, `submit` never is, and a 5xx retried within
 `retries` is retried without reading its body.
 
+`submit` returns the node's answer as sent, `RpcSubmit`: on a refusal the node can name, `code` says which kind
+(`node_price`, `min_fee`, `min_output`, `duplicate`, `conflict`). The node answers HTTP 200 with `ok: false` on a
+refusal, so check `ok`.
+
 Node 22 or later (`engines`). `parseJsonExact`, the default body parser, keeps an integer above 2^53 - 1 exact only
 where `JSON.parse` hands its reviver the source text, which Node 18 and 20 lack; there such a value (a Propose's
 `expires_epoch`, which the node does not bound) comes back as a rounded number, and a txid recomputed from it fails.

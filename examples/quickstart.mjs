@@ -32,6 +32,7 @@ const send = await buildSendVerified({
   outputs: [{ to: "0x" + "cc".repeat(20), value: 100_000 }], // 0.001 CSD (base units; 1 CSD = 1e8)
   fee: 200_000,
   utxos,
+  height: tip.height + 1, // the block it is built for: the rules from the fork height H apply by it
   priv: me.priv,
   verify: (inputs) => verifyInputValues(client, inputs),
 });

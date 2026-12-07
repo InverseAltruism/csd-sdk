@@ -30,8 +30,10 @@ import { LightClient } from "@inversealtruism/csd-light";
 const client = new CsdClient({ baseUrl: "https://cairn-substrate.com/api/rpc" });
 const me = keygen();
 const { utxos } = await client.utxos(me.addr);
+const { height } = await client.tip();
 const tx = await buildSendVerified({
   outputs: [{ to: "0x…40", value: 100_000 }], fee: 200_000, utxos, priv: me.priv,
+  height: height + 1, // the next block: the rules from the fork height H apply by the block a transaction is built for
   verify: (inputs) => verifyInputValues(client, inputs), // checks each input's real value on chain
 });
 if (!tx.ok) throw new Error(tx.error);
