@@ -1,10 +1,10 @@
 # Changelog
 
-## 0.2.13 (unreleased)
+## 0.2.13
 
 - Pins `@inversealtruism/csd-codec` 0.1.21. No source change; `resolve()` is unchanged.
 
-## 0.2.12 (unreleased)
+## 0.2.12
 
 - Pins `@inversealtruism/csd-codec` 0.1.20. The `ProposeEvent.proposer` comment says the address of the coin input 0
   spends; the compiled JavaScript is byte-equal. `resolve()` is unchanged.

@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.19 (unreleased)
+## 0.1.19
 
 - New `KEY_DERIVATION_*`: the SLH-DSA key derivation's vectors, frozen on 2026-12-07 (`KEY_DERIVATION_PHRASES`, 30
   cases over three phrases; `KEY_DERIVATION_DOORWAY`; `KEY_DERIVATION_PASSPHRASES`; `KEY_DERIVATION_BINDING`, one whole
@@ -15,7 +15,7 @@
   carried on from a state that has seen the record. New refusals: a start without the seen set (two), a binding whose
   record the set lacks, and seen entries that are not txids (two). Refused starts are typed `KeyRecordFoldStart`.
 
-## 0.1.18 (unreleased)
+## 0.1.18
 
 - New `KEY_RECORD_*`: the key-record set frozen with the node's maintainer on 2026-12-04, sections 1 to 5, value for
   value. New `KEY_RECORD_FOLD_CASES` (19) and `KEY_RECORD_REFUSED_FOLDS` (15), written by hand in

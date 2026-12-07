@@ -2,7 +2,7 @@
 
 Releases before 0.1.27 are recorded in the repo's `CONSENSUS_CHANGES.md`.
 
-## 0.1.30 (unreleased)
+## 0.1.30
 
 - `keyRecordCommitment` lives in csd-codec, which csd-slh's `verifyTx` also reads; csd-light re-exports it, unchanged.
 - The rules of the fork height H, given as `LightClient`'s option `pqHeight` (csd-codec `PQ_HEIGHT` when omitted,
@@ -29,7 +29,7 @@ Releases before 0.1.27 are recorded in the repo's `CONSENSUS_CHANGES.md`.
   run's length.
 - Pins `@inversealtruism/csd-codec` 0.1.21 and `@inversealtruism/csd-client` 0.1.23.
 
-## 0.1.29 (unreleased)
+## 0.1.29
 
 - New `keyRecordCommitment(tx)` and `applyKeyRecords(state, entries, rules)` with `emptyKeyRecordState()`: the reader's
   fold of the node's key records (`src/state/keys.rs`). With K null no record counts; with K named and H null the

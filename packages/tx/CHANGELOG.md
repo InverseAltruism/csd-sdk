@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.27 (unreleased)
+## 0.1.27
 
 - New `keyRecordTiming(next)`: the check `buildKeyRecordVerified` makes before it selects a coin, exported for a
   wallet that assembles and signs a key record itself. `{ ok: true }` only when `next.keyRecordsFrom` is named (above
@@ -27,7 +27,7 @@
   current key through csd-slh's `slhTxSigner`.
 - Pins `@inversealtruism/csd-codec` 0.1.21 and `@inversealtruism/csd-crypto` 0.1.24.
 
-## 0.1.26 (unreleased)
+## 0.1.26
 
 - New `buildKeyRecordVerified({ pub32, expiresEpoch, next, ... })`: the key-record transaction. It signs nothing while
   `next.keyRecordsFrom` is null or 0, or the next block is below it, where the record would bind nobody, as the node's

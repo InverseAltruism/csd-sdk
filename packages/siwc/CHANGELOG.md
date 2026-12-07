@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.25 (unreleased)
+## 0.1.25
 
 - New `verifySiwcWithKeyRecord(input, expected)` with the types `SlhSignInVerifier`, `VerifyKeyedExpected` and
   `VerifyKeyedResult`: a sign-in checked against the account's key record. The new form is an SLH-DSA signature over
@@ -9,7 +9,7 @@
   with a record. `verifySiwc` is unchanged; its message and time checks now live in one function both call.
 - Pins `@inversealtruism/csd-codec` 0.1.21 and `@inversealtruism/csd-crypto` 0.1.24.
 
-## 0.1.24 (unreleased)
+## 0.1.24
 
 - Pins `@inversealtruism/csd-codec` 0.1.20 and `@inversealtruism/csd-crypto` 0.1.23. No csd-siwc source change.
 

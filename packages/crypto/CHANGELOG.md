@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.24 (unreleased)
+## 0.1.24
 
 - The address parser's `str::trim` twin is csd-codec's `rustTrim`, which csd-slh's `verifyTx` also reads; unchanged.
 - `recordAuthor` refuses an H of 0 (null, as for any H that is not a height above 0, csd-codec `isPqHeight`).
@@ -10,7 +10,7 @@
   `bindBlockTxs`, given H. No behaviour change.
 - Pins `@inversealtruism/csd-codec` 0.1.21.
 
-## 0.1.23 (unreleased)
+## 0.1.23
 
 - New `recordAuthor(tx, sourceTx, { height, pqHeight })`: a mined record's author, the owner of the coin input 0
   spends. It recomputes the source's txid against input 0's prevTxid (written as the codec writes a txid) and returns
