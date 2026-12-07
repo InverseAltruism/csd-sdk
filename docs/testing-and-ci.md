@@ -27,7 +27,7 @@ differential is described in `conformance/README.md` and the audit method in `co
   rule against csd-indexer's chain-order feeds, to a tip at least 48 deep by default) and
   `conformance/scan-repeated-txids.mjs` (transaction ids mined at more than one height or position),
   `conformance/record-author-chain.mjs` (csd-crypto `recordAuthor` against `authorOf` over every transaction),
-  `conformance/pq-testnet-run.mjs` (sends: the signer's five steps on a test network of upstream's candidate; CI runs
+  `conformance/pq-testnet-run.mjs` (sends: the signer's six steps on a test network of upstream's candidate; CI runs
   `test/pq-testnet-run.test.ts`, the same steps against a stand-in node, offline), and
   `packages/pin/scripts/generate-pin.mjs` (the next pin and delta from a node and a released anchor; its package
   test runs its refusals against the replica's recorded node, offline) and

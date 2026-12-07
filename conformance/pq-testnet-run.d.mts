@@ -6,6 +6,8 @@ import type { SlhKeyPair } from "../packages/slh/src/index.js";
 export declare const MAX_TEST_TIP: number;
 export declare const OLD_KEY_REFUSAL: RegExp;
 export declare const PAY_N: number;
+export declare const MIN_COIN: number;
+export declare const REFUSED_PORTS: number[];
 
 export interface RunNode {
   client: {
@@ -22,7 +24,8 @@ export interface RunNode {
 export interface RunConfig {
   priv: string;
   seed64: Uint8Array;
-  coin: { txid: string; vout: number };
+  /** A coin of A; without it the run waits for A's one available coin of at least MIN_COIN. */
+  coin?: { txid: string; vout: number } | undefined;
   expiry?: number;
   waitMs: number;
   pollMs: number;
@@ -31,4 +34,5 @@ export interface RunConfig {
 export declare function phraseSeed(phrase: string): Uint8Array;
 export declare function runKeys(priv: string, seed64: Uint8Array): { a: string; n: string; gen0: SlhKeyPair; gen1: SlhKeyPair; own: SlhKeyPair };
 export declare function runSteps(node: RunNode, cfg: RunConfig, log: (line: string) => void): Promise<void>;
+export declare function checkTarget(rpc: string): void;
 export declare function parseCli(argv: string[], env: Record<string, string | undefined>): RunConfig & { rpc: string };
