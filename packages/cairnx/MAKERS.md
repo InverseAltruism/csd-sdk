@@ -104,6 +104,7 @@ const tx = buildPropose({
   domain: "cairnx:v1", payloadHash, uri,
   expiresEpoch: Math.min(epochOf(tip) + 2, bid.expiresEpoch),
   fee: Number(CONVENTION_MIN_FEE_PROPOSE), utxos, priv,   // your maker key's confirmed UTXOs; submit with CsdClient
+  height: tip + 1,                // the next block: the rules from the fork height H apply by it
 });
 ```
 

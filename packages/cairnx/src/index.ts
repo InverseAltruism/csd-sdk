@@ -44,8 +44,9 @@ export { provenOfferRefusal, type ProvenOfferTx } from "./admission.js";
 // codes: CONVENTION §40, the stable reason codes of the applied log and of record validation.
 export { CAP_CODES, REASON_CODES, REASON_CODE_OUTCOME, type AppliedCode, type ReasonCode, type RecordCode, type RefusalCode } from "./codes.js";
 // Re-export the csd-codec primitives the cairnx consumers need so the browser UI / wallet import a SINGLE
-// surface (cairnx-core) rather than re-typing canonicalJson or the reward/fee constants. (csd-codec stays
-// the canonical home; this is a convenience re-export, not a second copy.)
+// surface (cairnx-core) rather than re-typing canonicalJson or the reward constants. (csd-codec stays
+// the canonical home; this is a convenience re-export, not a second copy.) MIN_FEE_PROPOSE and MIN_FEE_ATTEST are the
+// node's record floors below H only; a record's fee under the convention is CONVENTION_MIN_FEE_PROPOSE and _ATTEST.
 export {
   canonicalJson,
   payloadHash,

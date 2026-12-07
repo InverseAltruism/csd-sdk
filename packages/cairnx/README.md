@@ -302,7 +302,7 @@ order pricing, and the RFQ all-in sum; not consensus and not part of the root ex
 ### Use it
 
 ```ts
-import { resolve, canonicalState, offer, nameCommit, DOMAIN } from "@inversealtruism/cairnx-core";
+import { resolve, canonicalState, offer, nameCommit, DOMAIN, CONVENTION_MIN_FEE_PROPOSE } from "@inversealtruism/cairnx-core";
 import { buildPropose } from "@inversealtruism/csd-tx";
 
 // BUILD a record (e.g. a partially-fillable sell offer, reserved for one buyer, v1.3 RFQ)
@@ -311,7 +311,7 @@ const built = offer({ give: { ticker: "CAIRN", amount: "5000000000" },
 
 // ANCHOR it (the record IS the uri; outputs in the same tx pay fees and sellers)
 const tx = buildPropose({ domain: DOMAIN, uri: built.uri, payloadHash: built.payloadHash,
-  expiresEpoch, fee: 25_000_000, utxos, priv });
+  expiresEpoch, fee: Number(CONVENTION_MIN_FEE_PROPOSE), height: nextHeight, utxos, priv });   // the convention's minimum; the next block
 
 // RESOLVE the chain. CONVENTION §33 turns blocks into events: blockMembers(height, txs, sofar) names the txs
 // that need an author, blockEvents(height, txs, sofar, authors) returns the block's events, and eventOfTx maps

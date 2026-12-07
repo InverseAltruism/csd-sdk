@@ -22,7 +22,9 @@
 - `./mm`'s `rfqFillAllIn` and `rfqBuyAllIn` add the convention's fees, `CONVENTION_MIN_FEE_ATTEST` and
   `CONVENTION_MIN_FEE_PROPOSE`, in place of csd-codec's `MIN_FEE_ATTEST` and `MIN_FEE_PROPOSE`, which are the node's
   floors before H only; the values are equal and no result changes. `MAKERS.md`'s answer example takes
-  `CONVENTION_MIN_FEE_PROPOSE` from cairnx-core the same way.
+  `CONVENTION_MIN_FEE_PROPOSE` from cairnx-core the same way, and so do `README.md`'s example and `mm-parity.test.ts`;
+  the root's re-export of csd-codec's `MIN_FEE_PROPOSE` and `MIN_FEE_ATTEST` stays, documented as the node's floors
+  below H.
 
 ## 0.2.13
 
