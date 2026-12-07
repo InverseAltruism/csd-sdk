@@ -18,6 +18,31 @@ const r = verifySiwc({ message, sig64, pub33 }, { domain: "app.example", nonce, 
 if (r.ok) grantSession(r.account);
 ```
 
+## With a key record (the post-quantum height)
+
+From the fork height an address with a key record is spent only by its new SLH-DSA key, and `verifySiwc` still
+passes its old curve key. `verifySiwcWithKeyRecord(input, expected)` takes the account's record from the relying
+party (`expected.key = { address, commitment }`, the commitment null when the address has none), the next block's
+height and H (`expected.chain = { nextHeight, pqHeight }`, H null while unnamed) and an SLH-DSA verifier
+(`expected.verifySlh`, csd-slh `verifySignInDigest`; this package carries no SLH-DSA, being ESM and CommonJS on the
+noble 1.x line):
+
+```ts
+import { verifySignInDigest } from "@inversealtruism/csd-slh";
+const r = verifySiwcWithKeyRecord({ message, pub32, sig }, {
+  domain: "app.example", nonce, chainId: CSD_CHAIN_MAINNET,
+  key: { address, commitment }, chain: { nextHeight, pqHeight }, verifySlh: verifySignInDigest,
+});
+if (r.ok) grantSession(r.account, r.keyForm);
+```
+
+The new form (`pub32`, `sig`) is an SLH-DSA signature over the same digest under the sign-in context
+(`SLH_SIGNIN_CONTEXT`, `csd/siwc/v1`, not the transaction context); its key must be the one the record commits to,
+or for an address with no record the key the address is made from. The old form (`pub33`, `sig64`) is `verifySiwc`'s
+check, refused from H for an address with a record (`old-key-after-fork`). When both forms are given the new form
+alone decides. `keyForm` (`"old"` or `"new"`) says which key signed: until H either opens a session under the same
+record, and only the old-key ones end at H.
+
 ## Security model
 
 - **Domain-separated digest:** `sha256d(tagged_hash("CSD-SIWC-v1", utf8(message)))` is disjoint from the

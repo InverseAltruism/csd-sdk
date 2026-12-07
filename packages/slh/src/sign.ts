@@ -1,9 +1,9 @@
 // SLH-DSA-SHA2-128s keys and transaction signatures as the node makes and checks them (crypto/mod.rs
 // slh_keypair_from_seed, sign_slh_digest, verify_slh_digest): FIPS 205 pure signing under SLH_TX_CONTEXT over the
-// 32-byte sighash. The library's top-level sign and verify are the pure interface; its `.internal` and `.prehash`
+// 32-byte sighash; and sign-in signatures under SLH_SIGNIN_CONTEXT over csd-siwc's 32-byte digest, which no node reads. The library's top-level sign and verify are the pure interface; its `.internal` and `.prehash`
 // surfaces are the two modes the node refuses, and nothing here calls them.
 import { slh_dsa_sha2_128s as slh } from "@noble/post-quantum/slh-dsa.js";
-import { SLH_PUB_BYTES, SLH_SIG_BYTES, SLH_TX_CONTEXT, utf8ToBytes } from "@inversealtruism/csd-codec";
+import { SLH_PUB_BYTES, SLH_SIG_BYTES, SLH_SIGNIN_CONTEXT, SLH_TX_CONTEXT, utf8ToBytes } from "@inversealtruism/csd-codec";
 
 /** The 48 bytes a key is made from: SK.seed, SK.prf and PK.seed, 16 bytes each, in that order. */
 export const SLH_SEED_BYTES = 48;
@@ -12,6 +12,7 @@ export const SLH_SECRET_BYTES = 64;
 const DIGEST_BYTES = 32;
 
 const TX_CONTEXT = utf8ToBytes(SLH_TX_CONTEXT);
+const SIGNIN_CONTEXT = utf8ToBytes(SLH_SIGNIN_CONTEXT);
 
 const isBytes = (b: unknown, n: number): b is Uint8Array => b instanceof Uint8Array && b.length === n;
 
@@ -39,27 +40,46 @@ export function verifyPure(sig: Uint8Array, msg: Uint8Array, pub: Uint8Array, co
   return slh.verify(sig, msg, pub, { context });
 }
 
-function signUnder(digest: Uint8Array, secretKey: Uint8Array, deterministic: boolean, who: string): Uint8Array {
-  // The library signs a message of any length; the node's message is the 32-byte sighash and nothing else.
-  // A secret key of another length or type is refused by the library's own decode.
+function signUnder(digest: Uint8Array, secretKey: Uint8Array, context: Uint8Array, deterministic: boolean, who: string): Uint8Array {
+  // The library signs a message of any length; the node's message is the 32-byte sighash and nothing else, and a
+  // sign-in's is the 32-byte csd-siwc digest. A secret key of another length or type is refused by the library's own
+  // decode.
   if (!isBytes(digest, DIGEST_BYTES)) throw new Error(`${who}: the digest must be ${DIGEST_BYTES} bytes`);
-  return signPure(digest, secretKey, TX_CONTEXT, deterministic ? false : undefined);
+  return signPure(digest, secretKey, context, deterministic ? false : undefined);
+}
+
+function verifyUnder(digest32: Uint8Array, sig: Uint8Array, pub32: Uint8Array, context: Uint8Array): boolean {
+  if (!isBytes(digest32, DIGEST_BYTES) || !isBytes(sig, SLH_SIG_BYTES) || !isBytes(pub32, SLH_PUB_BYTES)) return false;
+  return verifyPure(sig, digest32, pub32, context);
 }
 
 /** A transaction signature (SLH_SIG_BYTES) over `digest = sighash(tx)`, hedged: fresh randomness in every call.
  *  Throws on a digest other than 32 bytes or a secret key other than SLH_SECRET_BYTES. */
 export function signTxDigest(digest32: Uint8Array, secretKey64: Uint8Array): Uint8Array {
-  return signUnder(digest32, secretKey64, false, "signTxDigest");
+  return signUnder(digest32, secretKey64, TX_CONTEXT, false, "signTxDigest");
 }
 
 /** FIPS 205's deterministic variant, for known-answer tests only; the package root does not export it. */
 export function signTxDigestDeterministic(digest32: Uint8Array, secretKey64: Uint8Array): Uint8Array {
-  return signUnder(digest32, secretKey64, true, "signTxDigestDeterministic");
+  return signUnder(digest32, secretKey64, TX_CONTEXT, true, "signTxDigestDeterministic");
 }
 
 /** The node's verdict on a transaction signature: true only for a pure FIPS 205 signature under SLH_TX_CONTEXT over
  *  this 32-byte digest by this key. False, without a throw, for a wrong length or type of any argument. */
 export function verifyTxDigest(digest32: Uint8Array, sig: Uint8Array, pub32: Uint8Array): boolean {
-  if (!isBytes(digest32, DIGEST_BYTES) || !isBytes(sig, SLH_SIG_BYTES) || !isBytes(pub32, SLH_PUB_BYTES)) return false;
-  return verifyPure(sig, digest32, pub32, TX_CONTEXT);
+  return verifyUnder(digest32, sig, pub32, TX_CONTEXT);
+}
+
+/** A sign-in signature (SLH_SIG_BYTES) over the 32-byte csd-siwc digest of the message (siwcDigest), pure FIPS 205
+ *  under SLH_SIGNIN_CONTEXT, hedged. The context differs from the transaction context, so a sign-in signature is never
+ *  a transaction signature and a transaction signature never a sign-in. Throws as signTxDigest does. */
+export function signSignInDigest(digest32: Uint8Array, secretKey64: Uint8Array): Uint8Array {
+  return signUnder(digest32, secretKey64, SIGNIN_CONTEXT, false, "signSignInDigest");
+}
+
+/** True only for a pure FIPS 205 signature under SLH_SIGNIN_CONTEXT over this 32-byte digest by this key; false,
+ *  without a throw, for a transaction signature, another mode, a flipped bit or a wrong length or type. The verifier
+ *  csd-siwc verifySiwcWithKeyRecord takes. */
+export function verifySignInDigest(digest32: Uint8Array, sig: Uint8Array, pub32: Uint8Array): boolean {
+  return verifyUnder(digest32, sig, pub32, SIGNIN_CONTEXT);
 }

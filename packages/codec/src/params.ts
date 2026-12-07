@@ -57,6 +57,10 @@ export const SLH_PUB_BYTES = 32;
 export const SLH_SIG_BYTES = 7_856;
 /** The FIPS 205 context (ASCII) of every transaction signature in the new form. */
 export const SLH_TX_CONTEXT = "csd/tx/v1";
+/** The FIPS 205 context (ASCII) of a sign-in signature by an SLH-DSA key (csd-slh signSignInDigest, csd-siwc
+ *  verifySiwcWithKeyRecord). Not consensus, the node never reads it; it differs from SLH_TX_CONTEXT so that neither
+ *  kind of signature passes as the other. */
+export const SLH_SIGNIN_CONTEXT = "csd/siwc/v1";
 /** Signature-area forms from H. Old: the 99 bytes of today, first byte 64. New: [1][pub32][sig] on the first input of
  *  an address in a transaction. Same: the single byte [2] on that address's later inputs in the same transaction. */
 export const SCRIPTSIG_OLD_BYTES = 99;

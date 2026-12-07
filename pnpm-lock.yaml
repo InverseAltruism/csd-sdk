@@ -180,6 +180,9 @@ importers:
       '@inversealtruism/csd-crypto':
         specifier: workspace:*
         version: link:../crypto
+      '@inversealtruism/csd-siwc':
+        specifier: workspace:*
+        version: link:../siwc
       '@inversealtruism/csd-vectors':
         specifier: workspace:*
         version: link:../vectors
