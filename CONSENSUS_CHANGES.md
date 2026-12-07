@@ -79,8 +79,15 @@ Gate file: [`docs/gates/v2.10.md`](docs/gates/v2.10.md).
   `docs/Plans/93-evidence/upstream-eighth-reply-2026-12-06.md`, section 6). Here the committed corpus with each event's
   fee (`packages/cairnx/test/vectors/replay-corpus-fees.json`, 1,133 events) keeps every pinned state hash at its 21
   heights and voids 0 records, in cairnx-core and in the Python reference (`conformance/minfee-crosslang.mjs`).
-- Vectors: `cases-minfee.json` (28 cases, 10 of them a fee not taken) and three `codes.json` cases; the Python
-  reference implements §42 (`conformance/cairnx_ref.py:549`, `void_by_fee = record_void_by_fee(ev, pq_height)`).
+- Vectors: `cases-minfee.json` (31 cases, 12 of them a fee not taken, among them a fee-less Propose and Attest at
+  H - 1 that are taken and a fee of 4,301 digits) and three `codes.json` cases; the Python reference implements §42
+  (`conformance/cairnx_ref.py:549`, `void_by_fee = record_void_by_fee(ev, pq_height)`).
+- `verifyFillSpv` answers not safe when its replay throws `FeeUnknownError`, where the error escaped before.
+- The seal (`scripts/seal-differential.mjs`) proves a state-neutral release, and this one is not: it leaves out of its
+  step (e) the `codes.json` cases whose events carry a fee, which a baseline cannot read and which `codes.test.ts` and
+  `test:crosslang` decide, and pins the two new vector files (`cases-minfee.json`, `replay-corpus-fees.json`). On every
+  other input, none of which carries a fee, it passes against cairnx-core 0.2.4 and against 808e4b2 (the tree before
+  this change, compared including `code`).
 - cairnx-api and cairnx-replica take the new core; neither gives a fee yet, so from H, once named, the replica's replay
   stops until it proves fees there.
 

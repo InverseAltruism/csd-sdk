@@ -148,6 +148,8 @@ const ADDED_SINCE_BASELINE = {
   [`${VEC}/forward.json`]: "bc56213e507fa6f6ba7c6f2da1f4180215cb8e3ea07c95c33177c1b688aa2b2c",
   [`${VEC}/moves.json`]: "5ad6b3ed11b0ceb4addf4ea1586246e67f76aa0ff0eb05ab9c59558efcc9fbe8",
   "packages/cairnx/test/fixtures/events-blocks.json": "46f02644c048078d0da2f3623f251e3e6acd6d3d39b5ce38f40672369ed7c58c",
+  [`${VEC}/cases-minfee.json`]: "64094369438949bef1b8306d4eca04ac5f236fcf8b40faf5301d05eaec530a19",
+  [`${VEC}/replay-corpus-fees.json`]: "2c39b5c14cdd48f308ced6e1a1baac0587831cae91a09a301e8743c97dc13106",
 };
 step("content pins (replay corpus sha256 + floors; files added after the baseline)");
 let corpus;
@@ -505,8 +507,12 @@ const CODES_FILE = `${VEC}/codes.json`;
 const codesVectors = existsSync(join(ROOT, ...CODES_FILE.split("/"))) ? readJson(CODES_FILE) : null;
 step(`resolve differential (e): the resolve cases of ${CODES_FILE}${codesVectors ? "" : " (absent)"}, and the cases of forward.json and moves.json`);
 if (codesVectors) {
-  for (const c of codesVectors.resolve) diffCase(`codes.json:${c.name}`, c.events, c.tipHeight);
-  console.log(`  ${codesVectors.resolve.length} cases diffed`);
+  // A case whose events carry a fee is gate v2.10's (CONVENTION §42): a baseline reads no fee, so the case is left out
+  // here and decided against its expectation by codes.test.ts and, with cases-minfee.json, by test:crosslang.
+  const feeCase = (c) => c.events.some((e) => e !== null && typeof e === "object" && "fee" in e);
+  const diffed = codesVectors.resolve.filter((c) => !feeCase(c));
+  for (const c of diffed) diffCase(`codes.json:${c.name}`, c.events, c.tipHeight);
+  console.log(`  ${diffed.length} cases diffed, ${codesVectors.resolve.length - diffed.length} left out (their events carry a fee, §42)`);
 }
 for (const f of ["forward.json", "moves.json"]) {
   const { cases } = readJson(`${VEC}/${f}`);
