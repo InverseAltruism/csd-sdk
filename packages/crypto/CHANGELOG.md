@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- `recordAuthor`'s documentation names the check that binds a signature area to its block from H: csd-light's
+  `bindBlockTxs`, given H. No behaviour change.
+
 ## 0.1.23 (unreleased)
 
 - New `recordAuthor(tx, sourceTx, { height, pqHeight })`: a mined record's author, the owner of the coin input 0

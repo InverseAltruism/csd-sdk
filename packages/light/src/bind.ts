@@ -1,7 +1,10 @@
 // The block bind: a served block body is the block only when every tx, rebuilt from its body, hashes into the
 // merkle root of a header the client verified itself, and every tx is served as the node writes it. The one
 // implementation the light client and every consumer that reads block bodies (site, wallet, cairn-sdk) share.
-import { merkleRoot, txid as codecTxid, type Tx, type TxInput } from "@inversealtruism/csd-codec";
+import {
+  COINBASE_FIXED_BYTES_PQ, COINBASE_VERSION_PQ, MAX_COINBASE_SCRIPTSIG_BYTES_PQ, hb, hx, isCoinbaseInput, isHeight, merkleRoot, sigTreeRoot,
+  txid as codecTxid, u64, type Tx, type TxInput,
+} from "@inversealtruism/csd-codec";
 import { parseJsonExact, rpcTxToTx, type RpcTxJson } from "@inversealtruism/csd-client";
 import type { VerifiedHeader } from "./index.js";
 
@@ -43,10 +46,37 @@ function nonCanonicalField(j: RpcTxJson, id: string): string | null {
   return type === "None" ? null : "app.type";
 }
 
+/** Throws unless `h` is H as a node build can have it: null while unnamed, else a height above 0 (K is above 0 and at
+ *  most H, so a 0 is an unnamed H read as a number). */
+export function checkPqHeight(h: unknown, who: string): asserts h is number | null {
+  if (!(h === null || (isHeight(h) && h > 0))) throw new Error(`${who}: H must be a height above 0 or null, not ${String(h)}`);
+}
+
+/** Why a block of height `height`, at or above H, breaks the coinbase rule of H, or null: the first tx is a coinbase of
+ *  version 1 whose signature area is 41 to 256 bytes, starts with the height (8 bytes, little-endian) and the version
+ *  byte, and then carries the signature root of the block's other transactions. The merkle root commits the coinbase,
+ *  so through this root the verified header fixes every signature area of the block, which the txids leave out. */
+function coinbaseRuleBreach(txs: BoundTx[], height: number): string | null {
+  const cb = txs[0]?.tx;
+  if (!cb || cb.inputs.length !== 1 || !isCoinbaseInput(cb.inputs[0]!)) return "tx 0 is not a coinbase";
+  if (cb.version !== 1) return `the coinbase's version is ${cb.version}, not 1`;
+  const area = hb(cb.inputs[0]!.scriptSig);
+  if (area.length < COINBASE_FIXED_BYTES_PQ || area.length > MAX_COINBASE_SCRIPTSIG_BYTES_PQ)
+    return `the coinbase's signature area is ${area.length} bytes, not ${COINBASE_FIXED_BYTES_PQ} to ${MAX_COINBASE_SCRIPTSIG_BYTES_PQ}`;
+  if (hx(area.subarray(0, 8)) !== hx(u64(height))) return "the coinbase's signature area does not start with the block's height";
+  if (area[8] !== COINBASE_VERSION_PQ) return `the coinbase's version byte is ${area[8]}, not ${COINBASE_VERSION_PQ}`;
+  if (hx(area.subarray(9, COINBASE_FIXED_BYTES_PQ)) !== sigTreeRoot(txs.map((t) => t.tx as Tx)))
+    return "the coinbase's signature root is not the root of the served transactions";
+  return null;
+}
+
 /** Bind already-parsed node txs to a verified header's merkle root. A tx not served as the node writes it (its `txid`
  *  present and the id its body hashes to, every hash, address and script as 0x and lower-case hex, the app type None,
- *  Propose or Attest) is refused as body-mismatch. */
-export function bindBlockTxs(txs: unknown, verified: VerifiedHeader): BlockBind {
+ *  Propose or Attest) is refused as body-mismatch. `pqHeight` is H, the fork height (null while unnamed): from H the
+ *  block must also keep the coinbase rule of H (coinbaseRuleBreach), else body-mismatch. Without H a served signature
+ *  area is committed by nothing (UnprovenScriptSig). Throws on an H checkPqHeight refuses. */
+export function bindBlockTxs(txs: unknown, verified: VerifiedHeader, pqHeight: number | null = null): BlockBind {
+  checkPqHeight(pqHeight, "bindBlockTxs");
   const h = verified.height;
   if (!Array.isArray(txs)) return { ok: false, kind: "malformed", reason: `block ${h}: the body has no tx list` };
   const out: BoundTx[] = [];
@@ -69,16 +99,21 @@ export function bindBlockTxs(txs: unknown, verified: VerifiedHeader): BlockBind 
     return { ok: false, kind: "duplicate-txid", reason: `block ${h} repeats a txid (a malleated body)` };
   if (merkleRoot(ids).toLowerCase() !== String(verified.header.merkle).toLowerCase())
     return { ok: false, kind: "body-mismatch", reason: `block ${h} does not match its verified merkle root` };
+  if (pqHeight !== null && h >= pqHeight) {
+    const breach = coinbaseRuleBreach(out, h);
+    if (breach !== null) return { ok: false, kind: "body-mismatch", reason: `block ${h}: ${breach}` };
+  }
   return { ok: true, txs: out };
 }
 
-/** Bind a node `/block` response body, as text, to a header the caller verified (PoW, LWMA, links). The text is
- *  parsed with parseJsonExact, so a u64 above 2^53 keeps its exact value through the txid recompute. */
-export function bindBlockBody(bodyText: string, verified: VerifiedHeader): BlockBind {
+/** Bind a node `/block` response body, as text, to a header the caller verified (PoW, LWMA, links), with H as
+ *  bindBlockTxs takes it. The text is parsed with parseJsonExact, so a u64 above 2^53 keeps its exact value through the
+ *  txid recompute. */
+export function bindBlockBody(bodyText: string, verified: VerifiedHeader, pqHeight: number | null = null): BlockBind {
   let body: unknown;
   try { body = parseJsonExact(bodyText); }
   catch (e) { return { ok: false, kind: "malformed", reason: `block ${verified.height}: the body is not JSON (${(e as Error)?.message ?? e})` }; }
   const b = body as { ok?: unknown; txs?: unknown } | null;
   if (!b || typeof b !== "object" || b.ok === false) return { ok: false, kind: "malformed", reason: `block ${verified.height}: the node returned no block` };
-  return bindBlockTxs(b.txs, verified);
+  return bindBlockTxs(b.txs, verified, pqHeight);
 }

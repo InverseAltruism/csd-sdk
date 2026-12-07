@@ -10,6 +10,7 @@
 // Field order is frozen: Transaction{version,inputs,outputs,locktime,app}.
 //
 //   txid    = sha256d(bincode(stripped_tx))
+//   wtxid   = sha256d(bincode(tx)), every signature area inside
 //   sighash = sha256d( tagged_hash("CSD_SIG_V1", bincode(stripped_tx) ‖ CHAIN_ID_HASH) )
 import { sha256 } from "@noble/hashes/sha256";
 import { concatBytes, utf8ToBytes } from "@noble/hashes/utils";
@@ -56,6 +57,32 @@ export function serialize(tx: Tx): Uint8Array {
 
 /** txid = sha256d(bincode(stripped_tx)). */
 export function txid(tx: Tx): string { return hx(sha256d(serialize(strippedTx(tx)))); }
+
+/** The hash of a whole transaction, every signature area inside it: sha256d(serialize(tx)), the node's wtxid. Two
+ *  signatures over one body share a txid and differ here. */
+export function wtxid(tx: Tx): string { return hx(sha256d(serialize(tx))); }
+
+function treeHash(leaves: Uint8Array[]): Uint8Array {
+  if (leaves.length === 0) return sha256(new Uint8Array(0));
+  if (leaves.length === 1) return leaves[0]!;
+  let k = 1;
+  while (k * 2 < leaves.length) k *= 2;
+  return sha256(concatBytes(Uint8Array.of(1), treeHash(leaves.slice(0, k)), treeHash(leaves.slice(k))));
+}
+
+/** RFC 9162's Merkle Tree Hash over `entries`: a leaf is SHA-256(0x00 || entry), a pair SHA-256(0x01 || left || right),
+ *  the split at the largest power of two below the count, an odd entry never doubled, the empty tree SHA-256 of
+ *  nothing. The node's signature tree. */
+export function sigTreeRootOfEntries(entries: Uint8Array[]): string {
+  return hx(treeHash(entries.map((e) => sha256(concatBytes(Uint8Array.of(0), e)))));
+}
+
+/** The signature root a coinbase carries from H: the tree over the wtxid of every transaction after the coinbase, in
+ *  block order (`txs[0]` is the coinbase and is left out, since it holds the root). Throws on a transaction the codec
+ *  cannot encode. */
+export function sigTreeRoot(txs: Tx[]): string {
+  return sigTreeRootOfEntries(txs.slice(1).map((tx) => hb(wtxid(tx))));
+}
 
 /** tagged_hash(tag, msg) = sha256( sha256(tag) ‖ sha256(tag) ‖ msg ) — the frozen CSD construction. */
 export function taggedHash(tag: string, msg: Uint8Array): Uint8Array {

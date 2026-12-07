@@ -59,6 +59,35 @@ change adds a feature the audit fuel does not exercise, extend the fuel first (s
 
 ## History
 
+## csd-codec, csd-light (2026-12-07, Plan 94 wave 2; unreleased; dormant while H is null) - the light client's rules of H
+
+What a light client checks of the node's post-quantum height H (upstream's rule at `adb01e2`): every rule below
+applies only when the caller names H, and with H null (every default) no byte, verdict or replay changes.
+
+- csd-codec: the node's constants of H, `HEADER_VERSION_PQ` (2), `MAX_FUTURE_DRIFT_SECS_PQ` (600),
+  `COINBASE_VERSION_PQ` (1), `COINBASE_FIXED_BYTES_PQ` (41) and `MAX_COINBASE_SCRIPTSIG_BYTES_PQ` (256); `wtxid(tx)`,
+  sha256d of the whole transaction with every signature area inside; `sigTreeRootOfEntries`, RFC 9162's Merkle Tree
+  Hash (a leaf SHA-256(0x00 || entry), a pair SHA-256(0x01 || left || right), split at the largest power of two below
+  the count, an odd entry never doubled, the empty tree SHA-256 of nothing); and `sigTreeRoot(txs)`, that tree over the
+  wtxid of every transaction after the coinbase, the root the node's coinbase carries from H. The tree equals the
+  Certificate Transparency reference values the node's own test pins (csd-vectors `SIG_TREE_RFC9162`).
+- csd-light: `LightClient`'s option `pqHeight` (a height above 0 or null). From H a header's version must be 2, in the
+  live sync, `tryReorg`, a trusted seed and every restore. From H a fresh header may be at most 600 s ahead of the
+  clock, or stamped exactly its parent's time plus 60 s whatever the clock says, as the node allows; before H the
+  bound stays 7,200 s with no exception. Stored headers (`fromSnapshot`, and `fromRecords` with the new
+  `at.stored: true`) keep 7,200 s at every height, with the exception from H, so a device clock set back more than ten
+  minutes does not fail a restore. `bindBlockTxs` and `bindBlockBody` take H as a third argument: from H a block binds
+  only if its first transaction is a coinbase of version 1 whose signature area is 41 to 256 bytes, starts with the
+  block's height (8 bytes, little-endian) and the version byte 1, and then carries `sigTreeRoot` of the served
+  transactions; else `body-mismatch`. The merkle root commits the coinbase, so the verified header then fixes every
+  signature area of the block. `verifyTxInclusion` passes the client's H. csd-crypto `recordAuthor`'s from-H rule (the
+  coin's owner whatever input 0's signature area holds) rests on that root: a caller that reads authors from H binds
+  the block with H.
+- conformance: `pqblock_ref.py`, an independent standard-library reference of the tree, a block's root from each
+  transaction's bytes and the coinbase rule read from the coinbase's bytes, run by `pqblock-crosslang.mjs` in
+  `test:crosslang` over the reference entries, 60 random entry lists, 40 random blocks and 64 coinbase cases.
+- Not changed here: cairnx-replica's `bindServed` passes H to `recordAuthor` and not yet to `bindBlockTxs`.
+
 ## csd-light 0.1.29, csd-tx 0.1.26, csd-crypto 0.1.23, csd-codec 0.1.20, csd-vectors 0.1.18, csd-slh 0.1.0 (private) (2026-12-06, Plan 94 wave 1; unreleased; new exports and a new private package, dormant while K and H are unset) - the key record of the specification
 
 The key record of the node's post-quantum rule, as frozen with the node's maintainer on 2026-12-04 (cairn

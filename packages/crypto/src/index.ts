@@ -173,8 +173,8 @@ const TXID = /^0x[0-9a-f]{64}$/;
  * author (authorOf hashes the stripped transaction and does not read it); and input 0's prevTxid in another spelling
  * (upper case, no 0x) gives no author, where authorOf, given the coin's script_pubkey, never reads it. From
  * `at.pqHeight` the owner is returned whatever input 0's signature
- * area holds. From H the coinbase's signature root binds those bytes to the block, and checking them is that root's
- * job once csd-light checks it (S1g, not built); nothing in this SDK checks them yet. null, never a throw, on a
+ * area holds. From H the coinbase's signature root binds those bytes to the block; csd-light's bindBlockTxs checks
+ * that root when it is given H, and a caller that reads authors from H binds the block with it. null, never a throw, on a
  * coinbase or missing input 0, a malformed outpoint, a tx that does not encode, a source whose txid cannot be
  * computed or is not input 0's prevTxid, an output index past its outputs, or a height that is not a non-negative
  * safe integer.

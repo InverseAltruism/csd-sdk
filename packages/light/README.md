@@ -17,6 +17,13 @@ clock); that its `bits` are those the LWMA rule demands from the 45 headers befo
 bits within the proof-of-work limit. Of the branches it is given it follows the one with the most chainwork
 (`tryReorg` replaces the chain it holds with a heavier branch).
 
+From the fork height H, given as the option `pqHeight` (null by default, which keeps those rules at every height), a
+header's version must be 2, and a fresh header may be at most 10 minutes ahead of the clock or stamped exactly its
+parent's time plus 60 seconds, whichever is later, as the node applies it. Headers restored from storage, which were
+checked when they were fresh (`fromSnapshot`, and `fromRecords` with `stored: true`), keep the 2-hour bound at every
+height, with the same exception from H, so a device clock set back more than ten minutes does not fail a restore. A
+trusted seed is checked for its version as well.
+
 It does not establish alone that the chain it holds is the heaviest one that exists. The LWMA rule lowers the
 difficulty of a branch whose headers are timed at the longest solvetime it counts (12 x 120 seconds), so a server that
 answers every header request can serve a branch that passes every check above and carries less work. From the
@@ -48,6 +55,13 @@ its body, a repeated txid is refused, the set must hash to the header's merkle r
 served as the node writes it (its `txid` field the id its body hashes to; each hash, address and script `0x` and
 lower-case hex; the app type `None`, `Propose` or `Attest`), else the result is `body-mismatch`. `verifyTxInclusion`
 runs through the same bind.
+
+The txids leave every signature area out, so without more a served signature is committed by nothing. Given H (the
+third argument, `pqHeight`; `verifyTxInclusion` passes the client's), a block at or above H binds only if its coinbase
+keeps the rule of H: version 1, a signature area of 41 to 256 bytes that starts with the block's height (8 bytes,
+little-endian) and the version byte 1 and then carries the signature root (csd-codec `sigTreeRoot`, RFC 9162's tree
+over the whole-transaction hash of every transaction after the coinbase). The merkle root commits the coinbase, so
+through that root the verified header fixes every signature of the block; any other body is `body-mismatch`.
 
 ## Key records
 

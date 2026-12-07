@@ -73,6 +73,17 @@ export const KEY_RECORD_DOMAIN = "csd.key";
 export const KEY_RECORD_URI = "slh-dsa-sha2-128s";
 export const KEY_RECORD_EXPIRY_MAX = 0xffff_ffff;
 export const KEY_COMMIT_TAG = "CSD/key/v1";
+/** From H a block header's version is exactly this. Before H it is not checked, and software ready for the height
+ *  writes it already, so a version of 2 does not say that a block is under the new rules: its height does. */
+export const HEADER_VERSION_PQ = 2;
+/** From H the bound on a fresh header's time: the clock plus this, or exactly its parent's time plus
+ *  MIN_BLOCK_SPACING_SECS, whichever is later. MAX_FUTURE_DRIFT_SECS stays the bound before H and on stored headers. */
+export const MAX_FUTURE_DRIFT_SECS_PQ = 10 * 60;
+/** From H the coinbase's signature area: the block's height (8 bytes, little-endian), COINBASE_VERSION_PQ, the 32-byte
+ *  signature root (sigTreeRoot), then the miner's own bytes, MAX_COINBASE_SCRIPTSIG_BYTES_PQ at most in all. */
+export const COINBASE_VERSION_PQ = 1;
+export const COINBASE_FIXED_BYTES_PQ = 8 + 1 + 32;
+export const MAX_COINBASE_SCRIPTSIG_BYTES_PQ = 256;
 
 /** A block height, or a transaction's position in its block: a non-negative safe integer. */
 export const isHeight = (n: unknown): n is number => typeof n === "number" && Number.isSafeInteger(n) && n >= 0;
