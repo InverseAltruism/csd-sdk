@@ -33,14 +33,14 @@ export const bytesOf = (s: Shape, n: number, change: boolean): number =>
  * `cap`, and under the price with a change output plus LEAST_CHANGE (so under LEAST_CHANGE plus one change output's
  * price over its own); else a change output of at least MIN_OUTPUT_VALUE is kept and the fee is the price of those
  * bytes, which covers change of LEAST_CHANGE or more and, past `cap`, smaller change that is a valid output, as
- * assemble keeps it. A change output is not chosen where it would pass MAX_TX_OUTPUTS or MAX_TX_BYTES, and no shape
- * past MAX_TX_BYTES.
+ * assemble keeps it. A change output is not chosen where it would pass MAX_TX_OUTPUTS or `maxBytes` (MAX_TX_BYTES), and
+ * no shape past `maxBytes`.
  */
-export function fitShape(s: Shape, n: number, total: number, sumOut: number, sole: boolean, cap: number): number | null {
+export function fitShape(s: Shape, n: number, total: number, sumOut: number, sole: boolean, cap: number, maxBytes = MAX_TX_BYTES): number | null {
   const avail = total - sumOut, withChange = nodeFeeFloor(bytesOf(s, n, true));
-  const change = s.outputs < MAX_TX_OUTPUTS && bytesOf(s, n, true) <= MAX_TX_BYTES;
+  const change = s.outputs < MAX_TX_OUTPUTS && bytesOf(s, n, true) <= maxBytes;
   if (sole) return change && avail - withChange >= MIN_OUTPUT_VALUE && withChange <= cap ? withChange : null;
-  if (bytesOf(s, n, false) <= MAX_TX_BYTES && avail >= nodeFeeFloor(bytesOf(s, n, false)) && avail <= cap && avail < withChange + LEAST_CHANGE) return avail;
+  if (bytesOf(s, n, false) <= maxBytes && avail >= nodeFeeFloor(bytesOf(s, n, false)) && avail <= cap && avail < withChange + LEAST_CHANGE) return avail;
   return change && avail - withChange >= MIN_OUTPUT_VALUE && withChange <= cap ? withChange : null;
 }
 
@@ -48,9 +48,10 @@ export interface Coin { txid: string; vout: number; value: number }
 
 /**
  * One pass over `pool`, largest first: the first prefix that fitShape pays is the answer with its fee. Null when no
- * prefix of at most MAX_TX_INPUTS coins pays. `cap(total)` is the max-fee backstop for an input total.
+ * prefix of at most MAX_TX_INPUTS coins pays. `cap(total)` is the max-fee backstop for an input total; `maxBytes` is
+ * fitShape's.
  */
-export function pricedTake(pool: Coin[], s: Shape, sumOut: number, sole: boolean, cap: (total: number) => number): { inputs: Coin[]; total: number; fee: number } | null {
+export function pricedTake(pool: Coin[], s: Shape, sumOut: number, sole: boolean, cap: (total: number) => number, maxBytes = MAX_TX_BYTES): { inputs: Coin[]; total: number; fee: number } | null {
   const inputs: Coin[] = [];
   let total = 0;
   for (const x of [...pool].sort((a, b) => b.value - a.value)) {
@@ -59,7 +60,7 @@ export function pricedTake(pool: Coin[], s: Shape, sumOut: number, sole: boolean
     total += x.value;
     if (!Number.isSafeInteger(total)) return null;
     inputs.push({ txid: x.txid, vout: x.vout, value: x.value });
-    const fee = fitShape(s, n + 1, total, sumOut, sole, cap(total));
+    const fee = fitShape(s, n + 1, total, sumOut, sole, cap(total), maxBytes);
     if (fee !== null) return { inputs, total, fee };
   }
   return null;

@@ -434,6 +434,8 @@ async function computedFee(
     if (uncapped) return { ok: false, error: `maxFee ${maxFee} is under the fee these coins pay at a node's default price of the transaction's bytes; raise maxFee or pass fee. No transaction was signed.` };
     if (outs.length >= MAX_TX_OUTPUTS)
       return { ok: false, error: `at MAX_TX_OUTPUTS (${MAX_TX_OUTPUTS}) outputs there is no room for change, and no coins leave a remainder under LEAST_CHANGE over a node's default price; pass fee. No transaction was signed.` };
+    if (pricedTake(coinsOf(undefined), shape, sumOut, sole, cap, Number.MAX_SAFE_INTEGER) !== null)
+      return { ok: false, error: `every transaction these coins pay is over MAX_TX_BYTES (${MAX_TX_BYTES}) with the signer's areas; send less, or from fewer and larger coins. No transaction was signed.` };
     return { ok: false, error: "insufficient confirmed balance for outputs and a node's default price of the transaction's bytes" };
   }
   // The fee is fitted again on the verified total: a coin reported at another value must not move it.

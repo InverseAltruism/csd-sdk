@@ -31,8 +31,9 @@
     on their verified total, and the transaction signed once. The signer's areas' lengths come from the new optional
     `TxSigner.areaBytes` (csd-slh's `slhTxSigner` and `curveSigner` name theirs); a signer that names none is asked
     once for two areas over a digest of zeros. If the signed bytes then cost more than the fee, no transaction is
-    returned. A refusal for `maxFee` names `maxFee`. `buildKeyRecordVerified`'s default fee is that price from H and
-    `MIN_FEE_PROPOSE` below.
+    returned. A refusal for `maxFee` names `maxFee` only where a larger `maxFee` would build; where every
+    transaction the coins pay would pass `MAX_TX_BYTES` with the signer's areas, the refusal names the size.
+    `buildKeyRecordVerified`'s default fee is that price from H and `MIN_FEE_PROPOSE` below.
 - `BuildResult` gains `warning?: string`, set from H only.
 - Pins `@inversealtruism/csd-codec` 0.1.22 and `@inversealtruism/csd-crypto` 0.1.25.
 

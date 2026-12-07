@@ -251,6 +251,9 @@ console.log("\nthe fee a Verified send or key record computes from H when none i
   const under = await buildSendVerified({ outputs: [{ to: RCPT, value: 50_000 }], maxFee: 50_000, utxos: big, verify: verifierOf(big), priv: PRIV, ...AT });
   ok("maxFee under the price: refused, naming maxFee and not the balance", under.ok === false && /maxFee 50000 is under the fee/.test(under.error ?? "") && !/insufficient/.test(under.error ?? ""));
   ok("paired: a balance short of the price names the balance", /insufficient confirmed balance/.test((await send([coin(50_000)], 10_000, AT)).error ?? ""));
+  const shortCapped = await buildSendVerified({ outputs: [{ to: RCPT, value: 50_000 }], maxFee: 50_000, utxos: [coin(60_000)], verify: verifierOf([coin(60_000)]), priv: PRIV, ...AT });
+  ok("maxFee given and a balance short whatever the cap: names the balance, not maxFee",
+    shortCapped.ok === false && /insufficient confirmed balance/.test(shortCapped.error ?? "") && !/maxFee/.test(shortCapped.error ?? ""));
   const band = await send(cases[0]!.utxos, 149_784_940, AT);
   ok("in the band the change output is dropped and the remainder is the fee", band.tx?.outputs.length === 1 && pays(band, ME).length === 0);
 
@@ -326,16 +329,28 @@ console.log("\nthe computed fee within MAX_TX_OUTPUTS and MAX_TX_BYTES:");
   const exact = [coin(50_000 + nodeFeeFloor(MAX_TX_BYTES) + 5_000)];
   const edge = await buildSendVerified({ outputs: [{ to: RCPT, value: 50_000 }], utxos: exact, verify: verifiedOwned(exact, ME), signer: named(first), ...AT });
   ok(`a signer whose area makes the transaction without change exactly ${MAX_TX_BYTES} bytes: no change output, it builds`, edge.ok === true && size(edge) === MAX_TX_BYTES && edge.tx?.outputs.length === 1 && within(edge));
+  const kept = [coin(50_000 + nodeFeeFloor(MAX_TX_BYTES) + 1_000_000)];
+  const keptAt = await buildSendVerified({ outputs: [{ to: RCPT, value: 50_000 }], utxos: kept, verify: verifiedOwned(kept, ME), signer: named(first - PER_OUTPUT), ...AT });
+  ok(`a signer whose area makes the transaction with change exactly ${MAX_TX_BYTES} bytes: the change output kept, at the price`,
+    keptAt.ok === true && size(keptAt) === MAX_TX_BYTES && pays(keptAt, ME).length === 1 && keptAt.fee === nodeFeeFloor(MAX_TX_BYTES));
+  const sizeText = /every transaction these coins pay is over MAX_TX_BYTES/;
   let calls = 0;
   const counted: TxSigner = { ...named(first), signInputs: (d, n) => { calls++; return named(first).signInputs(d, n); } };
   const roomy = [coin(50_000 + nodeFeeFloor(MAX_TX_BYTES + 28) + 200_000)];
   const over = await buildSendVerified({ outputs: [{ to: RCPT, value: 50_000 }], utxos: roomy, verify: verifiedOwned(roomy, ME), signer: counted, ...AT });
-  ok("there, change that would need its own output past MAX_TX_BYTES: refused without signing", over.ok === false && calls === 0);
+  ok("there, change that would need its own output past MAX_TX_BYTES: refused without signing, naming the size", over.ok === false && calls === 0 && sizeText.test(over.error ?? ""));
   let huge = 0;
   const tooBig: TxSigner = { ...named(MAX_TX_BYTES), signInputs: (d, n) => { huge++; return named(MAX_TX_BYTES).signInputs(d, n); } };
   const nearly = [coin(50_000 + nodeFeeFloor(MAX_TX_BYTES + 200) + 1_000)];
   const none = await buildSendVerified({ outputs: [{ to: RCPT, value: 50_000 }], utxos: nearly, verify: verifiedOwned(nearly, ME), signer: tooBig, ...AT });
-  ok("a signer whose one area passes MAX_TX_BYTES: refused without signing", none.ok === false && huge === 0);
+  ok("a signer whose one area passes MAX_TX_BYTES: refused without signing, naming the size", none.ok === false && huge === 0 && sizeText.test(none.error ?? ""));
+  const smalls = Array.from({ length: 300 }, (_, i) => coin(1_000_000, i));
+  const every499: TxSigner = { addr: ME, areaBytes: [499, 499], signInputs: (_d, n) => Array.from({ length: n }, () => `0x${"ab".repeat(499)}`) };
+  const wide = await buildSendVerified({ outputs: [{ to: RCPT, value: 250_000_000 }], utxos: smalls, verify: verifiedOwned(smalls, ME), signer: every499, ...AT });
+  ok("300 coins whose 499-byte areas put every shape that pays past MAX_TX_BYTES: refused, naming the size", wide.ok === false && wide.tx === undefined && sizeText.test(wide.error ?? ""));
+  const tooFew = [coin(60_000)];
+  const poor = await buildSendVerified({ outputs: [{ to: RCPT, value: 50_000 }], utxos: tooFew, verify: verifiedOwned(tooFew, ME), signer: tooBig, ...AT });
+  ok("paired: the same signer with coins that pay no shape at any size names the balance", poor.ok === false && /insufficient confirmed balance/.test(poor.error ?? ""));
 }
 
 console.log("\na signer that names its areas' lengths is not asked to measure them:");
