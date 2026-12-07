@@ -5,6 +5,10 @@
 - New `keyRecordTiming(next)`: the check `buildKeyRecordVerified` makes before it selects a coin, exported for a
   wallet that assembles and signs a key record itself. `{ ok: true }` only when `next.keyRecordsFrom` is named (above
   0) and the next block is at or above it; otherwise `{ ok: false, error }` with the builder's own words.
+- `buildKeyRecordVerified`'s `expiresEpoch` is optional and defaults to the new `keyRecordExpiry(next.height)`, the next
+  block's epoch plus `KEY_RECORD_EXPIRY_EPOCHS` (24, about a day), so a record does not stay valid long after it was
+  signed; a bound key never expires. A given expiry below the next block's epoch is now
+  refused, as the node refuses it; up to `KEY_RECORD_EXPIRY_MAX` stays allowed.
 - Pins `@inversealtruism/csd-codec` 0.1.21 and `@inversealtruism/csd-crypto` 0.1.24.
 
 ## 0.1.26 (unreleased)
