@@ -1,6 +1,6 @@
 // The derivation of SLH-DSA-SHA2-128s keys from a BIP-39 seed (csd-slh deriveSecret, signingSeed, deriveKey), frozen on
-// 2026-12-07: the vectors written by the derivation's Python reference (conformance/derive_ref.py) and its independent
-// key generation, value for value. `seed64` is the BIP-39 seed of the phrase and the passphrase (PBKDF2-HMAC-SHA512,
+// 2026-12-07: the vectors of the frozen derivation note's Python generator, which conformance/derive_ref.py (the same
+// functions, with its own key generation) reproduces value for value. `seed64` is the BIP-39 seed of the phrase and the passphrase (PBKDF2-HMAC-SHA512,
 // 2,048 rounds, NFKD); the first phrase also carries each key's public key, its commitment and, for kind 1, its new
 // address. Two seeds are published values: BIP-39's own vector (legal winner with TREZOR) and ERC-8499's `S` (abandon
 // x 23 art). Nothing here is on chain and every phrase is public: no key below may ever hold a coin.

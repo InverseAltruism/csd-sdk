@@ -71,7 +71,9 @@ this directory, only the JS implementation existed, so the contract was asserted
   a fraction for the index) and 200 seeded random slots, through csd-slh `deriveSecret` and `signingSeed` and
   `derive_ref.py`, written from the derivation's specification. The reference also carries an SLH-DSA-SHA2-128s key
   generation written out from FIPS 205, independent of every library, and the library's public keys of the first
-  phrase, Doorway's key and the key-record keys A and B must equal its.
+  phrase, Doorway's key and the key-record keys A and B must equal its. `gen-fips205-vectors.mjs` (with the Rust program
+  `fips205-kat/`, offline from its committed `Cargo.lock`) writes csd-vectors `FIPS205_KAT` with the node's fips205
+  crate; a maintainer tool, never in CI.
 - **`pqblock-crosslang.mjs`:** the block rule of the post-quantum height that a reader checks: RFC 9162's tree over
   csd-vectors' reference entries and 60 seeded random entry lists, a block's signature root over 40 seeded random
   blocks, and the coinbase rule of H (a coinbase of version 1, a signature area of 41 to 256 bytes, the height, the

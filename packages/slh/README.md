@@ -7,9 +7,11 @@ The height is not named yet: the node carries the rule dormant, and nothing in t
 key or a signature here changes nothing on chain until a release of the node names it.
 
 Not on npm yet. Its first version is published once three conditions hold: this package's code has been read by
-models of three vendors with no high or medium finding left open; its known answers, NIST's ACVP file
-(`test/acvp.json`) and the differential against the node's fips205 crate pass in CI; and the maintainer runs the
-npm window. The fips205 differential is not in CI today (it was run by hand on 2026-12-07, 32 of 32 rows identical).
+models of three vendors with no high or medium finding left open; its suite passes in CI, with its own known answers,
+NIST's ACVP file (`test/acvp.json`) and the known answers of the node's library, fips205 0.5.0, committed in
+csd-vectors `FIPS205_KAT` (made by `conformance/gen-fips205-vectors.mjs`, which a maintainer runs, not CI); and the
+maintainer's release run of the opt-in test against the node's own fixture files (`test:upstream`, `docs/release.md`)
+passes, then the npm window.
 
 ## Install
 
@@ -80,7 +82,11 @@ interface and by the pre-hash variant, each refused; flipped bits and wrong leng
 signature areas and every refused shape; a new-form signature carried through csd-codec's serialize and
 deserialize and checked over the received transaction's sighash; and the derivation against csd-vectors'
 `KEY_DERIVATION_*` vectors value for value (three phrases, both kinds, both bounds of each number), its 21 refusals, and
-one whole binding with a derived key whose deterministic signature the node's fips205 made identically.
+one whole binding with a derived key whose deterministic signature the node's fips205 made identically; the public key
+and deterministic signature of each of the 30 derived seeds against fips205 0.5.0's (csd-vectors `FIPS205_KAT`).
+`test:upstream` (opt-in, `CSD_UPSTREAM_PQ_FIXTURES` naming the node's `tests/fixtures`; skipped when unset, and those
+files are not committed here) checks noble's values as the node reads them, NIST's sigVer file, and the node's and
+the kit's new-form transactions.
 NIST's ACVP known answers for SLH-DSA-SHA2-128s (`test/acvp.json`, written by `scripts/acvp-extract.mjs` from the
 ACVP-Server files whose sha256 it records) run through the same key generation, signer and verifier the transaction
 functions use: the 10 keyGen cases, the 14 sigGen cases of the pure interface (deterministic and with NIST's

@@ -108,6 +108,19 @@ the window script copies it into a userconfig in a private temporary directory, 
 from npm's output and removes the userconfig on exit. The maintainer deletes the file and revokes the token after the
 window.
 
+## csd-slh's release gate
+
+csd-slh signs with keys that will hold coins, so its window adds three steps, each run from the release worktree:
+
+1. `node conformance/gen-fips205-vectors.mjs --check` (needs cargo; it builds `conformance/fips205-kat` offline from
+   its committed `Cargo.lock`, which must pin fips205 0.5.0 with the node's crate checksum) prints that
+   `packages/vectors/src/fips205.ts` is its output. Run it after changing the node's fips205 pin or the derivation
+   vectors, without `--check`, and commit the file.
+2. `pnpm --filter @inversealtruism/csd-slh test` (part of the publish guard) passes, the known answers above included.
+3. `CSD_UPSTREAM_PQ_FIXTURES=<compute-substrate checkout at the node release's commit>/tests/fixtures pnpm --filter
+   @inversealtruism/csd-slh test:upstream` prints `ALL PASS`, not `SKIPPED`. Those files carry no licence and stay in
+   the node's repo; the test only reads them.
+
 ## The replica, the pin and the anchors
 
 `packages/replica` (cairnx-replica), `packages/pin` (cairnx-pin) and `packages/anchors` (csd-anchors) go through the

@@ -5,7 +5,9 @@
 - New `KEY_DERIVATION_*`: the SLH-DSA key derivation's vectors, frozen on 2026-12-07 (`KEY_DERIVATION_PHRASES`, 30
   cases over three phrases; `KEY_DERIVATION_DOORWAY`; `KEY_DERIVATION_PASSPHRASES`; `KEY_DERIVATION_BINDING`, one whole
   binding with a derived key). New `SIG_TREE_RFC9162` and `PQ_BLOCK_PARAMS`: the signature tree's reference values and
-  the coinbase constants of the post-quantum height.
+  the coinbase constants of the post-quantum height. New `FIPS205_KAT`: the public key and deterministic `csd/tx/v1`
+  signature (sha256 and first 16 bytes) of each of the 30 derived seeds, made by fips205 0.5.0, the node's crate, by
+  `conformance/gen-fips205-vectors.mjs`.
 
 ## 0.1.18 (unreleased)
 
