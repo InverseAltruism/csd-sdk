@@ -1,6 +1,6 @@
 // @inversealtruism/csd-tx: builder + coin-selection conformance + adversarial guards.
-import { selectInputs, buildSend, buildSendVerified, buildPropose, buildAttest, buildProposeVerified, buildAttestVerified, buildKeyRecordVerified, keyRecordTiming, keyRecordExpiry, KEY_RECORD_EXPIRY_EPOCHS, txToNodeJson, type Utxo } from "../src/index.js";
-import { txid, sighash, serialize, hx, strippedTx, MIN_FEE_PROPOSE } from "@inversealtruism/csd-codec";
+import { selectInputs, buildSend, buildSendVerified, buildPropose, buildAttest, buildProposeVerified, buildAttestVerified, buildKeyRecordVerified, curveSigner, keyRecordTiming, keyRecordExpiry, KEY_RECORD_EXPIRY_EPOCHS, signTx, txToNodeJson, type SignWith, type TxSigner, type Utxo } from "../src/index.js";
+import { txid, sighash, serialize, sha256d, hx, strippedTx, MIN_FEE_PROPOSE, type Tx } from "@inversealtruism/csd-codec";
 import { KEY_RECORD_BINDING_TX, KEY_RECORD_KEY_A } from "@inversealtruism/csd-vectors";
 import { addrFromPriv, verifyDigest } from "@inversealtruism/csd-crypto";
 
@@ -243,7 +243,7 @@ console.log("\nbuildKeyRecordVerified:");
   const coin = { txid: b.coin.txid, vout: b.coin.vout, value: b.coin.value, confirmations: 6 };
   const verify = async () => ({ ok: true, total: b.coin.value });
   const base = { pub32: KEY_RECORD_KEY_A.pub32, expiresEpoch: b.tx.app.expiresEpoch, next: { height: K, keyRecordsFrom: K }, utxos: [coin], priv: b.oldPriv, verify };
-  const build = (p: Partial<Parameters<typeof buildKeyRecordVerified>[0]>) => buildKeyRecordVerified({ ...base, ...p });
+  const build = (p: Partial<Parameters<typeof buildKeyRecordVerified>[0]>) => buildKeyRecordVerified({ ...base, ...p } as Parameters<typeof buildKeyRecordVerified>[0]);
   const r = await build({});
   ok("with the next block at K it builds", r.ok === true && r.fee === b.fee && r.change === b.coin.value - b.fee);
   ok("the signed transaction is the frozen 279 bytes", !!r.tx && hx(serialize(r.tx)) === b.bytes && serialize(r.tx).length === 279);
@@ -312,6 +312,87 @@ console.log("\nkeyRecordTiming, the check a wallet that assembles its own record
     utxos: [{ txid: b.coin.txid, vout: b.coin.vout, value: b.coin.value, confirmations: 6 }], priv: b.oldPriv, verify: async () => ({ ok: true, total: b.coin.value }) });
   const timing = keyRecordTiming({ height: K - 1, keyRecordsFrom: K });
   ok("the builder refuses with the check's own words", built.ok === false && timing.ok === false && built.error === timing.error);
+}
+
+// Every builder signs through a TxSigner. The curve signer of `priv` is the default, and its bytes are the ones the
+// builders made before the callback existed: the fingerprints below (sha256d of the signed bytes) were taken from
+// csd-tx 0.1.27 on these inputs, and an explicit curveSigner gives the same.
+console.log("\nthe signer callback:");
+{
+  const coins: Utxo[] = [
+    { txid: "0x" + "a1".repeat(32), vout: 0, value: 60_000_000, confirmations: 6 },
+    { txid: "0x" + "b2".repeat(32), vout: 1, value: 50_000_000, confirmations: 6 },
+  ];
+  const verify = async (ins: { txid: string; vout: number }[]) =>
+    ({ ok: true, total: ins.reduce((s, i) => s + coins.find((c) => c.txid === i.txid && c.vout === i.vout)!.value, 0) });
+  const fp = (r: { tx?: Tx }) => (r.tx ? hx(sha256d(serialize(r.tx))) : "no tx");
+  const outs = [{ to: RCPT, value: 70_000_000 }];
+  const prop = { domain: "csd.test", payloadHash: "0x" + "ab".repeat(32), uri: "golden", expiresEpoch: 9999, fee: 25_000_000 };
+  const att = { proposalId: "0x" + "cd".repeat(32), score: 7, confidence: 1_000_000, fee: 5_000_000 };
+  const unsigned: Tx = { version: 1, locktime: 0, app: { type: "None" }, outputs: [{ value: 5, scriptPubkey: RCPT }],
+    inputs: [{ prevTxid: coins[0]!.txid, vout: 0, scriptSig: "0x" }, { prevTxid: coins[1]!.txid, vout: 1, scriptSig: "0x" }] };
+  const builds: [string, string, (k: SignWith) => Promise<{ ok: boolean; tx?: Tx; error?: string }>][] = [
+    ["buildSend", "0x6f8bbcef24a81e5822953a86e8f1b5f4c082a13a533887c705ca401ec7cc543a", async (k) => buildSend({ outputs: outs, fee: 1_000, utxos: coins, ...k })],
+    ["buildSendVerified", "0x6f8bbcef24a81e5822953a86e8f1b5f4c082a13a533887c705ca401ec7cc543a", (k) => buildSendVerified({ outputs: outs, fee: 1_000, utxos: coins, verify, ...k })],
+    ["buildPropose", "0x8430e036bf830a183d670341e129f3832d7a6686f07e49bb6b9b1a85d9de28ad", async (k) => buildPropose({ ...prop, utxos: coins, outputs: [{ to: RCPT, value: 10_000 }], ...k })],
+    ["buildProposeVerified", "0x0a8e90306ab9d03ac36bb3cf4516db292d304aab74824c4ae0b1751f406581c9", (k) => buildProposeVerified({ ...prop, utxos: coins, verify, ...k })],
+    ["buildAttest", "0x74b41ce5433dbc9d275c84b2b226fb4c68995b563b2e33b86fdc864ba7546479", async (k) => buildAttest({ ...att, utxos: coins, outputs: outs, ...k })],
+    ["buildAttestVerified", "0x74b41ce5433dbc9d275c84b2b226fb4c68995b563b2e33b86fdc864ba7546479", (k) => buildAttestVerified({ ...att, utxos: coins, verify, outputs: outs, ...k })],
+    ["signTx", "0x3e7514108627fb16cac5fff489d8236cef3acb37742b9fdc2972fc319b2ead64", async (k) => ({ ok: true, ...signTx(unsigned, k.signer ?? k.priv!) })],
+  ];
+  for (const [name, want, build] of builds) {
+    const byPriv = await build({ priv: PRIV }), bySigner = await build({ signer: curveSigner(PRIV) });
+    ok(`${name}: priv signs the bytes of 0.1.27, and curveSigner(priv) the same`, byPriv.ok && fp(byPriv) === want && bySigner.ok && fp(bySigner) === want);
+  }
+
+  // A signer of another address: its address takes the change, its areas go on the inputs in order, and it is asked
+  // once, with the digest of the transaction and the number of inputs.
+  const OTHER = "0x" + "ee".repeat(20);
+  const calls: { digest: string; inputs: number }[] = [];
+  const areas = ["0x01aabb", "0x02"];
+  const other: TxSigner = { addr: OTHER, signInputs(digest, inputs) { calls.push({ digest, inputs }); return areas.slice(0, inputs); } };
+  const r = await buildSendVerified({ outputs: outs, fee: 1_000, utxos: coins, verify, signer: other });
+  ok("a signer's own address takes the change, its areas go on the inputs in order",
+    r.ok === true && r.tx?.outputs.length === 2 && r.tx.outputs[1]!.scriptPubkey === OTHER && r.tx.outputs[1]!.value === 110_000_000 - 70_000_000 - 1_000 &&
+    r.tx.inputs.map((i) => i.scriptSig).join() === areas.join());
+  ok("it is asked once, with sighash(tx) and the number of inputs", calls.length === 1 && calls[0]!.inputs === 2 && !!r.tx &&
+    calls[0]!.digest === sighash(r.tx) && calls[0]!.digest === r.sighash && r.txid === txid(r.tx));
+  ok("the node JSON carries the signer's areas", r.nodeJson?.inputs[0]!.script_sig.length === 3 && r.nodeJson.inputs[1]!.script_sig.join() === "2");
+
+  // Refused, nothing signed: each with its paired honest path above (priv alone, or signer alone, builds).
+  const refusedWith = async (k: unknown, re: RegExp) => {
+    const res = await buildSendVerified({ outputs: outs, fee: 1_000, utxos: coins, verify, ...(k as SignWith) });
+    return res.ok === false && res.tx === undefined && re.test(res.error ?? "");
+  };
+  ok("priv and signer together: refused", await refusedWith({ priv: PRIV, signer: other }, /priv or signer, not both/));
+  ok("neither priv nor signer: refused", await refusedWith({}, /needs priv .* or signer/));
+  ok("a signer whose address is not a 20-byte address: refused", await refusedWith({ signer: { ...other, addr: "0x1234" } }, /signer.addr/) &&
+    await refusedWith({ signer: { ...other, addr: undefined } }, /signer.addr/));
+  ok("a signer with no signInputs: refused", await refusedWith({ signer: { addr: OTHER } }, /signInputs must be a function/));
+  const giving = (out: unknown): TxSigner => ({ addr: OTHER, signInputs: () => out as string[] });
+  ok("a signer that returns too few areas, too many, or no array: refused",
+    await refusedWith({ signer: giving(["0x02"]) }, /one 0x-hex signature area for each of the 2 inputs/) &&
+    await refusedWith({ signer: giving(["0x02", "0x02", "0x02"]) }, /each of the 2 inputs/) && await refusedWith({ signer: giving("0x02") }, /each of the 2 inputs/));
+  ok("a signer that returns an area that is not 0x hex of whole bytes: refused",
+    await refusedWith({ signer: giving(["0x02", "02"]) }, /0x-hex/) && await refusedWith({ signer: giving(["0x02", "0x123"]) }, /0x-hex/) &&
+    await refusedWith({ signer: giving(["0x02", "0xzz"]) }, /0x-hex/) && await refusedWith({ signer: giving(["0x02", 2]) }, /0x-hex/));
+  const throwing: TxSigner = { addr: OTHER, signInputs: () => { throw new Error("the signature did not verify"); } };
+  ok("a signer that throws: refused with its reason", await refusedWith({ signer: throwing }, /the signer signed nothing: the signature did not verify/));
+  let threw = false;
+  try { signTx(unsigned, giving(["0x02"])); } catch { threw = true; }
+  ok("signTx throws on a signer's bad answer", threw);
+
+  // The key record through the callback: the curve signer gives the frozen 279 bytes; another signer's address takes
+  // the change.
+  const b = KEY_RECORD_BINDING_TX, K = 160_000;
+  const kr = (k: SignWith) => buildKeyRecordVerified({ pub32: KEY_RECORD_KEY_A.pub32, expiresEpoch: b.tx.app.expiresEpoch, next: { height: K, keyRecordsFrom: K },
+    utxos: [{ txid: b.coin.txid, vout: b.coin.vout, value: b.coin.value, confirmations: 6 }], verify: async () => ({ ok: true, total: b.coin.value }), ...k });
+  const viaSigner = await kr({ signer: curveSigner(b.oldPriv) });
+  ok("buildKeyRecordVerified with curveSigner: the frozen 279 bytes", viaSigner.ok === true && !!viaSigner.tx && hx(serialize(viaSigner.tx)) === b.bytes);
+  const krOther = await kr({ signer: other });
+  ok("buildKeyRecordVerified with another signer: its areas, change to its address", krOther.ok === true && krOther.tx?.inputs[0]!.scriptSig === "0x01aabb" &&
+    krOther.tx.outputs.length === 1 && krOther.tx.outputs[0]!.scriptPubkey === OTHER);
+  ok("buildKeyRecordVerified with priv and signer together: refused", (await kr({ priv: b.oldPriv, signer: other } as unknown as SignWith)).ok === false);
 }
 
 console.log(`\n${fail === 0 ? "ALL PASS" : "FAILURES"}: ${pass} passed, ${fail} failed`);
