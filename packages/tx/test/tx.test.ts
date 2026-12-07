@@ -323,35 +323,51 @@ console.log("\nthe signer callback:");
     { txid: "0x" + "a1".repeat(32), vout: 0, value: 60_000_000, confirmations: 6 },
     { txid: "0x" + "b2".repeat(32), vout: 1, value: 50_000_000, confirmations: 6 },
   ];
-  const verify = async (ins: { txid: string; vout: number }[]) =>
-    ({ ok: true, total: ins.reduce((s, i) => s + coins.find((c) => c.txid === i.txid && c.vout === i.vout)!.value, 0) });
+  const valueOf = (pool: Utxo[], i: { txid: string; vout: number }) => pool.find((c) => c.txid === i.txid && c.vout === i.vout)!.value;
+  // The verifier of the priv path, as before: values only.
+  const verify = async (ins: { txid: string; vout: number }[]) => ({ ok: true, total: ins.reduce((s, i) => s + valueOf(coins, i), 0) });
+  // A verifier that names each coin's owner, as csd-client verifyInputValues does; `ownerOf` gives the address a coin pays.
+  const verifyOwned = (ownerOf: (i: { txid: string; vout: number }) => string, pool: Utxo[] = coins) => async (ins: { txid: string; vout: number }[]) =>
+    ({ ok: true, total: ins.reduce((s, i) => s + valueOf(pool, i), 0), owners: ins.map(ownerOf) });
   const fp = (r: { tx?: Tx }) => (r.tx ? hx(sha256d(serialize(r.tx))) : "no tx");
   const outs = [{ to: RCPT, value: 70_000_000 }];
   const prop = { domain: "csd.test", payloadHash: "0x" + "ab".repeat(32), uri: "golden", expiresEpoch: 9999, fee: 25_000_000 };
   const att = { proposalId: "0x" + "cd".repeat(32), score: 7, confidence: 1_000_000, fee: 5_000_000 };
   const unsigned: Tx = { version: 1, locktime: 0, app: { type: "None" }, outputs: [{ value: 5, scriptPubkey: RCPT }],
     inputs: [{ prevTxid: coins[0]!.txid, vout: 0, scriptSig: "0x" }, { prevTxid: coins[1]!.txid, vout: 1, scriptSig: "0x" }] };
-  const builds: [string, string, (k: SignWith) => Promise<{ ok: boolean; tx?: Tx; error?: string }>][] = [
-    ["buildSend", "0x6f8bbcef24a81e5822953a86e8f1b5f4c082a13a533887c705ca401ec7cc543a", async (k) => buildSend({ outputs: outs, fee: 1_000, utxos: coins, ...k })],
-    ["buildSendVerified", "0x6f8bbcef24a81e5822953a86e8f1b5f4c082a13a533887c705ca401ec7cc543a", (k) => buildSendVerified({ outputs: outs, fee: 1_000, utxos: coins, verify, ...k })],
-    ["buildPropose", "0x8430e036bf830a183d670341e129f3832d7a6686f07e49bb6b9b1a85d9de28ad", async (k) => buildPropose({ ...prop, utxos: coins, outputs: [{ to: RCPT, value: 10_000 }], ...k })],
-    ["buildProposeVerified", "0x0a8e90306ab9d03ac36bb3cf4516db292d304aab74824c4ae0b1751f406581c9", (k) => buildProposeVerified({ ...prop, utxos: coins, verify, ...k })],
-    ["buildAttest", "0x74b41ce5433dbc9d275c84b2b226fb4c68995b563b2e33b86fdc864ba7546479", async (k) => buildAttest({ ...att, utxos: coins, outputs: outs, ...k })],
-    ["buildAttestVerified", "0x74b41ce5433dbc9d275c84b2b226fb4c68995b563b2e33b86fdc864ba7546479", (k) => buildAttestVerified({ ...att, utxos: coins, verify, outputs: outs, ...k })],
-    ["signTx", "0x3e7514108627fb16cac5fff489d8236cef3acb37742b9fdc2972fc319b2ead64", async (k) => ({ ok: true, ...signTx(unsigned, k.signer ?? k.priv!) })],
+  const mine = verifyOwned(() => ME);
+  // The Verified builders take priv (values only, as before) or a signer (with each coin's owner); the pure builders take
+  // priv alone. Both ways give the bytes the builders made before the callback.
+  const verified: [string, string, (k: SignWith, v: typeof verify) => Promise<{ ok: boolean; tx?: Tx; error?: string }>][] = [
+    ["buildSendVerified", "0x6f8bbcef24a81e5822953a86e8f1b5f4c082a13a533887c705ca401ec7cc543a", (k, v) => buildSendVerified({ outputs: outs, fee: 1_000, utxos: coins, verify: v, ...k })],
+    ["buildProposeVerified", "0x0a8e90306ab9d03ac36bb3cf4516db292d304aab74824c4ae0b1751f406581c9", (k, v) => buildProposeVerified({ ...prop, utxos: coins, verify: v, ...k })],
+    ["buildAttestVerified", "0x74b41ce5433dbc9d275c84b2b226fb4c68995b563b2e33b86fdc864ba7546479", (k, v) => buildAttestVerified({ ...att, utxos: coins, verify: v, outputs: outs, ...k })],
   ];
-  for (const [name, want, build] of builds) {
-    const byPriv = await build({ priv: PRIV }), bySigner = await build({ signer: curveSigner(PRIV) });
-    ok(`${name}: priv signs the bytes of before the callback, and curveSigner(priv) the same`, byPriv.ok && fp(byPriv) === want && bySigner.ok && fp(bySigner) === want);
+  for (const [name, want, build] of verified) {
+    const byPriv = await build({ priv: PRIV }, verify), bySigner = await build({ signer: curveSigner(PRIV) }, mine);
+    ok(`${name}: priv signs the bytes of before the callback, and curveSigner(priv) with each coin its own the same`, byPriv.ok && fp(byPriv) === want && bySigner.ok && fp(bySigner) === want);
   }
+  const pure: [string, string, (k: object) => { ok: boolean; tx?: Tx; error?: string }][] = [
+    ["buildSend", "0x6f8bbcef24a81e5822953a86e8f1b5f4c082a13a533887c705ca401ec7cc543a", (k) => buildSend({ outputs: outs, fee: 1_000, utxos: coins, ...(k as { priv: string }) })],
+    ["buildPropose", "0x8430e036bf830a183d670341e129f3832d7a6686f07e49bb6b9b1a85d9de28ad", (k) => buildPropose({ ...prop, utxos: coins, outputs: [{ to: RCPT, value: 10_000 }], ...(k as { priv: string }) })],
+    ["buildAttest", "0x74b41ce5433dbc9d275c84b2b226fb4c68995b563b2e33b86fdc864ba7546479", (k) => buildAttest({ ...att, utxos: coins, outputs: outs, ...(k as { priv: string }) })],
+  ];
+  for (const [name, want, build] of pure) {
+    const byPriv = build({ priv: PRIV }), bySigner = build({ signer: curveSigner(PRIV) });
+    ok(`${name}: priv signs the bytes of before the callback; a signer is refused (no owner is read)`, byPriv.ok && fp(byPriv) === want &&
+      bySigner.ok === false && bySigner.tx === undefined && /needs a Verified builder/.test(bySigner.error ?? ""));
+  }
+  ok("signTx: priv and curveSigner(priv) give the bytes of before the callback",
+    fp(signTx(unsigned, PRIV)) === "0x3e7514108627fb16cac5fff489d8236cef3acb37742b9fdc2972fc319b2ead64" && fp(signTx(unsigned, curveSigner(PRIV))) === fp(signTx(unsigned, PRIV)));
 
   // A signer of another address: its address takes the change, its areas go on the inputs in order, and it is asked
   // once, with the digest of the transaction and the number of inputs.
-  const OTHER = "0x" + "ee".repeat(20);
+  const OTHER = "0x" + "ee".repeat(20), ALIEN = "0x" + "dd".repeat(20);
   const calls: { digest: string; inputs: number }[] = [];
   const areas = ["0x01aabb", "0x02"];
   const other: TxSigner = { addr: OTHER, signInputs(digest, inputs) { calls.push({ digest, inputs }); return areas.slice(0, inputs); } };
-  const r = await buildSendVerified({ outputs: outs, fee: 1_000, utxos: coins, verify, signer: other });
+  const others = verifyOwned(() => OTHER);
+  const r = await buildSendVerified({ outputs: outs, fee: 1_000, utxos: coins, verify: others, signer: other });
   ok("a signer's own address takes the change, its areas go on the inputs in order",
     r.ok === true && r.tx?.outputs.length === 2 && r.tx.outputs[1]!.scriptPubkey === OTHER && r.tx.outputs[1]!.value === 110_000_000 - 70_000_000 - 1_000 &&
     r.tx.inputs.map((i) => i.scriptSig).join() === areas.join());
@@ -359,9 +375,37 @@ console.log("\nthe signer callback:");
     calls[0]!.digest === sighash(r.tx) && calls[0]!.digest === r.sighash && r.txid === txid(r.tx));
   ok("the node JSON carries the signer's areas", r.nodeJson?.inputs[0]!.script_sig.length === 3 && r.nodeJson.inputs[1]!.script_sig.join() === "2");
 
+  // Every coin a signer spends pays its address, by the verifier's owners: a coin of another address (another owner, or
+  // the unbound new address of the same key) is excluded and never signed for.
+  {
+    const asked = { n: 0 };
+    const counting: TxSigner = { addr: OTHER, signInputs: (d, n) => { asked.n++; return other.signInputs(d, n); } };
+    const send = (v: typeof verify, utxos: Utxo[] = coins, signer: TxSigner = counting) => buildSendVerified({ outputs: outs, fee: 1_000, utxos, verify: v, signer });
+    const mixed = await send(verifyOwned((i) => (i.txid === coins[0]!.txid ? OTHER : ALIEN)));
+    ok("two owners where the payment needs both coins: refused, nothing signed", mixed.ok === false && mixed.tx === undefined && asked.n === 0 &&
+      /1 pay another address than the signer's/.test(mixed.error ?? ""));
+    const alien = await send(verifyOwned(() => ALIEN));
+    ok("every coin another address's (as a key's own new address beside the address it is bound for): refused, nothing signed",
+      alien.ok === false && alien.tx === undefined && asked.n === 0);
+    const big = { txid: "0x" + "c3".repeat(32), vout: 0, value: 100_000_000, confirmations: 6 };
+    const pool = [big, ...coins];
+    const around = await send(verifyOwned((i) => (i.txid === big.txid ? ALIEN : OTHER), pool), pool);
+    ok("paired: a foreign coin listed first is excluded and the signer's own coins are spent", around.ok === true && around.tx?.inputs.length === 2 &&
+      around.tx.inputs.every((i) => i.prevTxid !== big.txid) && asked.n === 1);
+    const unnamed = await send(verify);
+    ok("a verifier that names no owners: refused, nothing signed", unnamed.ok === false && /named no owner/.test(unnamed.error ?? "") && asked.n === 1);
+    const short = await send(async (ins) => ({ ...(await others(ins)), owners: [OTHER] }));
+    ok("owners not one per coin: refused", short.ok === false && /named no owner/.test(short.error ?? ""));
+    const upper = await send(verifyOwned(() => OTHER.toUpperCase().replace("0X", "0x")));
+    ok("paired: an owner in upper-case hex is the same address", upper.ok === true);
+    const foreignKr = await buildKeyRecordVerified({ pub32: KEY_RECORD_KEY_A.pub32, next: { height: 160_000, keyRecordsFrom: 160_000 },
+      utxos: coins, verify: verifyOwned(() => ALIEN), signer: counting });
+    ok("a key record from another address's coins: refused, nothing signed", foreignKr.ok === false && foreignKr.tx === undefined && asked.n === 2);
+  }
+
   // Refused, nothing signed: each with its paired honest path above (priv alone, or signer alone, builds).
   const refusedWith = async (k: unknown, re: RegExp) => {
-    const res = await buildSendVerified({ outputs: outs, fee: 1_000, utxos: coins, verify, ...(k as SignWith) });
+    const res = await buildSendVerified({ outputs: outs, fee: 1_000, utxos: coins, verify: others, ...(k as SignWith) });
     return res.ok === false && res.tx === undefined && re.test(res.error ?? "");
   };
   ok("priv and signer together: refused", await refusedWith({ priv: PRIV, signer: other }, /priv or signer, not both/));
@@ -377,7 +421,10 @@ console.log("\nthe signer callback:");
     await refusedWith({ signer: giving(["0x02", "02"]) }, /0x-hex/) && await refusedWith({ signer: giving(["0x02", "0x123"]) }, /0x-hex/) &&
     await refusedWith({ signer: giving(["0x02", "0xzz"]) }, /0x-hex/) && await refusedWith({ signer: giving(["0x02", 2]) }, /0x-hex/));
   const throwing: TxSigner = { addr: OTHER, signInputs: () => { throw new Error("the signature did not verify"); } };
-  ok("a signer that throws: refused with its reason", await refusedWith({ signer: throwing }, /the signer signed nothing: the signature did not verify/));
+  ok("a signer that throws: refused with its reason", await refusedWith({ signer: throwing }, /nothing was signed: the signature did not verify/));
+  const notHexPool = [{ ...coins[0]!, txid: "0xzz" }, coins[1]!];
+  const notHex = await buildSendVerified({ outputs: outs, fee: 1_000, utxos: notHexPool, verify: verifyOwned(() => OTHER, notHexPool), signer: other });
+  ok("a coin id the codec cannot encode: refused as nothing signed, where it threw before", notHex.ok === false && notHex.tx === undefined && /nothing was signed/.test(notHex.error ?? ""));
   let threw = false;
   try { signTx(unsigned, giving(["0x02"])); } catch { threw = true; }
   ok("signTx throws on a signer's bad answer", threw);
@@ -385,14 +432,15 @@ console.log("\nthe signer callback:");
   // The key record through the callback: the curve signer gives the frozen 279 bytes; another signer's address takes
   // the change.
   const b = KEY_RECORD_BINDING_TX, K = 160_000;
-  const kr = (k: SignWith) => buildKeyRecordVerified({ pub32: KEY_RECORD_KEY_A.pub32, expiresEpoch: b.tx.app.expiresEpoch, next: { height: K, keyRecordsFrom: K },
-    utxos: [{ txid: b.coin.txid, vout: b.coin.vout, value: b.coin.value, confirmations: 6 }], verify: async () => ({ ok: true, total: b.coin.value }), ...k });
-  const viaSigner = await kr({ signer: curveSigner(b.oldPriv) });
+  const krCoin = { txid: b.coin.txid, vout: b.coin.vout, value: b.coin.value, confirmations: 6 };
+  const kr = (k: SignWith, owner: string) => buildKeyRecordVerified({ pub32: KEY_RECORD_KEY_A.pub32, expiresEpoch: b.tx.app.expiresEpoch, next: { height: K, keyRecordsFrom: K },
+    utxos: [krCoin], verify: verifyOwned(() => owner, [krCoin]), ...k });
+  const viaSigner = await kr({ signer: curveSigner(b.oldPriv) }, b.author);
   ok("buildKeyRecordVerified with curveSigner: the frozen 279 bytes", viaSigner.ok === true && !!viaSigner.tx && hx(serialize(viaSigner.tx)) === b.bytes);
-  const krOther = await kr({ signer: other });
+  const krOther = await kr({ signer: other }, OTHER);
   ok("buildKeyRecordVerified with another signer: its areas, change to its address", krOther.ok === true && krOther.tx?.inputs[0]!.scriptSig === "0x01aabb" &&
     krOther.tx.outputs.length === 1 && krOther.tx.outputs[0]!.scriptPubkey === OTHER);
-  ok("buildKeyRecordVerified with priv and signer together: refused", (await kr({ priv: b.oldPriv, signer: other } as unknown as SignWith)).ok === false);
+  ok("buildKeyRecordVerified with priv and signer together: refused", (await kr({ priv: b.oldPriv, signer: other } as unknown as SignWith, OTHER)).ok === false);
 }
 
 console.log(`\n${fail === 0 ? "ALL PASS" : "FAILURES"}: ${pass} passed, ${fail} failed`);

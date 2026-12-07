@@ -71,6 +71,9 @@ on every later one, the signature hedged under `csd/tx/v1` over the unchanged si
 before it is returned. Pinned: section 4 of the key-record set (section 3's record signed in the new form by key A,
 the area's sha256), and, opt-in, the kit's transaction `pq_kit_tx` from the node's fixtures made again byte for byte.
 Which form an address may use at a height is the caller's choice; a wrong one costs a refused transaction, not funds.
+With a signer, csd-tx's Verified builders spend only coins that pay the signer's address, by the owners csd-client
+0.1.23's `verifyInputValues` now names from each authenticated source transaction (no other change to it); the pure
+builders keep `priv` alone.
 
 ## csd-codec 0.1.21, csd-light 0.1.30, csd-crypto 0.1.24, cairnx-replica 0.2.5, csd-vectors 0.1.19 (2026-12-07, Plan 94 wave 2; unreleased; dormant while H is null) - the light client's rules of H
 
