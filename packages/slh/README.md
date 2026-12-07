@@ -6,8 +6,10 @@ checked as the node makes and checks them, and the signature areas of an input f
 The height is not named yet: the node carries the rule dormant, and nothing in this package reads a height. Making a
 key or a signature here changes nothing on chain until a release of the node names it.
 
-The package is marked private and is not on npm: it is published with the wallet release that signs in the new form,
-after its use of the library has had an outside review.
+Not on npm yet. Its first version is published once three conditions hold: this package's code has been read by
+models of three vendors with no high or medium finding left open; its known answers, NIST's ACVP file
+(`test/acvp.json`) and the differential against the node's fips205 crate pass in CI; and the maintainer runs the
+npm window. The fips205 differential is not in CI today (it was run by hand on 2026-12-07, 32 of 32 rows identical).
 
 ## Install
 
