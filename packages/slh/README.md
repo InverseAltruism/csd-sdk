@@ -64,7 +64,7 @@ import { verifyInputValues } from "@inversealtruism/csd-client";
 import { deriveKey, KIND_ADDRESS, slhTxSigner } from "@inversealtruism/csd-slh";
 
 const key = deriveKey(seed64, { kind: KIND_ADDRESS, address: hb(addr), generation: 0 });
-const built = await buildSendVerified({ outputs, fee, utxos, verify: (ins) => verifyInputValues(client, ins), signer: slhTxSigner(key, addr) });
+const built = await buildSendVerified({ outputs, fee, utxos, height: nextHeight, verify: (ins) => verifyInputValues(client, ins), signer: slhTxSigner(key, addr) });
 ```
 
 Which form an input may carry (the new form on an address's first input, the same form on its later ones, the old
