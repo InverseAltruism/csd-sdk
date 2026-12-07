@@ -90,9 +90,8 @@ Each pass the reference bot does the following:
 A minimal answer, using only public packages:
 
 ```js
-import { offer, epochOf } from "@inversealtruism/cairnx-core";
+import { offer, epochOf, CONVENTION_MIN_FEE_PROPOSE } from "@inversealtruism/cairnx-core";
 import { buildPropose } from "@inversealtruism/csd-tx";
-import { MIN_FEE_PROPOSE } from "@inversealtruism/csd-codec";
 
 // bid: one entry of GET /trade/api/cairnx/bids?status=open on the site, or /cairnx/bids on a resolver
 const { record, uri, payloadHash } = offer({
@@ -104,7 +103,7 @@ const { record, uri, payloadHash } = offer({
 const tx = buildPropose({
   domain: "cairnx:v1", payloadHash, uri,
   expiresEpoch: Math.min(epochOf(tip) + 2, bid.expiresEpoch),
-  fee: MIN_FEE_PROPOSE, utxos, priv,   // your maker key's confirmed UTXOs; submit with CsdClient
+  fee: Number(CONVENTION_MIN_FEE_PROPOSE), utxos, priv,   // your maker key's confirmed UTXOs; submit with CsdClient
 });
 ```
 
