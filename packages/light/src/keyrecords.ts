@@ -15,8 +15,9 @@ export interface KeyBinding { readonly commitment: string; readonly txid: string
 /** One mined transaction at its position. `author` is the owner of the coin its first input spends (csd-crypto
  *  recordAuthor), which the caller has bound. `txid`, when given, is the transaction's id as the caller has bound it,
  *  and the fold uses it in place of computing one from `tx`: a reader that holds a record's payload and not its bytes
- *  must give it, since two records with the same payload are two transactions. Every mined transaction spends at
- *  least one coin, so a key record whose `tx` has no inputs is such a payload, and it is refused without a txid. */
+ *  must give it, since two records with the same payload are two transactions. Every mined transaction has an input
+ *  (a coinbase's names no coin), so a key record whose `tx` has none is such a payload, and it is refused without a
+ *  txid. */
 export interface KeyRecordEntry { readonly tx: Tx; readonly author: string; readonly height: number; readonly pos: number; readonly txid?: string }
 
 /** The bindings, by address; `seen`, the txid of every key record folded, at any height and whether it bound or not;
@@ -80,8 +81,9 @@ function checkState(state: KeyRecordState): void {
  * when the winning branch mines them.
  *
  * `onBind`, when given, is called with each entry that sets its author's binding and the binding it set, in order, so
- * a reader that shows which records bound folds a run in one call. Each call copies the state, whose `seen` grows with
- * every key record: a run folded one entry per call costs the square of its length, so fold a run in one call.
+ * a reader that shows which records bound folds a run in one call; the binding it is given is frozen, and when the fold
+ * throws, the calls made before the throw describe no state. Each call copies the state, whose `seen` grows with every
+ * key record: a run folded one entry per call costs the square of its length, so fold a run in one call.
  *
  * Throws on rules a node build cannot have, on a state `checkState` refuses, on an entry whose position does not come
  * strictly after the one before it (the state's last position for the first), on an author that is not an address as
@@ -108,7 +110,7 @@ export function applyKeyRecords(state: KeyRecordState, entries: Iterable<KeyReco
     if (k === null || e.height < k) continue;
     const replaces = h !== null && e.height >= h;
     if (!replaces && keys.has(e.author)) continue;
-    const binding: KeyBinding = { commitment, txid: id, height: e.height, pos: e.pos };
+    const binding: KeyBinding = Object.freeze({ commitment, txid: id, height: e.height, pos: e.pos });
     keys.set(e.author, binding);
     onBind?.(e, binding);
   }

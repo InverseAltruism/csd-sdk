@@ -140,5 +140,14 @@ ok("the commitment is lowercase with 0x whatever case the body carries", keyReco
 ok("a payload_hash that is not 32 bytes of hex throws, as documented",
   ["0x" + "ab".repeat(31), "0x" + "ab".repeat(33), "0x" + "zz".repeat(32)].every((payloadHash) => throws(() => keyRecordCommitment(withApp({ payloadHash })))));
 
+{
+  const plain = applyKeyRecords(emptyKeyRecordState(), [entry(1000, 1)], RULES);
+  const changed = applyKeyRecords(emptyKeyRecordState(), [entry(1000, 1)], RULES, (_e, b) => {
+    try { (b as { txid: string }).txid = "0x" + "00".repeat(32); } catch { /* frozen: the write is refused in strict mode */ }
+  });
+  ok("onBind cannot change the state through the binding it is given",
+    changed.keys.get(X)?.txid === plain.keys.get(X)?.txid && !throws(() => applyKeyRecords(changed, [], RULES)));
+}
+
 console.log(`\n${fail === 0 ? "ALL PASS" : "FAILURES"}: ${pass} passed, ${fail} failed`);
 process.exit(fail === 0 ? 0 : 1);
