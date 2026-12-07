@@ -12,6 +12,7 @@ import {
   wtxid, sigTreeRoot, sigTreeRootOfEntries, sha256d, HEADER_VERSION_PQ, MAX_FUTURE_DRIFT_SECS_PQ, COINBASE_VERSION_PQ, COINBASE_FIXED_BYTES_PQ,
   MAX_COINBASE_SCRIPTSIG_BYTES_PQ, PQ_HEIGHT, KEY_RECORDS_FROM, SLH_SIGNIN_CONTEXT, type Tx,
   TX_VERSION, MIN_OUTPUT_VALUE, MIN_FEE_TX, MIN_FEE_PER_BYTE, MIN_FEE_PROPOSE, MIN_FEE_ATTEST, COINBASE_MATURITY, SCRIPTSIG_SAME_BYTES,
+  rulesFeeFloor, nodeFeeFloor, DEFAULT_MIN_FEE_TX, DEFAULT_MIN_FEE_PER_BYTE,
   MAX_TX_BYTES, MAX_TX_INPUTS, MAX_TX_OUTPUTS, MAX_DOMAIN_BYTES, MAX_URI_BYTES, MAX_BLOCK_BYTES, MAX_BLOCK_BYTES_PQ,
   MAX_BLOCK_BYTES_WITHOUT_SIGNATURES_PQ, deserializeBlock, blockBytesWithoutSignatures, concatBytes, rustTrim, isBytes, isBytesOf, isNewSigArea,
 } from "../src/index.js";
@@ -310,6 +311,18 @@ eq("epochOf(V29 = 88,000) floors to 2,933", epochOf(88_000), 2_933);
     TX_VERSION === 1 && MIN_OUTPUT_VALUE === 10_000 && MIN_FEE_TX === 10_000 && MIN_FEE_PER_BYTE === 1 && COINBASE_MATURITY === 100);
   ok("the block limits: 2 MiB before H, 8 MiB from H with 2 MiB of it outside signatures",
     MAX_BLOCK_BYTES === 2_097_152 && MAX_BLOCK_BYTES_PQ === 8_388_608 && MAX_BLOCK_BYTES_WITHOUT_SIGNATURES_PQ === 2_097_152);
+}
+
+// The rules' fee floor from H (enforce_app_fee_floor, src/state/utxo.rs:1117-1128 at f4a47b3) and a node's default
+// price (src/net/mempool.rs:40-41, own_floor_unpaid 178-191): the larger of the flat part and the bytes times the rate.
+{
+  const ok = (n: string, c: boolean) => eq(n, c, true);
+  ok("the rules' floor: 10,000 up to 10,000 bytes, then 1 a byte", rulesFeeFloor(0) === 10_000 && rulesFeeFloor(250) === 10_000 &&
+    rulesFeeFloor(10_000) === 10_000 && rulesFeeFloor(10_001) === 10_001 && rulesFeeFloor(100_000) === 100_000);
+  ok("a node's default price: 100,000 and 10 a byte", DEFAULT_MIN_FEE_TX === 100_000 && DEFAULT_MIN_FEE_PER_BYTE === 10 &&
+    nodeFeeFloor(250) === 100_000 && nodeFeeFloor(10_000) === 100_000 && nodeFeeFloor(10_001) === 100_010 && nodeFeeFloor(100_000) === 1_000_000);
+  ok("the default price is never under the rules' floor, for every size a transaction can have",
+    Array.from({ length: MAX_TX_BYTES + 1 }, (_, b) => b).every((b) => nodeFeeFloor(b) >= rulesFeeFloor(b)));
 }
 
 // rustTrim: the node's str::trim, Unicode White_Space, which JS String#trim does not match.

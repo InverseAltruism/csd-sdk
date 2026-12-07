@@ -5,7 +5,7 @@
 // with the node's validate_tx_for_mempool filters them.
 import {
   COINBASE_MATURITY, KEY_RECORD_DOMAIN, MAX_DOMAIN_BYTES, MAX_TX_BYTES, MAX_TX_INPUTS, MAX_TX_OUTPUTS, MAX_URI_BYTES, MIN_FEE_ATTEST,
-  MIN_FEE_PER_BYTE, MIN_FEE_PROPOSE, MIN_FEE_TX, MIN_OUTPUT_VALUE, SCRIPTSIG_NEW_BYTES, SCRIPTSIG_OLD_BYTES, SCRIPTSIG_OLD_TAG,
+  MIN_FEE_PROPOSE, MIN_OUTPUT_VALUE, rulesFeeFloor, SCRIPTSIG_NEW_BYTES, SCRIPTSIG_OLD_BYTES, SCRIPTSIG_OLD_TAG,
   SCRIPTSIG_SAME_BYTES, TX_VERSION, hb, hbFixed, hx, isCoinbaseInput, isHeight, isPqHeight, keyRecordCommitment, rustTrim, serialize,
   sighash, utf8ToBytes, type App, type Tx,
 } from "@inversealtruism/csd-codec";
@@ -145,8 +145,8 @@ function inputsFromH(tx: Tx, areas: Uint8Array[], ctx: VerifyTxContext, size: nu
   const outSum = outputSum(tx);
   if (outSum === null) return refuse("value-overflow");
   if (outSum > inSum) return refuse("outputs-exceed-inputs");
-  const fee = inSum - outSum, perByte = BigInt(size) * BigInt(MIN_FEE_PER_BYTE);
-  if (fee < (perByte > BigInt(MIN_FEE_TX) ? perByte : BigInt(MIN_FEE_TX))) return refuse("fee-below-floor");
+  const fee = inSum - outSum;
+  if (fee < BigInt(rulesFeeFloor(size))) return refuse("fee-below-floor");
 
   const first = new Map<string, "old" | "new">();
   for (let i = 0; i < areas.length; i++) {

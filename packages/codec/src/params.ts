@@ -33,8 +33,13 @@ export const COIN = 100_000_000;
 export const INITIAL_REWARD = 50 * COIN;
 export const HALVING_INTERVAL = 1_051_200;
 export const MAX_HALVINGS = 64;
-export const MIN_FEE_PROPOSE = 25_000_000; // 0.25 CSD
-export const MIN_FEE_ATTEST = 5_000_000; // 0.05 CSD
+/** Before H the least fee of a Propose by the rules (node params: MIN_FEE_PROPOSE), 0.25 CSD; from H MIN_FEE_TX and
+ *  MIN_FEE_PER_BYTE are the one floor of every transaction. The CairnX convention keeps 0.25 CSD at every height
+ *  (cairnx-core CONVENTION_MIN_FEE_PROPOSE). */
+export const MIN_FEE_PROPOSE = 25_000_000;
+/** Before H the least fee of an Attest by the rules (node params: MIN_FEE_ATTEST), 0.05 CSD; from H as MIN_FEE_PROPOSE.
+ *  The CairnX convention keeps 0.05 CSD at every height (cairnx-core CONVENTION_MIN_FEE_ATTEST). */
+export const MIN_FEE_ATTEST = 5_000_000;
 
 /** Consensus tx limits. */
 export const MAX_TX_BYTES = 100_000; // 100 KB (node params: MAX_TX_BYTES)
@@ -116,6 +121,16 @@ export const MIN_OUTPUT_VALUE = 10_000;
 export const MIN_FEE_TX = 10_000;
 /** From H the fee floor for each byte of a transaction's whole encoding (node params: MIN_FEE_PER_BYTE). */
 export const MIN_FEE_PER_BYTE = 1;
+/** From H the least fee the rules take for a transaction whose whole consensus encoding is `bytes` long. */
+export const rulesFeeFloor = (bytes: number): number => Math.max(MIN_FEE_TX, bytes * MIN_FEE_PER_BYTE);
+/** A node's default price from H, not a rule of the chain: a node passes on and mines a transaction from H only if its
+ *  fee is at least the larger of these (node net/mempool.rs: DEFAULT_MIN_FEE_TX, DEFAULT_MIN_FEE_PER_BYTE). An operator
+ *  sets its own, which the node raises to the rules' floor where it is lower (with_min_fee); a block carrying a
+ *  cheaper transaction is valid. */
+export const DEFAULT_MIN_FEE_TX = 100_000;
+export const DEFAULT_MIN_FEE_PER_BYTE = 10;
+/** From H the least fee a node at the default price takes for a transaction of `bytes` consensus bytes. */
+export const nodeFeeFloor = (bytes: number): number => Math.max(DEFAULT_MIN_FEE_TX, bytes * DEFAULT_MIN_FEE_PER_BYTE);
 /** From H a block reward is spendable this many blocks after its block, at height + COINBASE_MATURITY and above (node
  *  params: COINBASE_MATURITY); before H the node has no such wait. */
 export const COINBASE_MATURITY = 100;
