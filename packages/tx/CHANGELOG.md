@@ -23,11 +23,15 @@
   - `selectInputs` and every builder skip a block reward with fewer than `COINBASE_MATURITY` (100) confirmations;
   - the signed transaction is at most `MAX_TX_BYTES`, else `ok: false` (reachable only with a custom signer);
   - `buildSendVerified` takes `fee` as optional: left out, the fee is a node's default price for the transaction's
-    bytes, computed from its shape before signing (`src/price.ts`): one pass over the coins largest first, as
-    `selectInputs` orders them, a mature block reward a coin like any other, each taken while it adds more than its bytes cost, both shapes tried at each (a change output of at least
-    `LEAST_CHANGE`, or none with the remainder to the fee), then the coins verified and the transaction signed once.
-    A custom signer is asked once for its areas' lengths over a digest of zeros; if the signed bytes then cost more
-    than the fee, no transaction is returned. `buildKeyRecordVerified`'s default fee is that price from H and
+    bytes, computed from its shape before signing (`src/price.ts`). One pass over every spendable coin, largest first
+    (unlike `selectInputs`, a mature block reward is not left for last), tries both shapes at each prefix: a change
+    output of at least `LEAST_CHANGE`, or none with the remainder to the fee while it is under `LEAST_CHANGE` plus one
+    change output's price over the price; past `maxFee`, change of at least `MIN_OUTPUT_VALUE` stays an output. No
+    change output is chosen past `MAX_TX_OUTPUTS` or `MAX_TX_BYTES`. The coins are then verified, the fee fitted again
+    on their verified total, and the transaction signed once. The signer's areas' lengths come from the new optional
+    `TxSigner.areaBytes` (csd-slh's `slhTxSigner` and `curveSigner` name theirs); a signer that names none is asked
+    once for two areas over a digest of zeros. If the signed bytes then cost more than the fee, no transaction is
+    returned. A refusal for `maxFee` names `maxFee`. `buildKeyRecordVerified`'s default fee is that price from H and
     `MIN_FEE_PROPOSE` below.
 - `BuildResult` gains `warning?: string`, set from H only.
 - Pins `@inversealtruism/csd-codec` 0.1.22 and `@inversealtruism/csd-crypto` 0.1.24.

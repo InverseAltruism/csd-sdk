@@ -74,7 +74,8 @@ output holds at least `MIN_OUTPUT_VALUE`; change under `LEAST_CHANGE` (csd-codec
 default flat price, plus `MIN_OUTPUT_VALUE`) is added to the fee, except a transaction's one output, which holds at
 least the floor; a block reward needs `COINBASE_MATURITY` confirmations; a fee under `nodeFeeFloor` builds with a
 warning; the signed transaction is at most `MAX_TX_BYTES`; and `buildSendVerified` and `buildKeyRecordVerified`
-given no fee pay `nodeFeeFloor` of the transaction's shape, found before it is signed once. csd-slh's `verifyTx` reads
+given no fee pay `nodeFeeFloor` of the transaction's shape, found before it is signed once and fitted again on the
+verified total of its coins. csd-slh's `verifyTx` reads
 the floor from `rulesFeeFloor` (no verdict changes). csd-client types the node's refusal `code` on `/tx/submit`. The
 CairnX convention's 0.25 and 0.05 CSD stay cairnx-core's `CONVENTION_MIN_FEE_*`; no replay changes.
 

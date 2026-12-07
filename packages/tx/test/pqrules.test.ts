@@ -23,6 +23,14 @@ const verifiedOwned = (pool: Utxo[], owner: string) => async (ins: { txid: strin
 const size = (r: BuildResult) => (r.tx ? serialize(r.tx).length : -1);
 const pays = (r: BuildResult, to: string) => r.tx?.outputs.filter((o) => o.scriptPubkey === to).map((o) => Number(o.value)) ?? [];
 const HASH = "0x" + "ab".repeat(32), PID = "0x" + "cd".repeat(32);
+// The bound on what a computed fee pays above the price of its final bytes: none with the change kept; under
+// LEAST_CHANGE plus the price of the change output it dropped otherwise (the remainder of that shape goes to the fee).
+const PER_OUTPUT = 28;
+const within = (r: BuildResult) => {
+  const price = nodeFeeFloor(size(r)), fee = r.fee ?? -1, kept = r.tx !== undefined && r.tx.outputs.some((o) => o.scriptPubkey === ME);
+  return r.ok === true && r.warning === undefined && fee >= price &&
+    (kept ? fee === price : fee - price < LEAST_CHANGE + nodeFeeFloor(size(r) + PER_OUTPUT) - price);
+};
 const big = [coin(100_000_000)];
 
 console.log("which rules: H named needs the block's height; H null reads none:");
@@ -184,14 +192,6 @@ console.log("\nblock rewards from H: COINBASE_MATURITY confirmations:");
 
 console.log("\nthe fee a Verified send or key record computes from H when none is given: a node's default price of its shape:");
 {
-  // The bound on what a computed fee pays above the price of its final bytes: under LEAST_CHANGE plus the price of the
-  // change output it dropped (the remainder of the shape with a change output goes to the fee).
-  const PER_OUTPUT = 28;
-  const within = (r: BuildResult) => {
-    const price = nodeFeeFloor(size(r)), fee = r.fee ?? -1, kept = r.tx !== undefined && r.tx.outputs.some((o) => o.scriptPubkey === ME);
-    return r.ok === true && r.warning === undefined && fee >= price &&
-      (kept ? fee === price : fee - price < LEAST_CHANGE + nodeFeeFloor(size(r) + PER_OUTPUT) - price);
-  };
   const send = (utxos: Utxo[], value: number, at: object, fee?: number) =>
     buildSendVerified({ outputs: [{ to: RCPT, value }], utxos, verify: verifierOf(utxos), priv: PRIV, ...at, ...(fee === undefined ? {} : { fee }) });
   const small = await send(big, 50_000, AT);
@@ -233,8 +233,24 @@ console.log("\nthe fee a Verified send or key record computes from H when none i
   const pool = Array.from({ length: 150 }, (_, i) => coin(1_000_000, i));
   const two = await buildSendVerified({ outputs: [{ to: RCPT, value: 140_000_000 }], utxos: pool, verify: verifiedOwned(pool, ME), signer: firstLong, ...AT });
   ok(`a signer of a 2,000-byte first area and 1-byte later ones: ${two.tx?.inputs.length} inputs, ${size(two)} bytes, at their price`, within(two) && (two.tx?.inputs.length ?? 0) > 100);
-  const reward = await send(cases[4]!.utxos, 900_000, AT);
-  ok("the reward is a coin like any other: one input at DEFAULT_MIN_FEE_TX, not 100 small ones", reward.tx?.inputs.length === 1 && reward.fee === DEFAULT_MIN_FEE_TX);
+  // The coins that are not rewards could pay this alone; the pass takes the largest coin, the reward, all the same.
+  const mixed = [...Array.from({ length: 100 }, (_, i) => coin(11_000, i)), coin(10_000_000, 999, COINBASE_MATURITY, true)];
+  const smallAlone = await send(mixed.slice(0, 100), 800_000, AT), reward = await send(mixed, 800_000, AT);
+  ok("the reward is a coin like any other: one input at DEFAULT_MIN_FEE_TX, where the 100 other coins would pay alone",
+    within(smallAlone) && reward.tx?.inputs.length === 1 && reward.fee === DEFAULT_MIN_FEE_TX);
+  const young = [coin(10_000_000, 9, 5, true), coin(1_000_000, 1), coin(500_000, 2)];
+  const skipYoung = await send(young, 600_000, AT);
+  ok("a reward of 5 confirmations, the largest coin, is left out of the pass", within(skipYoung) && skipYoung.tx?.inputs.every((i) => i.prevTxid !== young[0]!.txid) === true);
+  let asked = 0;
+  const firstBad = await buildSendVerified({ outputs: [{ to: RCPT, value: 600_000 }], utxos: young.slice(1).concat(coin(20_000_000, 7)), ...AT, priv: PRIV,
+    verify: async (ins) => (asked++ === 0 ? { ok: false, total: 0, badInput: ins[0]! } : verifierOf(young.slice(1))(ins)) });
+  ok("a coin the verifier names as bad is left out of the next pass", within(firstBad) && firstBad.tx?.inputs.every((i) => i.prevTxid !== coin(20_000_000, 7).txid) === true);
+  const capPair = [coin(155_000, 0), coin(50_000, 1)];
+  const onward = await buildSendVerified({ outputs: [{ to: RCPT, value: 50_000 }], maxFee: DEFAULT_MIN_FEE_TX, utxos: capPair, verify: verifierOf(capPair), priv: PRIV, ...AT });
+  ok("with maxFee at the price, a first coin that leaves 5,000 is not enough: the pass takes the second", onward.ok === true && onward.tx?.inputs.length === 2 && pays(onward, ME)[0] === 55_000);
+  const under = await buildSendVerified({ outputs: [{ to: RCPT, value: 50_000 }], maxFee: 50_000, utxos: big, verify: verifierOf(big), priv: PRIV, ...AT });
+  ok("maxFee under the price: refused, naming maxFee and not the balance", under.ok === false && /maxFee 50000 is under the fee/.test(under.error ?? "") && !/insufficient/.test(under.error ?? ""));
+  ok("paired: a balance short of the price names the balance", /insufficient confirmed balance/.test((await send([coin(50_000)], 10_000, AT)).error ?? ""));
   const band = await send(cases[0]!.utxos, 149_784_940, AT);
   ok("in the band the change output is dropped and the remainder is the fee", band.tx?.outputs.length === 1 && pays(band, ME).length === 0);
 
@@ -273,6 +289,81 @@ console.log("\nthe fee a Verified send or key record computes from H when none i
   const both = await buildKeyRecordVerified({ pub32: KEY_RECORD_KEY_A.pub32, next: { height: H, keyRecordsFrom: H }, pqHeight: H,
     utxos: pair, verify: async (ins) => ({ ok: true, total: ins.reduce((t, i) => t + pair.find((c) => c.txid === i.txid)!.value, 0) }), priv: b.oldPriv });
   ok("with a second coin that key record takes both, its one output above the floor", both.ok === true && both.tx?.inputs.length === 2 && within(both));
+}
+
+console.log("\nthe computed fee is fitted again on the verified total of the coins:");
+{
+  // A coin source that reports one value and whose coins verify at another.
+  const misreported = (reported: Utxo[], verified: number) => buildSendVerified({ outputs: [{ to: RCPT, value: 50_000 }], utxos: reported,
+    verify: async () => ({ ok: true, total: verified }), priv: PRIV, ...AT });
+  const priceOf = (r: BuildResult) => nodeFeeFloor(size(r));
+  const higher = await misreported([coin(259_999)], 369_998);
+  ok("reported 259,999, verified 369,998: the change kept, the fee the price, not folded twice", higher.ok === true && higher.fee === priceOf(higher) && pays(higher, ME)[0] === 219_998);
+  const far = await misreported([coin(259_999)], 5_000_000_000);
+  ok("reported 259,999, verified 50 CSD: the fee the price", far.ok === true && far.fee === priceOf(far));
+  const lower = await misreported([coin(259_999)], 259_998);
+  ok("reported 259,999, verified one less: builds, the remainder 209,998 the fee", lower.ok === true && lower.fee === 209_998 && lower.tx?.outputs.length === 1);
+  const pool = Array.from({ length: 150 }, (_, i) => coin(1_000_000, i));
+  const wide = await buildSendVerified({ outputs: [{ to: RCPT, value: 149_784_940 }], utxos: pool, priv: PRIV, ...AT,
+    verify: async (ins) => ({ ok: true, total: ins.length * 1_000_000 + 500_000 }) });
+  ok("150 coins verified 500,000 above their reports: builds with a change output, at the price of its bytes", wide.ok === true && wide.fee === priceOf(wide) && pays(wide, ME).length === 1);
+  const short = await misreported([coin(259_999)], 140_000);
+  ok("verified under what the outputs and the price ask: refused before signing", short.ok === false && /verified total 140000 does not pay/.test(short.error ?? "") && short.tx === undefined);
+}
+
+console.log("\nthe computed fee within MAX_TX_OUTPUTS and MAX_TX_BYTES:");
+{
+  const outs = Array.from({ length: 512 }, () => ({ to: RCPT, value: 10_000 }));
+  const at512 = (value: number) => { const one = [coin(value, 0)]; return buildSendVerified({ outputs: outs, utxos: one, verify: verifierOf(one), priv: PRIV, ...AT }); };
+  const probe512 = await at512(5_120_000 + 1_000_000);
+  const price512 = nodeFeeFloor(size(probe512));
+  const r = await at512(5_120_000 + price512 + 50_000), far = await at512(5_120_000 + price512 + 500_000);
+  ok("512 outputs: no change output, a remainder 50,000 over the price to the fee", r.ok === true && r.tx?.outputs.length === 512 && within(r));
+  ok("512 outputs and a remainder 500,000 over the price: refused before signing, there is no room for change", far.ok === false && /no room for change/.test(far.error ?? ""));
+  const named = (first: number): TxSigner => ({ addr: ME, areaBytes: [first, 1], signInputs: (_d, n) => Array.from({ length: n }, (_, i) => (i === 0 ? `0x${"ab".repeat(first)}` : "0x02")) });
+  const probe = await buildSendVerified({ outputs: [{ to: RCPT, value: 50_000 }], fee: 2_000_000, maxFee: 2_000_000, utxos: big, verify: verifiedOwned(big, ME), signer: named(1_000), ...AT });
+  const first = 1_000 + MAX_TX_BYTES - (size(probe) - 28);
+  const exact = [coin(50_000 + nodeFeeFloor(MAX_TX_BYTES) + 5_000)];
+  const edge = await buildSendVerified({ outputs: [{ to: RCPT, value: 50_000 }], utxos: exact, verify: verifiedOwned(exact, ME), signer: named(first), ...AT });
+  ok(`a signer whose area makes the transaction without change exactly ${MAX_TX_BYTES} bytes: no change output, it builds`, edge.ok === true && size(edge) === MAX_TX_BYTES && edge.tx?.outputs.length === 1 && within(edge));
+  let calls = 0;
+  const counted: TxSigner = { ...named(first), signInputs: (d, n) => { calls++; return named(first).signInputs(d, n); } };
+  const roomy = [coin(50_000 + nodeFeeFloor(MAX_TX_BYTES + 28) + 200_000)];
+  const over = await buildSendVerified({ outputs: [{ to: RCPT, value: 50_000 }], utxos: roomy, verify: verifiedOwned(roomy, ME), signer: counted, ...AT });
+  ok("there, change that would need its own output past MAX_TX_BYTES: refused without signing", over.ok === false && calls === 0);
+  let huge = 0;
+  const tooBig: TxSigner = { ...named(MAX_TX_BYTES), signInputs: (d, n) => { huge++; return named(MAX_TX_BYTES).signInputs(d, n); } };
+  const nearly = [coin(50_000 + nodeFeeFloor(MAX_TX_BYTES + 200) + 1_000)];
+  const none = await buildSendVerified({ outputs: [{ to: RCPT, value: 50_000 }], utxos: nearly, verify: verifiedOwned(nearly, ME), signer: tooBig, ...AT });
+  ok("a signer whose one area passes MAX_TX_BYTES: refused without signing", none.ok === false && huge === 0);
+}
+
+console.log("\na signer that names its areas' lengths is not asked to measure them:");
+{
+  let calls = 0;
+  const named: TxSigner = { addr: ME, areaBytes: [99, 99], signInputs: (d, n) => { calls++; return curveSigner(PRIV).signInputs(d, n); } };
+  const r = await buildSendVerified({ outputs: [{ to: RCPT, value: 50_000 }], utxos: big, verify: verifiedOwned(big, ME), signer: named, ...AT });
+  ok("named lengths: the signer is called once, for the transaction", within(r) && calls === 1);
+  ok("curveSigner names 99 and 99", JSON.stringify(curveSigner(PRIV).areaBytes) === "[99,99]");
+  const bad = (areaBytes: unknown) => buildSendVerified({ outputs: [{ to: RCPT, value: 50_000 }], utxos: big, verify: verifiedOwned(big, ME), ...AT,
+    signer: { addr: ME, areaBytes, signInputs: (d: string, n: number) => curveSigner(PRIV).signInputs(d, n) } as unknown as TxSigner });
+  ok("malformed lengths ([99], [-1, 1], [1.5, 1], \"99\") are refused", (await Promise.all([[99], [-1, 1], [1.5, 1], "99"].map(bad))).every((x) => x.ok === false && /areaBytes must be/.test(x.error ?? "")));
+  const throwing: TxSigner = { addr: ME, signInputs: (d, n) => { if (d === `0x${"00".repeat(32)}`) throw new Error("no"); return curveSigner(PRIV).signInputs(d, n); } };
+  const short: TxSigner = { addr: ME, signInputs: (d, n) => curveSigner(PRIV).signInputs(d, n).slice(0, d === `0x${"00".repeat(32)}` ? 1 : n) };
+  const t = await buildSendVerified({ outputs: [{ to: RCPT, value: 50_000 }], utxos: big, verify: verifiedOwned(big, ME), signer: throwing, ...AT });
+  const sh = await buildSendVerified({ outputs: [{ to: RCPT, value: 50_000 }], utxos: big, verify: verifiedOwned(big, ME), signer: short, ...AT });
+  ok("a signer that throws on the measure, or answers one area for two: refused, no transaction signed", t.ok === false && /failed to give its areas/.test(t.error ?? "") &&
+    sh.ok === false && /for each of the 2 inputs/.test(sh.error ?? ""));
+  const withFee = await buildSendVerified({ outputs: [{ to: RCPT, value: 50_000 }], fee: DEFAULT_MIN_FEE_TX, utxos: big, verify: verifiedOwned(big, ME), signer: throwing, ...AT });
+  ok("paired: that signer with a fee given builds", withFee.ok === true);
+}
+
+console.log("\nstranded change under the default cap: one more selection there too:");
+{
+  const stake = 100_000_000, pair = [coin(stake + 1_000_000 + 5_000, 0), coin(50_000_000, 1)];
+  const r = buildSend({ outputs: [{ to: RCPT, value: 1_000_000 }], fee: stake, utxos: pair, priv: PRIV, ...AT });
+  ok("a fee of 1 CSD with no maxFee and change of 5,000: the second coin is taken", r.ok === true && r.tx?.inputs.length === 2 && pays(r, ME)[0] === 50_005_000);
+  ok("with the first coin alone it is refused", /passes the max-fee backstop/.test(buildSend({ outputs: [{ to: RCPT, value: 1_000_000 }], fee: stake, utxos: [pair[0]!], priv: PRIV, ...AT }).error ?? ""));
 }
 
 console.log("\nthe record builders compute no fee: the caller's, at every height, from H at or above the rules' floor:");

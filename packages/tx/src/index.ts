@@ -2,7 +2,7 @@
 // than Bitcoin: one sighash signs ALL inputs (CSD blanks every input in the sighash), change
 // always returns to the sender. Coin selection is hardened against a hostile/buggy RPC.
 import { type Tx, type TxOutput, type App, serialize, txid, sighash, isWellFormedUtf16, strip0x, hb, MAX_TX_INPUTS, MAX_TX_OUTPUTS, MAX_DOMAIN_BYTES, MAX_URI_BYTES, MIN_FEE_PROPOSE, MIN_FEE_ATTEST, KEY_RECORD_DOMAIN, KEY_RECORD_URI, KEY_RECORD_EXPIRY_MAX, epochOf, isHeight, isPqHeight, PQ_HEIGHT, COINBASE_MATURITY, MIN_OUTPUT_VALUE, MAX_TX_BYTES, SCRIPTSIG_OLD_BYTES, rulesFeeFloor, nodeFeeFloor } from "@inversealtruism/csd-codec";
-import { LEAST_CHANGE, pricedTake, shapeOf } from "./price.js";
+import { LEAST_CHANGE, fitShape, pricedTake, shapeOf } from "./price.js";
 import { addrFromPriv, addrFromScriptPubkey, signDigest, buildScriptSig, isValidAddr, keyCommitment } from "@inversealtruism/csd-crypto";
 
 export interface Utxo { txid: string; vout: number; value: number; confirmations?: number; coinbase?: boolean }
@@ -143,6 +143,9 @@ export interface Signed { tx: Tx; txid: string; sighash: string; nodeJson: NodeT
 export interface TxSigner {
   readonly addr: string;
   signInputs(digest: string, inputs: number): readonly string[];
+  /** The byte lengths of the areas it writes, on the first input and on every later one, where they are fixed
+   *  (csd-slh's: 7,889 and 1). A builder computing a fee from H reads them; a signer that names none is asked once. */
+  readonly areaBytes?: readonly [number, number];
 }
 
 /** The signer of a 32-byte secp256k1 key: its own address, and the same 99-byte area (signature and key) on every
@@ -150,6 +153,7 @@ export interface TxSigner {
 export function curveSigner(priv: string): TxSigner {
   return {
     addr: addrFromPriv(priv),
+    areaBytes: [SCRIPTSIG_OLD_BYTES, SCRIPTSIG_OLD_BYTES],
     signInputs(digest, inputs) {
       const { sig64, pub33 } = signDigest(digest, priv);
       const ss = buildScriptSig(sig64, pub33);
@@ -179,22 +183,23 @@ export type SignWith = { priv: string; signer?: undefined } | { signer: TxSigner
 /** The signer a builder uses and the owner it requires of every coin, or why there is none. A supplied signer's coins
  *  must pay its own address (canonical); the curve key of `priv` requires none, as the node checks its coins against
  *  that key. A bad `priv` throws here, as addrFromPriv always has. */
-function signerOf(p: SignWith): { signer: TxSigner; owner: string | undefined; areas?: readonly [number, number] } | { error: string } {
+function signerOf(p: SignWith): { signer: TxSigner; owner: string | undefined; areaBytes?: unknown } | { error: string } {
   const { priv, signer } = p as { priv?: unknown; signer?: unknown };
   if (priv !== undefined && signer !== undefined) return { error: "pass priv or signer, not both" };
   if (signer === undefined) {
     if (typeof priv !== "string") return { error: "a builder needs priv (a secp256k1 key) or signer" };
-    return { signer: curveSigner(priv), owner: undefined, areas: [SCRIPTSIG_OLD_BYTES, SCRIPTSIG_OLD_BYTES] };
+    const curve = curveSigner(priv);
+    return { signer: curve, owner: undefined, areaBytes: curve.areaBytes };
   }
   const s = signer as Partial<TxSigner> | null;
-  const sign = s?.signInputs, addr = s?.addr;
+  const sign = s?.signInputs, addr = s?.addr, areaBytes: unknown = s?.areaBytes;
   if (typeof sign !== "function") return { error: "signer.signInputs must be a function" };
   const owner = typeof addr === "string" && isValidAddr(addr) ? addrFromScriptPubkey(addr) : null;
   if (typeof addr !== "string" || owner === null) return { error: "signer.addr must be a 0x… 20-byte address" };
-  // `p.signer`, its `signInputs` and its `addr` are read here once: the coins' owners are checked against `owner`, the
-  // change is paid to `addr` and the signer's method runs with its own object as `this`, whatever any of them reads
-  // later.
-  return { signer: { addr, signInputs: (digest, inputs) => sign.call(s, digest, inputs) }, owner };
+  // `p.signer`, its `signInputs`, its `addr` and its `areaBytes` are read here once: the coins' owners are checked
+  // against `owner`, the change is paid to `addr` and the signer's method runs with its own object as `this`, whatever
+  // any of them reads later.
+  return { signer: { addr, signInputs: (digest, inputs) => sign.call(s, digest, inputs) }, owner, areaBytes };
 }
 
 /** `warning`, from H only: the fee pays the rules' floor but not a node's default price (csd-codec nodeFeeFloor), so
@@ -221,8 +226,8 @@ export const MAX_FEE_INPUT_FRACTION = 0.10;    // …and ≤ 10% of inputs; a bu
 /** The largest fee selectAndAssemble will assemble for this input total without an explicit override. */
 export function feeCap(inTotal: number): number { return Math.max(MAX_FEE_BACKSTOP, Math.floor(inTotal * MAX_FEE_INPUT_FRACTION)); }
 
-/** Validate outputs + fee and return the output sum (or an error result). Shared by every builder. With `computed` (a
- *  Verified builder from H) a `fee` left undefined is the builder's to compute. From H (`pq`) every output holds at
+/** Validate outputs + fee and return the output sum (or an error result). Shared by every builder. With `computed`
+ *  (buildSendVerified and buildKeyRecordVerified, from H) a `fee` left undefined is the builder's to compute. From H (`pq`) every output holds at
  *  least MIN_OUTPUT_VALUE. */
 function validateOuts(outs: TxOutput[], fee: number | undefined, maxFee: number | undefined, pq: boolean, computed: boolean): { sumOut: number } | BuildResult {
   if (!(computed && fee === undefined) && (!Number.isSafeInteger(fee) || (fee as number) < 0)) return { ok: false, error: "fee out of range" };
@@ -367,7 +372,7 @@ async function selectAndVerify(
  *  no `fee` (a send or a key record from H) the fee is computedFee's. */
 async function verifiedBuild(
   p: { utxos: Utxo[]; verify: InputVerifier }, outs: TxOutput[], sumOut: number, fee: number | undefined, app: App,
-  so: { signer: TxSigner; owner: string | undefined; areas?: readonly [number, number] }, maxFee: number | undefined, pq: boolean,
+  so: { signer: TxSigner; owner: string | undefined; areaBytes?: unknown }, maxFee: number | undefined, pq: boolean,
 ): Promise<BuildResult> {
   if (fee === undefined) return computedFee(p, outs, sumOut, app, so, maxFee, pq);
   const need = needOf(outs, sumOut, fee, pq);
@@ -382,10 +387,17 @@ async function verifiedBuild(
 
 const DRY_DIGEST = `0x${"00".repeat(32)}`;
 
-/** The signature areas' lengths a signer writes, on a first input and on a later one: known for the curve signer of
- *  `priv`, else measured once by asking the signer for two areas over a digest of zeros, which signs no transaction. */
-function areasOf(so: { signer: TxSigner; areas?: readonly [number, number] }): readonly [number, number] | { error: string } {
-  if (so.areas) return so.areas;
+const isLength = (n: unknown): n is number => typeof n === "number" && Number.isSafeInteger(n) && n >= 0;
+
+/** The signature areas' lengths a signer writes, on a first input and on a later one: the ones it names
+ *  (TxSigner.areaBytes), else measured once by asking it for two areas over a digest of zeros, which signs no
+ *  transaction. */
+function areasOf(so: { signer: TxSigner; areaBytes?: unknown }): readonly [number, number] | { error: string } {
+  if (so.areaBytes !== undefined) {
+    const a = so.areaBytes;
+    if (!Array.isArray(a) || a.length !== 2 || !isLength(a[0]) || !isLength(a[1])) return { error: "signer.areaBytes must be two byte lengths, the first input's and a later one's" };
+    return [a[0], a[1]];
+  }
   let a: unknown;
   try { a = so.signer.signInputs(DRY_DIGEST, 2); }
   catch (e) { return { error: `no transaction was signed: the signer failed to give its areas' lengths (${e instanceof Error ? e.message : String(e)})` }; }
@@ -397,36 +409,42 @@ function areasOf(so: { signer: TxSigner; areas?: readonly [number, number] }): r
 /**
  * From H, the fee of a send or key record whose caller gives none: a node's default price for the transaction's own
  * bytes, found from its shape before signing (price.ts pricedTake over every coin selectInputs may spend, largest
- * first, a mature block reward a coin like any other; the change output
- * kept at LEAST_CHANGE or more, or dropped and the remainder added to the fee). The coins are then verified and the
- * transaction signed once; if the verified values or the signer's areas give other bytes than the shape and the fee
- * no longer pays their price, no transaction is returned.
+ * first, a mature block reward a coin like any other; the change output kept at LEAST_CHANGE or more, or dropped and
+ * the remainder added to the fee). The coins are then verified, the shape and fee fitted again on their verified
+ * total, and the transaction signed once; if the signer's areas then give other bytes and the fee no longer pays their
+ * price, no transaction is returned.
  */
 async function computedFee(
   p: { utxos: Utxo[]; verify: InputVerifier }, outs: TxOutput[], sumOut: number, app: App,
-  so: { signer: TxSigner; owner: string | undefined; areas?: readonly [number, number] }, maxFee: number | undefined, pq: boolean,
+  so: { signer: TxSigner; owner: string | undefined; areaBytes?: unknown }, maxFee: number | undefined, pq: boolean,
 ): Promise<BuildResult> {
   const areas = areasOf(so);
   if ("error" in areas) return { ok: false, error: areas.error };
   const shape = shapeOf(outs, app, areas), sole = outs.length === 0;
   const cap = (total: number) => maxFee ?? feeCap(total);
-  const fees = new Map<Selection, number>();
+  const coinsOf = (ex: ReadonlySet<string> | undefined) => spendable(p.utxos, ex, pq).map((x) => ({ txid: x.txid, vout: Number(x.vout), value: Number(x.value) }));
   const pick = (ex: ReadonlySet<string>): Selection | null => {
-    const coins = spendable(p.utxos, ex, pq).map((x) => ({ txid: x.txid, vout: Number(x.vout), value: Number(x.value) }));
-    const r = pricedTake(coins, shape, sumOut, sole, cap);
-    if (!r) return null;
-    const sel = { inputs: r.inputs, total: r.total };
-    fees.set(sel, r.fee);
-    return sel;
+    const r = pricedTake(coinsOf(ex), shape, sumOut, sole, cap);
+    return r ? { inputs: r.inputs, total: r.total } : null;
   };
   const sv = await selectAndVerify(pick, p.verify, so.owner);
-  if ("error" in sv) return { ok: false, error: sv.error === "insufficient confirmed balance for outputs + fee" ? "insufficient confirmed balance for outputs and a node's default price of the transaction's bytes" : sv.error };
-  const fee = fees.get(sv.sel)!;
+  if ("error" in sv) {
+    if (sv.error !== "insufficient confirmed balance for outputs + fee") return { ok: false, error: sv.error };
+    const uncapped = maxFee !== undefined && pricedTake(coinsOf(undefined), shape, sumOut, sole, () => Number.MAX_SAFE_INTEGER) !== null;
+    if (uncapped) return { ok: false, error: `maxFee ${maxFee} is under the fee these coins pay at a node's default price of the transaction's bytes; raise maxFee or pass fee. No transaction was signed.` };
+    if (outs.length >= MAX_TX_OUTPUTS)
+      return { ok: false, error: `at MAX_TX_OUTPUTS (${MAX_TX_OUTPUTS}) outputs there is no room for change, and no coins leave a remainder under LEAST_CHANGE over a node's default price; pass fee. No transaction was signed.` };
+    return { ok: false, error: "insufficient confirmed balance for outputs and a node's default price of the transaction's bytes" };
+  }
+  // The fee is fitted again on the verified total: a coin reported at another value must not move it.
+  const fee = fitShape(shape, sv.sel.inputs.length, sv.total, sumOut, sole, cap(sv.total));
+  if (fee === null)
+    return { ok: false, error: `the selected coins' verified total ${sv.total} does not pay the outputs and a node's default price of the transaction's bytes. No transaction was signed.` };
   const r = assemble(sv.sel, sv.total, outs, sumOut, fee, app, so.signer, maxFee, pq);
   if (!r.ok || r.tx === undefined) return r;
   const price = nodeFeeFloor(serialize(r.tx).length);
   if ((r.fee ?? 0) < price)
-    return { ok: false, error: `the computed fee ${r.fee} does not pay a node's default price ${price} for the signed transaction's bytes (its verified coins or its signer's areas differ from what it was computed for); pass fee. No transaction was returned.` };
+    return { ok: false, error: `the computed fee ${r.fee} does not pay a node's default price ${price} for the signed transaction's bytes (its signer's areas differ from the lengths it was computed for); pass fee. No transaction was returned.` };
   return r;
 }
 
@@ -633,7 +651,7 @@ export function keyRecordExpiry(nextHeight: number): number {
  * `priv`'s curve address, or `signer.addr`, whose key signs it in whichever form the next block takes from that address.
  * Signs nothing unless keyRecordTiming(next) passes. The rules are those of the block at `next.height` (BuildAt, with
  * `pqHeight`). `fee` defaults to MIN_FEE_PROPOSE, the fee of any Propose, below the fork height, and from it to a node's
- * default price for the record's own bytes (buildProposeVerified with no fee). `expiresEpoch` defaults to
+ * default price for the record's own bytes (computedFee). `expiresEpoch` defaults to
  * keyRecordExpiry(next.height); a value the caller gives must be from the next block's epoch (the node refuses a record
  * expiring before the epoch of its block, src/state/app_state.rs) to KEY_RECORD_EXPIRY_MAX (above 32 bits the record
  * binds nothing).
