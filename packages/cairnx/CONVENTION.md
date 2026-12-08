@@ -2088,6 +2088,11 @@ the value of every input gives no fee, never the sum of what it found: below H t
 replay instead of forking it. A replica without its own node proves fees from H only, from the transactions its inputs
 spend, and gives none below H.
 
+**An offer before a fill.** A client that admits a merkle-proven offer before it pays one (cairnx-core
+`provenOfferRefusal`) takes the offer's `Propose` with the fee it proved in the same way and applies this rule to it:
+an offer whose fee is under the minimum is refused, and from H so is an offer whose fee the client could not prove,
+since the replay voids the first and decides nothing on the second. A fill of either pays and delivers nothing.
+
 `test/vectors/cases-minfee.json` (format 1) holds the vectors, `{name, events, tipHeight, pqHeight, expect}`, with
 `expect` either `{state}`, the canonical state, or `{error}`, the reason no state is given; `conformance/minfee-crosslang.mjs`
 replays them in cairnx-core and the Python reference, and replays the corpus of §38 with each event's fee
