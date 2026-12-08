@@ -85,7 +85,7 @@ Gate file: [`docs/gates/v2.10.md`](docs/gates/v2.10.md).
 
 - CONVENTION §42: a `cairnx:v1` record whose transaction paid under 25,000,000 base units (a Propose,
   `CONVENTION_MIN_FEE_PROPOSE`) or 5,000,000 (an Attest, `CONVENTION_MIN_FEE_ATTEST`) is void, at every height, with no
-  activation height. The fold compares at `packages/cairnx/src/resolve.ts:87`, `BigInt(fee) < (ev.kind === "propose"`;
+  activation height. The fold compares at `packages/cairnx/src/resolve.ts:86`, `BigInt(fee) < (kind === "propose"`;
   a void record writes FEE_BELOW_MINIMUM in the applied log and nothing else.
 - The event gains `fee` (§33.4), the transaction's fee as a decimal string, bound by the reader. resolve() decides
   nothing on an event whose fee it cannot take (a `fee` that is not a decimal u64, or no `fee` at or above H): it throws
@@ -101,7 +101,7 @@ Gate file: [`docs/gates/v2.10.md`](docs/gates/v2.10.md).
   heights and voids 0 records, in cairnx-core and in the Python reference (`conformance/minfee-crosslang.mjs`).
 - Vectors: `cases-minfee.json` (31 cases, 12 of them a fee not taken, among them a fee-less Propose and Attest at
   H - 1 that are taken and a fee of 4,301 digits) and three `codes.json` cases; the Python reference implements §42
-  (`conformance/cairnx_ref.py:549`, `void_by_fee = record_void_by_fee(ev, pq_height)`).
+  (`conformance/cairnx_ref.py:553`, `void_by_fee = record_void_by_fee(ev, pq_height)`).
 - `verifyFillSpv` answers not safe when its replay throws `FeeUnknownError`, where the error escaped before.
 - The seal (`scripts/seal-differential.mjs`) proves a state-neutral release, and this one is not: it leaves out of its
   step (e) the `codes.json` cases whose events carry a fee, which a baseline cannot read and which `codes.test.ts` and
@@ -875,7 +875,7 @@ cairnx-core 0.2.6, with its reason code, at `packages/cairnx/src/resolve/market.
 
     if (!Number.isSafeInteger(E)) { deny("EXPIRY_UNSAFE", "expiresEpoch out of safe-integer range"); return; }
 
-Python mirror, `conformance/cairnx_ref.py` :857, the first rung of the same ladder and calling the same
+Python mirror, `conformance/cairnx_ref.py` :861, the first rung of the same ladder and calling the same
 `deny()` for the same reason (`is_safe_int(None)` is False, matching `Number.isSafeInteger(undefined)`):
 
     if not is_safe_int(E): deny(); continue

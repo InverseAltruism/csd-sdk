@@ -225,13 +225,17 @@ class FeeUnknown(ValueError):
 def is_pq_height(h):
     return h is None or (is_safe_int(h) and h > 0)
 
+def is_fee(f):
+    """§42: a fee is a decimal string of an integer from 0 to 2^64 - 1, without a sign or a leading zero."""
+    return isinstance(f, str) and len(f) <= 20 and AMOUNT_RE.fullmatch(f) is not None and int(f) < 1 << 64
+
 def record_void_by_fee(ev, pq_height):
     if "fee" not in ev:
         if pq_height is not None and ev["height"] >= pq_height:
             raise FeeUnknown("absent")
         return False
     f = ev["fee"]
-    if not isinstance(f, str) or len(f) > 20 or AMOUNT_RE.fullmatch(f) is None or int(f) >= 1 << 64:
+    if not is_fee(f):
         raise FeeUnknown("malformed")
     return int(f) < (CONVENTION_MIN_FEE_PROPOSE if ev["kind"] == "propose" else CONVENTION_MIN_FEE_ATTEST)
 
@@ -1157,7 +1161,20 @@ def _domain(app):
     if not isinstance(app.get("domain"), str): raise ValueError("a Propose domain is not text")
     return app["domain"]
 
-def event_of_tx(t, height, author, rule):
+_NO_FEE = object()
+
+def fee_of_tx(n_inputs, outputs, spent):
+    """§33.4, §42: the sum of the values of the coins the inputs spend, one value per input, less the sum of the outputs'
+    values, as a decimal string. Refused: a count that is not the inputs', a value outside u64, inputs above 2^64 - 1 in
+    sum, outputs above the inputs."""
+    if not isinstance(spent, list) or not isinstance(outputs, list) or len(spent) != n_inputs: raise ValueError("one spent value per input")
+    total_in = sum(_uint(v, 1 << 64, "spent value") for v in spent)
+    if total_in >= 1 << 64: raise ValueError("inputs above 2^64 - 1")
+    total_out = sum(_uint(o.get("value"), 1 << 64, "output value") for o in outputs)
+    if total_out > total_in: raise ValueError("outputs above inputs")
+    return str(total_in - total_out)
+
+def event_of_tx(t, height, author, rule, fee=_NO_FEE):
     domain, activation = _rule_of(rule)
     height, pos = _index(height, "height"), _index(t.get("pos"), "pos")
     txid = _hex_field(t.get("txid"), 32, "txid")
@@ -1174,6 +1191,8 @@ def event_of_tx(t, height, author, rule):
         value = _uint(o.get("value"), 1 << 64, "output value")
         if value <= SAFE_MAX: paid[addr] = str(int(paid.get(addr, "0")) + value)
     who = _hex_field(author, 20, "author")
+    if fee is not _NO_FEE and not is_fee(fee): raise ValueError("fee")
+    extra = {} if fee is _NO_FEE else {"fee": fee}
     if kind == "propose":
         uri = app.get("uri")
         if not isinstance(uri, str) or not _is_wellformed(uri): raise ValueError("uri")
@@ -1181,10 +1200,10 @@ def event_of_tx(t, height, author, rule):
         if expires > SAFE_MAX: expires = 1 << 53
         return {"kind": "propose", "id": txid, "proposer": who, "uri": uri.replace("\x00", "\x01"),
                 "payloadHash": _hex_field(app.get("payloadHash"), 32, "payloadHash"), "expiresEpoch": expires,
-                "height": height, "pos": pos, "paidTo": paid}
+                "height": height, "pos": pos, "paidTo": paid, **extra}
     return {"kind": "attest", "txid": txid, "proposalId": _hex_field(app.get("proposalId"), 32, "proposalId"),
             "attester": who, "score": _u32(app.get("score"), "score"),
-            "confidence": _u32(app.get("confidence"), "confidence"), "height": height, "pos": pos, "paidTo": paid}
+            "confidence": _u32(app.get("confidence"), "confidence"), "height": height, "pos": pos, "paidTo": paid, **extra}
 
 def block_members(height, txs, event_ids, propose_ids, rule):
     """The members (kind, tx) of one block in position order, each tx with its position as an int. event_ids and
@@ -1218,12 +1237,14 @@ def block_members(height, txs, event_ids, propose_ids, rule):
             members.append((kind, t))
     return members
 
-def block_events(height, txs, event_ids, propose_ids, authors, rule):
+def block_events(height, txs, event_ids, propose_ids, authors, rule, fees=None):
+    """`fees`, when given, holds one entry per member: its fee, or _NO_FEE for none."""
     members = block_members(height, txs, event_ids, propose_ids, rule)
     if not isinstance(authors, list) or len(authors) != len(members): raise ValueError("one author per member")
+    if fees is not None and (not isinstance(fees, list) or len(fees) != len(members)): raise ValueError("one fee per member")
     proposes, attests = [], []
-    for (kind, t), author in zip(members, authors):
-        e = event_of_tx(t, height, author, rule)
+    for i, ((kind, t), author) in enumerate(zip(members, authors)):
+        e = event_of_tx(t, height, author, rule, _NO_FEE if fees is None else fees[i])
         if kind == "propose": proposes.append(e)
         else: attests.append(e)
     return proposes + attests
@@ -1237,9 +1258,14 @@ def _vector_tx(t):
             "outputs": [dict(o, value=num(o.get("value"))) for o in t.get("outputs", [])]}
 
 def _events_job(job):
-    out_tx, out_blocks = [], []
+    out_tx, out_blocks, out_fee = [], [], []
+    num = lambda v: int(v) if isinstance(v, str) and re.fullmatch(r"-?[0-9]+", v) else v
+    for c in job.get("fee", []):
+        try: r = fee_of_tx(c["inputs"], [{"value": num(v)} for v in c["outputs"]], [num(v) for v in c["spent"]])
+        except ValueError: r = "error"
+        out_fee.append(canonical_json(r))
     for c in job["tx"]:
-        try: r = event_of_tx(_vector_tx(c["input"]), c["input"]["height"], c["author"], c.get("rule", job["rule"]))
+        try: r = event_of_tx(_vector_tx(c["input"]), c["input"]["height"], c["author"], c.get("rule", job["rule"]), c.get("fee", _NO_FEE))
         except ValueError: r = "error"
         out_tx.append(canonical_json(r))
     for c in job["blocks"]:
@@ -1248,7 +1274,8 @@ def _events_job(job):
             txs = [_vector_tx(t) for t in b["txs"]]
             try:
                 ms = block_members(b["height"], txs, event_ids, propose_ids, c.get("rule", job["rule"]))
-                evs = block_events(b["height"], txs, event_ids, propose_ids, [c["authors"].get(t["txid"]) for _, t in ms], c.get("rule", job["rule"]))
+                fees = None if "fees" not in c else [c["fees"].get(t["txid"], _NO_FEE) for _, t in ms]
+                evs = block_events(b["height"], txs, event_ids, propose_ids, [c["authors"].get(t["txid"]) for _, t in ms], c.get("rule", job["rule"]), fees)
             except ValueError:
                 r = {"error": i}
                 break
@@ -1258,7 +1285,7 @@ def _events_job(job):
                 if e["kind"] == "propose": propose_ids.add(e["id"])
                 events.append(e)
         out_blocks.append(canonical_json(r if r is not None else {"members": members, "events": events}))
-    return {"tx": out_tx, "blocks": out_blocks}
+    return {"tx": out_tx, "blocks": out_blocks, "fee": out_fee}
 
 # ── CONVENTION §34: the state hash and the events hash, written from the section text ───────────────────────────────
 # Hex crosses the boundary as 0x and lowercase only (the forms of §33.4); every refusal is a ValueError.

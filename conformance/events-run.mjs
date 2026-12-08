@@ -11,7 +11,13 @@ const idOf = (e) => (e.kind === "propose" ? e.id : e.txid);
 
 /** The event, null, or "error". */
 export function runTxCase(rule, c, fileRule) {
-  try { return rule.eventOfTx(decodeTx(c.input), c.input.height, c.author, c.rule ?? fileRule); }
+  try { return rule.eventOfTx(decodeTx(c.input), c.input.height, c.author, c.rule ?? fileRule, ..."fee" in c ? [c.fee] : []); }
+  catch { return "error"; }
+}
+
+/** The fee feeOfTx gives for a case's input count, outputs and spent values, or "error". */
+export function runFeeCase(rule, c) {
+  try { return rule.feeOfTx({ inputs: Array.from({ length: c.inputs }, () => ({})), outputs: c.outputs.map((v) => ({ value: u64(v) })) }, c.spent.map(u64)); }
   catch { return "error"; }
 }
 
@@ -26,7 +32,8 @@ export function runBlockCase(rule, c, fileRule) {
     try {
       const ms = rule.blockMembers(height, decoded, sofar, c.rule ?? fileRule);
       const authors = ms.map((m) => c.authors[m.item.txid] ?? null);
-      got = { positions: ms.map((m) => m.item.pos), evs: rule.blockEvents(height, decoded, sofar, authors, c.rule ?? fileRule) };
+      const fees = c.fees === undefined ? [] : [ms.map((m) => c.fees[m.item.txid])];
+      got = { positions: ms.map((m) => m.item.pos), evs: rule.blockEvents(height, decoded, sofar, authors, c.rule ?? fileRule, ...fees) };
     } catch { return { error: i }; }
     members.push(got.positions);
     for (const e of got.evs) {

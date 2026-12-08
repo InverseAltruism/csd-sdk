@@ -10,7 +10,7 @@
 import { PQ_HEIGHT, isPqHeight } from "@inversealtruism/csd-codec";
 import { explainRecord } from "./records.js";
 import {
-  AMOUNT_RE, CONVENTION_MIN_FEE_ATTEST, CONVENTION_MIN_FEE_PROPOSE, TREASURY_ADDR, V15_HEIGHT, V19_HEIGHT, V25_HEIGHT, V29_HEIGHT, beforeActivation, epochOf, isChainHeight,
+  CONVENTION_MIN_FEE_ATTEST, CONVENTION_MIN_FEE_PROPOSE, TREASURY_ADDR, V15_HEIGHT, V19_HEIGHT, V25_HEIGHT, V29_HEIGHT, beforeActivation, epochOf, isChainHeight, isFee,
   type BalanceState, type BidState, type CairnXState, type ChainEvent, type NameState, type OfferState,
   type TokenState,
 } from "./types.js";
@@ -69,22 +69,29 @@ export class FeeUnknownError extends Error {
   }
 }
 
-const pqHeightOf = (opts: ResolveOptions): number | null => {
+/** H as a reader gives it (ResolveOptions.pqHeight), csd-codec PQ_HEIGHT when omitted; throws on anything else than
+ *  null or a height above 0. */
+export const pqHeightOf = (opts: ResolveOptions): number | null => {
   const h = opts.pqHeight === undefined ? PQ_HEIGHT : opts.pqHeight;
   if (!isPqHeight(h)) throw new Error(`resolve: pqHeight ${String(h)} is neither null nor a height above 0`);
   return h;
 };
 
+/** CONVENTION §42 on the fee given for a record of `kind` at `height`: "below" under the minimum of its kind; "absent"
+ *  (no fee at or above H) or "malformed" (not a decimal u64), the rule then taking no fee and deciding nothing; null when
+ *  the record is not void under the rule. */
+export function feeVerdict(fee: unknown, kind: ChainEvent["kind"], height: number, pqHeight: number | null): "below" | "absent" | "malformed" | null {
+  if (fee === undefined) return pqHeight === null || height < pqHeight ? null : "absent";
+  if (!isFee(fee)) return "malformed";
+  return BigInt(fee) < (kind === "propose" ? CONVENTION_MIN_FEE_PROPOSE : CONVENTION_MIN_FEE_ATTEST) ? "below" : null;
+}
+
 /** Whether the event's transaction paid under the convention's minimum (CONVENTION §42), which makes its record void.
  *  Throws FeeUnknownError on a fee it cannot take. Reads the event only. */
 export function feeBelowMinimum(ev: ChainEvent, pqHeight: number | null): boolean {
-  const fee: unknown = ev.fee;
-  if (fee === undefined) {
-    if (pqHeight === null || ev.height < pqHeight) return false;
-    throw new FeeUnknownError("absent", String(eventId(ev)), ev.height);
-  }
-  if (typeof fee !== "string" || !AMOUNT_RE.test(fee) || BigInt(fee) >= 1n << 64n) throw new FeeUnknownError("malformed", String(eventId(ev)), ev.height);
-  return BigInt(fee) < (ev.kind === "propose" ? CONVENTION_MIN_FEE_PROPOSE : CONVENTION_MIN_FEE_ATTEST);
+  const v = feeVerdict(ev.fee, ev.kind, ev.height, pqHeight);
+  if (v === "absent" || v === "malformed") throw new FeeUnknownError(v, String(eventId(ev)), ev.height);
+  return v === "below";
 }
 
 export function resolve(events: ChainEvent[], tipHeight: number, opts: ResolveOptions = {}): CairnXState {

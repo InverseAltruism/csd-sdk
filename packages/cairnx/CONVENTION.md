@@ -1410,7 +1410,7 @@ again what the node checked (fee floors, `uri` length, expiry at creation).
 | `score`, `confidence` | the consensus u32 values |
 | `height`, `pos` | the block height; the position in the block |
 | `paidTo` | for each address paid by an output whose value is at most 2^53 - 1, the sum of those outputs' values as a decimal string (an output of value 0 lists its address with `"0"`); an output above 2^53 - 1 is left out, since the total supply can exceed 2^53 - 1 |
-| `fee` | optional: the transaction's fee, the sum of its inputs' values less the sum of its outputs' values, as a decimal string. The transaction does not carry its inputs' values, so the reader binds it from the coins the inputs spend, as it binds the author (§33.5); the rule's functions set no fee. §42 says when an event without one is taken |
+| `fee` | optional: the transaction's fee, the sum of its inputs' values less the sum of its outputs' values, as a decimal string. The transaction does not carry its inputs' values, so the reader binds it from the coins the inputs spend, as it binds the author (§33.5): the value of each coin is read from its source transaction after that transaction's id is recomputed. The rule's functions carry the fee the reader gives and set none without one. §42 says when an event without one is taken |
 
 ### 33.5 The author
 
@@ -1432,24 +1432,29 @@ arise.
 
 ### 33.7 Reference functions and vectors
 
-cairnx-core exports the rule as `eventOfTx`, `blockMembers`, `blockEvents` and `CAIRNX_EVENT_RULE`;
-`conformance/cairnx_ref.py` implements the same three functions independently.
+cairnx-core exports the rule as `eventOfTx`, `blockMembers`, `blockEvents`, `feeOfTx` and `CAIRNX_EVENT_RULE`;
+`conformance/cairnx_ref.py` implements the same four functions independently.
 
-- `eventOfTx(t, height, author, rule?)` maps one transaction (`{pos, txid, tx: {app, outputs}}`) to its event, or to
-  null when it carries no app payload, lies below A, or is a `Propose` in another domain. It does not decide `Attest`
+- `eventOfTx(t, height, author, rule?, fee?)` maps one transaction (`{pos, txid, tx: {app, outputs}}`) to its event,
+  or to null when it carries no app payload, lies below A, or is a `Propose` in another domain. The event carries
+  `fee` when one is given and none otherwise. It does not decide `Attest`
   membership, which needs the block: a caller that reads single transactions (a wallet proving one fill, a scanner
   reading a feed that joins attestations to their proposals) decides it itself. An `Attest` on a proposal that is
   not an event changes no state: `resolve()` ignores it.
 - `blockMembers(height, txs, sofar, rule?)` returns the members of one block (§33.1, §33.2) in position order, so a
   reader binds authors for those alone; `sofar` holds the two sets of §33.2. `txs` is a list as §33.1 describes.
-- `blockEvents(height, txs, sofar, authors, rule?)` returns the block's events in the order of §33.3, with
-  `authors[i]` the author of the i-th member. It selects the members again, so a list of authors one short is
-  refused.
+- `blockEvents(height, txs, sofar, authors, rule?, fees?)` returns the block's events in the order of §33.3, with
+  `authors[i]` the author of the i-th member and, when `fees` is given, `fees[i]` its fee (none where an entry is
+  absent). It selects the members again, so a list of authors or fees one short is refused.
+- `feeOfTx(tx, spent)` returns the fee of §33.4 as a decimal string, `spent[i]` being the value of the coin input i
+  spends. It refuses a list that does not hold one value per input, a value outside u64, inputs whose values exceed
+  2^64 - 1 in sum, and outputs that exceed the inputs. A reader that cannot read the value of every input gives no
+  fee and does not call it (§42).
 
 Each refuses (throws; `ValueError` in Python) input that is not a block of the chain or not in the forms of
 §33.4: positions that are not integers >= 0 in strictly increasing order, a transaction id repeated in a block, an
 app payload at position 0, a field outside its consensus type (hex of the wrong length, an integer out of range,
-text that is not well-formed), a member without an author, and a rule whose domain or activation height is not
+text that is not well-formed), a member without an author, a fee given that is not in the form of §42, and a rule whose domain or activation height is not
 in the form above. Hex input may carry a `0x` prefix or none, with its digits in either case. An integer field (a
 height, the activation height, a position, a score, a confidence) may come in any JSON spelling of its value (`1`,
 `1.0`, `1e0`); a boolean is not an integer.
@@ -1459,12 +1464,14 @@ position, transaction id and app type of every listed transaction, the domain of
 id of every `Attest`; `blockEvents` checks in addition what `eventOfTx` checks of each member. Neither reads
 anything of a block below A.
 
-`test/vectors/events.json` holds the language-neutral vectors, `{format: 1, rule, tx, blocks}`, one case per line.
-A `tx` case gives `input` (`txid`, `height`, `pos`, `app`, `outputs`, field names as in csd-codec's `Tx`, u64 values
-as decimal strings), `author`, and `expect`: the event, null, or `"error"`. A `blocks` case gives a sequence of
-blocks (`{height, txs}`), the authors by transaction id, and `expect`: the members' positions per block and the
-events of the whole sequence, or `{"error": i}` with i the first block refused. The two sets carry across a case's
-blocks, and a member whose author is not listed is given null. A conformant reader reproduces every case, each
+`test/vectors/events.json` holds the language-neutral vectors, `{format: 1, rule, tx, blocks, fee}`, one case per
+line. A `tx` case gives `input` (`txid`, `height`, `pos`, `app`, `outputs`, field names as in csd-codec's `Tx`, u64
+values as decimal strings), `author`, optionally `fee`, and `expect`: the event, null, or `"error"`. A `blocks` case
+gives a sequence of blocks (`{height, txs}`), the authors by transaction id, optionally the fees by transaction id,
+and `expect`: the members' positions per block and the events of the whole sequence, or `{"error": i}` with i the
+first block refused. The two sets carry across a case's blocks, a member whose author is not listed is given null,
+and with fees listed, a member whose fee is not listed is given none. A `fee` case gives a count of `inputs`, the
+`spent` values and the `outputs` values as decimal strings, and `expect`: the fee or `"error"`. A conformant reader reproduces every case, each
 event list as the bytes of §33.6.
 
 Feeds are not this rule's output. csd-indexer's chain-order feed of a domain's attestations includes attestations

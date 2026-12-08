@@ -1,12 +1,13 @@
-// CONVENTION §33 across implementations: every case of packages/cairnx/test/vectors/events.json through the shipping
-// JS rule (the built dist) and the independent Python reference (cairnx_ref.py, job "events"), requiring
+// CONVENTION §33 across implementations: every case of packages/cairnx/test/vectors/events.json (the events of a
+// transaction and of blocks, with the fee a reader gives, and the fee feeOfTx computes) through the shipping JS rule (the
+// built dist) and the independent Python reference (cairnx_ref.py, job "events"), requiring
 //   canonicalJson(JS result)  ===  Python's canonical JSON  ===  canonicalJson(expect)
 // for each case, byte for byte. The recorded blocks of packages/cairnx/test/fixtures/events-blocks.json run as one
 // more blocks case, whose expected events are the pinned replay corpus sorted into the order of §33.3.
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import * as rule from "../packages/cairnx/dist/index.js";
-import { runBlockCase, runTxCase } from "./events-run.mjs";
+import { runBlockCase, runFeeCase, runTxCase } from "./events-run.mjs";
 
 const { canonicalJson } = rule;
 const file = JSON.parse(readFileSync(new URL("../packages/cairnx/test/vectors/events.json", import.meta.url), "utf8"));
@@ -28,14 +29,16 @@ const recordedJs = runBlockCase(rule, recorded, file.rule);
 const cases = [
   ...file.tx.map((c) => ({ name: c.name, js: canonicalJson(runTxCase(rule, c, file.rule)), want: canonicalJson(c.expect) })),
   ...file.blocks.map((c) => ({ name: c.name, js: canonicalJson(runBlockCase(rule, c, file.rule)), want: canonicalJson(c.expect) })),
+  ...file.fee.map((c) => ({ name: c.name, js: canonicalJson(runFeeCase(rule, c)), want: canonicalJson(c.expect) })),
 ].map((c) => ({ ...c, ok: c.js === c.want }));
 // The recorded case's members are the rule's own; its events must be the corpus's.
 cases.push({ name: recorded.name, js: canonicalJson(recordedJs), ok: canonicalJson(recordedJs.events ?? null) === canonicalJson(sorted) });
-const job = { events: { rule: file.rule, tx: file.tx, blocks: [...file.blocks, recorded] } };
+const job = { events: { rule: file.rule, tx: file.tx, blocks: [...file.blocks, recorded], fee: file.fee } };
 const py = spawnSync("python3", [new URL("./cairnx_ref.py", import.meta.url).pathname], { input: JSON.stringify(job), encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
 if (py.status !== 0) { console.error("python ref failed:\n", py.stderr); process.exit(1); }
 const out = JSON.parse(py.stdout).events;
-const pyOut = [...out.tx, ...out.blocks];
+// in the order of `cases`: the recorded case, pushed last above, is the last of Python's blocks
+const pyOut = [...out.tx, ...out.blocks.slice(0, -1), ...out.fee, out.blocks.at(-1)];
 if (pyOut.length !== cases.length) { console.error(`python answered ${pyOut.length} cases of ${cases.length}`); process.exit(1); }
 
 // Cases sent as literal JSON text, since JSON.stringify writes 100000.0 and 1e5 as 100000 and so erases those spellings:
@@ -82,7 +85,7 @@ lit.forEach((c, i) => {
   pyOut.push(i < rawTx.length ? litOut.tx[i] : litOut.blocks[i - rawTx.length]);
 });
 
-console.log(`=== events rule cross-impl (CONVENTION §33: JS ⇄ Python ⇄ events.json, ${file.tx.length} tx + ${file.blocks.length} blocks cases, + ${fixture.blocks.length} recorded blocks ⇄ ${corpus.events.length} corpus events, + ${lit.length} literal JSON cases) ===`);
+console.log(`=== events rule cross-impl (CONVENTION §33: JS ⇄ Python ⇄ events.json, ${file.tx.length} tx + ${file.blocks.length} blocks + ${file.fee.length} fee cases, + ${fixture.blocks.length} recorded blocks ⇄ ${corpus.events.length} corpus events, + ${lit.length} literal JSON cases) ===`);
 let fail = 0;
 cases.forEach((c, i) => {
   const p = pyOut[i];

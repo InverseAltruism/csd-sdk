@@ -34,7 +34,7 @@ export * from "./verifyfill.js";
 export { paidToFromOutputs, burnedPayment } from "./paidto.js";
 // events: CONVENTION §33, the rule from a block to the events resolve() replays.
 export {
-  CAIRNX_EVENT_RULE, blockEvents, blockMembers, eventOfTx, isIndex, type EventMember, type EventRule, type EventRuleTx, type EventsSoFar,
+  CAIRNX_EVENT_RULE, blockEvents, blockMembers, eventOfTx, feeOfTx, isIndex, type EventMember, type EventRule, type EventRuleTx, type EventsSoFar,
 } from "./events.js";
 // hashes: CONVENTION §34, the state hash and the events hash two replicas compare at one block.
 export { EVENTS_HASH_START, FINAL_DEPTH, eventsHash, eventsHashStep, stateHash, type HashedEvent } from "./hashes.js";

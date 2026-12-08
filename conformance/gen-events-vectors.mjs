@@ -5,7 +5,7 @@
 // Run: node conformance/gen-events-vectors.mjs (after building packages/cairnx).
 import { writeFileSync } from "node:fs";
 import * as rule from "../packages/cairnx/dist/index.js";
-import { runBlockCase, runTxCase } from "./events-run.mjs";
+import { runBlockCase, runFeeCase, runTxCase } from "./events-run.mjs";
 
 const { canonicalJson } = rule;
 const RULE = { domain: "cairnx:v1", activationHeight: 29_860 };
@@ -81,7 +81,7 @@ t("tx-rule-bad-height", at(H, 1, prop()), AU, "error", { domain: "cairnx:v1", ac
 const B = [];
 const authorsOf = (blocks, except = []) => Object.fromEntries(blocks.flatMap((b) => b.txs)
   .filter((x) => x.app.type !== "None" && !except.includes(x.txid)).map((x) => [x.txid, AU]));
-const b = (name, blocks, want, { r, except } = {}) => B.push({ name, ...(r ? { rule: r } : {}), blocks, authors: authorsOf(blocks, except), want });
+const b = (name, blocks, want, { r, except, fees } = {}) => B.push({ name, ...(r ? { rule: r } : {}), blocks, authors: authorsOf(blocks, except), ...(fees ? { fees } : {}), want });
 const blk = (height, txs) => ({ height, txs });
 const copy = (x, pos) => ({ ...x, pos });
 
@@ -132,6 +132,43 @@ b("blk-pos-negative", [blk(H, [tx(-1, prop())])], { error: 0 });
   b("blk-rule-uplink", [blk(100, [cb(), p1, p2, a3, a4])], { members: [[1, 3]], ids: [p1.txid, a3.txid] }, { r: UPLINK });
 }
 
+// the fee a reader binds (§33.4, §42): carried as given when it is a decimal u64, refused otherwise
+const tf = (name, input, fee, want) => T.push({ name, input, author: AU, fee, want });
+tf("tx-fee-propose", at(H, 1, prop()), "25000000", { kind: "propose", fee: "25000000" });
+tf("tx-fee-attest-zero", at(H, 2, att(nid())), "0", { kind: "attest", fee: "0" });
+tf("tx-fee-u64max", at(H, 1, prop()), "18446744073709551615", { fee: "18446744073709551615" });
+tf("tx-fee-below-activation", at(A - 1, 1, prop()), "25000000", null);
+tf("tx-fee-none-payload", at(H, 1, NONE), "25000000", null);
+tf("tx-fee-2p64", at(H, 1, prop()), "18446744073709551616", "error");
+tf("tx-fee-leading-zero", at(H, 1, prop()), "025000000", "error");
+tf("tx-fee-negative", at(H, 1, att(nid())), "-1", "error");
+tf("tx-fee-number", at(H, 1, prop()), 25000000, "error");
+tf("tx-fee-null", at(H, 1, prop()), null, "error");
+tf("tx-fee-empty", at(H, 1, prop()), "", "error");
+{
+  const p = tx(2, prop()), a = tx(1, att(p.txid)), q = tx(3, prop());
+  b("blk-fees", [blk(H, [cb(), a, p, q])], { members: [[1, 2, 3]], ids: [p.txid, q.txid, a.txid], fees: ["25000000", undefined, "5000000"] },
+    { fees: { [p.txid]: "25000000", [a.txid]: "5000000", ["0x" + "99".repeat(32)]: "1" } });
+}
+{ const p = tx(1, prop()); b("blk-fees-malformed", [blk(H, [cb(), p])], { error: 0 }, { fees: { [p.txid]: "1.5" } }); }
+
+// feeOfTx: the inputs' values less the outputs', one value per input
+const F = [];
+const f = (name, inputs, spent, outputs, want) => F.push({ name, inputs, spent: spent.map(String), outputs: outputs.map(String), want });
+f("fee-exact", 2, ["30000000", "1000"], ["5001000"], "25000000");
+f("fee-zero", 1, ["7"], ["7"], "0");
+f("fee-no-outputs", 1, ["5000000"], [], "5000000");
+f("fee-u64max", 1, ["18446744073709551615"], ["0"], "18446744073709551615");
+f("fee-big-inputs", 2, ["9007199254740993", "9007199254740993"], ["18014398509481985"], "1");
+f("fee-count-short", 2, ["30000000"], ["5000000"], "error");
+f("fee-count-long", 1, ["30000000", "1"], ["5000000"], "error");
+f("fee-no-inputs", 0, [], ["0"], "0");
+f("fee-outputs-exceed", 1, ["5000000"], ["5000001"], "error");
+f("fee-spent-2p64", 1, ["18446744073709551616"], ["0"], "error");
+f("fee-spent-negative", 1, ["-1"], ["0"], "error");
+f("fee-inputs-sum-2p64", 2, ["18446744073709551615", "1"], ["1"], "error");
+f("fee-output-2p64", 1, ["5"], ["18446744073709551616"], "error");
+
 // ── check the facts, record the JS result ──
 const fails = [];
 const same = (a, b2) => canonicalJson(a) === canonicalJson(b2);
@@ -150,11 +187,16 @@ for (const c of B) {
   if (!same(g.members, w.members)) fails.push(`${c.name}: members ${canonicalJson(g.members)}`);
   if (!same(g.events.map(idOf), w.ids)) fails.push(`${c.name}: order ${canonicalJson(g.events.map(idOf))}`);
   if (w.heights && !same(g.events.map((e) => e.height), w.heights)) fails.push(`${c.name}: heights ${canonicalJson(g.events.map((e) => e.height))}`);
+  if (w.fees && !same(g.events.map((e) => e.fee ?? null), w.fees.map((x) => x ?? null))) fails.push(`${c.name}: fees ${canonicalJson(g.events.map((e) => e.fee ?? null))}`);
+}
+for (const c of F) {
+  c.expect = runFeeCase(rule, c);
+  if (!same(c.expect, c.want)) fails.push(`${c.name}: got ${canonicalJson(c.expect)}`);
 }
 if (fails.length) { for (const f of fails) console.error(`  FACT FAILED ${f}`); console.error(`\n${fails.length} fact(s) failed: events.json not written`); process.exit(1); }
 
 const line = ({ want: _w, ...c }) => JSON.stringify(c);
 const path = new URL("../packages/cairnx/test/vectors/events.json", import.meta.url);
 writeFileSync(path, `{"format":1,"rule":${JSON.stringify(RULE)},"generatedFrom":"shipping JS rule, conformance/gen-events-vectors.mjs",\n`
-  + `"tx":[\n${T.map(line).join(",\n")}\n],\n"blocks":[\n${B.map(line).join(",\n")}\n]}\n`);
-console.log(`wrote ${T.length} tx and ${B.length} blocks vectors -> events.json (every hand-written fact held)`);
+  + `"tx":[\n${T.map(line).join(",\n")}\n],\n"blocks":[\n${B.map(line).join(",\n")}\n],\n"fee":[\n${F.map(line).join(",\n")}\n]}\n`);
+console.log(`wrote ${T.length} tx, ${B.length} blocks and ${F.length} fee vectors -> events.json (every hand-written fact held)`);
