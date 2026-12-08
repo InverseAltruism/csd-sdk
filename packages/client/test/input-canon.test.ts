@@ -33,6 +33,11 @@ await check("finite caps keep their meaning (default, explicit, and the floor of
   await assert.rejects(mk(scripted(sized(1001)), { maxResponseBytes: 1000 }).tip(), /too large/);
   await assert.rejects(mk(scripted(sized(2)), { maxResponseBytes: 0 }).tip(), /too large/);
 });
+await check("a fractional or huge finite cap reads as it did, a whole count of bytes for readCappedText", async () => {
+  assert.equal((await mk(scripted(sized(1000)), { maxResponseBytes: 1000.5 }).tip()).height, 7);
+  await assert.rejects(mk(scripted(sized(1001)), { maxResponseBytes: 1000.5 }).tip(), /too large/);
+  assert.equal((await mk(scripted(sized(DEFAULT_CAP + 1)), { maxResponseBytes: 1e300 }).tip()).height, 7);
+});
 
 console.log("the default cap holds a full block from the post-quantum height:");
 await check("it is 4 x MAX_BLOCK_BYTES_PQ (32 MiB)", async () => {

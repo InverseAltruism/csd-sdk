@@ -135,6 +135,11 @@ console.log("readCapped byte ceiling:");
     err instanceof RangeError && err.message === "mine 2000 false" && cancelled === 1);
   const fits = await readCappedText(new Response("{\"a\":1}", { status: 200 }), 7, () => new Error("over"));
   ok("paired: a body of exactly the cap is read whole", fits === "{\"a\":1}");
+  // a cap that is no count of bytes is the caller's error: NaN would compare false everywhere and read any body whole
+  for (const max of [Number.NaN, 0, -1, 1.5, Number.POSITIVE_INFINITY]) {
+    const e = await readCappedText(new Response("x".repeat(64), { status: 200 }), max, () => new Error("over")).then(() => null, (x: Error) => x);
+    ok(`readCappedText refuses the cap ${max}: RangeError`, e instanceof RangeError && /not a safe integer >= 1/.test(e.message));
+  }
 }
 {
   const f = scripted(() => new Response("{}", { status: 200, headers: { "content-length": "999999999" } }));

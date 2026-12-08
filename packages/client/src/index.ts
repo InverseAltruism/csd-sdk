@@ -145,9 +145,11 @@ async function errorBody(r: Response, ms: number): Promise<string | undefined> {
  * without a streaming body (older MV3, Node) reads it as text and checks its bytes, not its UTF-16 length (audit L5).
  * A refusal cancels the body, which lets its connection go, and throws `tooLarge(seen, streamed)`: `seen` is the
  * declared length or the bytes counted, `streamed` whether the stream passed the cap. Each caller names its own error;
- * every reader of whole node blocks passes DEFAULT_MAX_RESPONSE_BYTES.
+ * every reader of whole node blocks passes DEFAULT_MAX_RESPONSE_BYTES. A `max` that is not a safe integer >= 1 throws
+ * RangeError before the body is touched, since NaN would compare false and lift the cap.
  */
 export async function readCappedText(r: Response, max: number, tooLarge: (seen: string, streamed: boolean) => Error): Promise<string> {
+  if (!Number.isSafeInteger(max) || max < 1) throw new RangeError(`readCappedText: max ${String(max)} is not a safe integer >= 1`);
   const cl = r.headers.get("content-length");
   if (cl && Number(cl) > max) { await r.body?.cancel().catch(() => undefined); throw tooLarge(cl, false); }
   const body = (r as { body?: ReadableStream<Uint8Array> | null }).body;
@@ -184,7 +186,8 @@ export class CsdClient {
   private readonly parseJson: (text: string) => unknown;
   constructor(opts: ClientOptions) {
     this.base = opts.baseUrl.replace(/\/+$/, "");
-    this.maxBytes = Math.max(1, finiteOr(opts.maxResponseBytes, DEFAULT_MAX_RESPONSE_BYTES));
+    // a whole count of bytes from 1 to 2^53 - 1, as readCappedText takes it: no body is longer, none is a fraction long
+    this.maxBytes = Math.min(Number.MAX_SAFE_INTEGER, Math.max(1, Math.floor(finiteOr(opts.maxResponseBytes, DEFAULT_MAX_RESPONSE_BYTES))));
     this.parseJson = opts.parseJson ?? parseJsonExact;
     // BIND the default global fetch to the global. In browsers `fetch` is branded: calling it as a
     // method of another object (`this.f(url)`) throws `TypeError: Illegal invocation`. Storing the bare

@@ -17,7 +17,8 @@ waited for further, and the error has no `body`. A 4xx is not retried, `submit` 
 
 A body is read under `maxResponseBytes`, by default `DEFAULT_MAX_RESPONSE_BYTES` (32 MiB, the node's JSON of the
 largest block): a declared or streamed body over it is refused before it is parsed. `readCappedText(r, max,
-tooLarge)` is that read for any `Response`, with the caller's own error; a reader of whole node blocks elsewhere takes
+tooLarge)` is that read for any `Response`, with the caller's own error and `max` a safe integer >= 1 (else
+`RangeError`); a reader of whole node blocks elsewhere takes
 `DEFAULT_MAX_RESPONSE_BYTES` with it, so every such reader carries the same blocks.
 
 `submit` returns the node's answer as sent, `RpcSubmit`: on a refusal the node can name, `code` says which kind
