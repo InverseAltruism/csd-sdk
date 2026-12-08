@@ -2,7 +2,7 @@
 // selection paths of the pure and the Verified builders, and the computed fee from H.
 import { type Tx, type TxOutput, type App, serialize, MAX_TX_OUTPUTS, MIN_OUTPUT_VALUE, MAX_TX_BYTES, rulesFeeFloor, nodeFeeFloor } from "@inversealtruism/csd-codec";
 import { isValidAddr } from "@inversealtruism/csd-crypto";
-import { LEAST_CHANGE, fitShape, pricedTake, shapeOf } from "./price.js";
+import { fitShape, pricedTake, settle, shapeOf, soleFloor } from "./price.js";
 import { type Utxo, type Selection, type InputVerifier, select, spendable, selectAndVerify } from "./select.js";
 import { type Signed, type TxSigner, signTx, curveSigner, areasOf } from "./signer.js";
 
@@ -61,7 +61,7 @@ export function validateOuts(outs: TxOutput[], fee: number | undefined, maxFee: 
 // outputs"). With no output asked for, the change is that output, so a selection must leave at least one base unit,
 // and from H at least MIN_OUTPUT_VALUE.
 const needOf = (outs: TxOutput[], sumOut: number, fee: number, pq: boolean): number =>
-  sumOut + fee + (outs.length === 0 ? (pq ? MIN_OUTPUT_VALUE : 1) : 0);
+  sumOut + fee + (outs.length === 0 ? soleFloor(pq) : 0);
 
 function assemble(sel: Selection, total: number, outs: TxOutput[], sumOut: number, fee: number, app: App, signer: TxSigner, maxFee: number | undefined, pq: boolean): Built {
   const need = sumOut + fee;
@@ -73,14 +73,12 @@ function assemble(sel: Selection, total: number, outs: TxOutput[], sumOut: numbe
   if (fee > cap) {
     return { ok: false, error: `fee ${fee} exceeds the max-fee backstop (${cap}); pass maxFee to override if this is intentional` };
   }
-  if (pq && outs.length === 0 && change < MIN_OUTPUT_VALUE)
+  if (pq && outs.length === 0 && change < soleFloor(pq))
     return { ok: false, error: `the change of ${change} base units is the transaction's one output, and from the fork height an output holds at least ${MIN_OUTPUT_VALUE}: it needs another coin. No transaction was signed.` };
-  if (pq && outs.length > 0 && change > 0 && change < LEAST_CHANGE) {
-    // Change under the least change goes to the fee, within the backstop; past it, change that is a valid output stays.
-    if (paid + change <= cap) { paid += change; change = 0; }
-    else if (change < MIN_OUTPUT_VALUE)
-      return { ok: false, error: `the change of ${change} base units is under the output floor of ${MIN_OUTPUT_VALUE}, and added to the fee it passes the max-fee backstop (${cap}). No transaction was signed.` };
-  }
+  const settled = settle(change, paid, cap, outs.length, pq);
+  if (settled === null)
+    return { ok: false, error: `the change of ${change} base units is under the output floor of ${MIN_OUTPUT_VALUE}, and added to the fee it passes the max-fee backstop (${cap}). No transaction was signed.` };
+  change = settled.change; paid = settled.fee;
   const outputs: TxOutput[] = [...outs];
   if (change > 0) outputs.push({ value: change, scriptPubkey: signer.addr });
   if (outputs.length === 0) return { ok: false, error: `the input total ${total} equals the fee and no output is asked for: the node refuses a transaction with no outputs` };
@@ -123,8 +121,7 @@ export function selectAndAssemble(utxos: Utxo[], outs: TxOutput[], fee: number, 
 /** From H, whether `total` leaves change that is under the output floor and cannot go to the fee within the backstop,
  *  which assemble refuses: a builder selects once more for MIN_OUTPUT_VALUE more before it does. */
 function strandedChange(total: number, outs: TxOutput[], sumOut: number, fee: number, maxFee: number | undefined, pq: boolean): boolean {
-  const change = total - sumOut - fee;
-  return pq && outs.length > 0 && change > 0 && change < MIN_OUTPUT_VALUE && fee + change > (maxFee ?? feeCap(total));
+  return settle(total - sumOut - fee, fee, maxFee ?? feeCap(total), outs.length, pq) === null;
 }
 
 /** The Verified builders' common path: select by reported values, verify, assemble from the verified total. With

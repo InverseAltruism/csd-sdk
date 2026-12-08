@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.1.29 (unreleased)
+
+- The fee and change rules from the fork height H are exported for a caller that selects and assembles its own
+  transaction, as pure functions over numbers; the builders apply the same functions, so each rule has one home
+  (`src/price.ts`):
+  - `shapeFee(shape, { inputs, total, sumOut, cap })`: from H the fee `buildSendVerified` and
+    `buildKeyRecordVerified` compute when given none, for a transaction of `shape` spending `inputs` coins worth
+    `total`: a node's default price of its bytes with a change output of at least `LEAST_CHANGE`, or without one, the
+    remainder to the fee; null when the coins do not pay it within `cap`. Below H the builders compute no fee. The
+    shape comes from the newly exported `shapeOf(outputs, app, areas)` (`Shape`) and its bytes from `bytesOf(shape,
+    inputs, change)`.
+  - `settleChange({ change, fee, cap, outputs }, at)`: the change and fee signed at `at` (`BuildAt`): from H change
+    under `LEAST_CHANGE` beside an asked output is added to the fee within `cap`; past `cap` change of at least
+    `MIN_OUTPUT_VALUE` stays an output, and smaller change gives null (it needs another coin).
+  - `soleOutputFloor(at)`: the least the one output of a transaction with no other output holds, 1 below H and
+    `MIN_OUTPUT_VALUE` from it.
+  Each throws a `RangeError` on an amount that is not a non-negative safe integer, and the last two when `at` names H
+  and no height, as `selectInputs` does. With H null every builder makes the bytes it made before (a comparison of
+  25,000 seeded calls of every builder, H null and H named, before and after this release: identical).
+- `src/index.ts` is split by responsibility into `at.ts`, `select.ts`, `wire.ts`, `signer.ts`, `assemble.ts` and
+  `builders.ts`; the public exports are those of 0.1.28 and the ones above. Inside, a refused selection carries a
+  discriminant in place of its sentence, and the builders' internal results are discriminated unions; the public
+  `BuildResult` and `InputVerifier` are unchanged.
+
 ## 0.1.28 (unreleased)
 
 - The rules from the fork height H, judged by the height of the block a transaction is built for. Every builder takes

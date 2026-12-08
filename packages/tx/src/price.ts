@@ -1,7 +1,9 @@
-// From the fork height H, the fee a Verified builder computes when the caller gives none: a node's default price
-// (csd-codec nodeFeeFloor) for the transaction's own bytes, found from its shape in one pass over the coins, before
-// anything is signed.
+// The fee and change arithmetic of the builders. From the fork height H, the fee a Verified builder computes when the
+// caller gives none: a node's default price (csd-codec nodeFeeFloor) for the transaction's own bytes, found from its
+// shape in one pass over the coins, before anything is signed; the change kept or added to the fee; the least the one
+// output of a transaction holds. The exported forms at the end take a caller's numbers and height.
 import { type App, type TxOutput, serialize, MAX_TX_BYTES, MAX_TX_INPUTS, MAX_TX_OUTPUTS, MIN_OUTPUT_VALUE, DEFAULT_MIN_FEE_TX, nodeFeeFloor } from "@inversealtruism/csd-codec";
+import { type BuildAt, rulesAt } from "./at.js";
 
 /** From H the least change a builder keeps: a node's default flat price and the output floor together (csd-codec
  *  DEFAULT_MIN_FEE_TX + MIN_OUTPUT_VALUE, 110,000 base units), so the change can later be spent alone at that price.
@@ -64,4 +66,62 @@ export function pricedTake(pool: Coin[], s: Shape, sumOut: number, sole: boolean
     if (fee !== null) return { inputs, total, fee };
   }
   return null;
+}
+
+/** The least a transaction's one output holds where no other output is asked for (the change is then that output):
+ *  MIN_OUTPUT_VALUE when the rules from H bind (`pq`), else 1, as the node refuses a transaction with no outputs. */
+export const soleFloor = (pq: boolean): number => (pq ? MIN_OUTPUT_VALUE : 1);
+
+/**
+ * The change and fee signed when `change` is left over `fee` beside `outputs` asked outputs. From H (`pq`) change under
+ * LEAST_CHANGE is added to the fee where the sum is within `cap`; past `cap` change of at least MIN_OUTPUT_VALUE stays
+ * an output, and smaller change is stranded: null, the selection needs another coin. Below H, with no asked output (the
+ * change is then the one output, soleFloor) and with no change, the change and fee as given.
+ */
+export function settle(change: number, fee: number, cap: number, outputs: number, pq: boolean): { change: number; fee: number } | null {
+  if (!pq || outputs === 0 || change <= 0 || change >= LEAST_CHANGE) return { change, fee };
+  if (fee + change <= cap) return { change: 0, fee: fee + change };
+  return change < MIN_OUTPUT_VALUE ? null : { change, fee };
+}
+
+const amount = (name: string, v: unknown): number => {
+  if (typeof v !== "number" || !Number.isSafeInteger(v) || v < 0) throw new RangeError(`${name} must be a non-negative safe integer, not ${String(v)}`);
+  return v;
+};
+const pqAt = (fn: string, at: BuildAt): boolean => {
+  const rules = rulesAt(at);
+  if ("error" in rules) throw new RangeError(`${fn}: ${rules.error}`);
+  return rules.pq;
+};
+
+/**
+ * From H, the fee buildSendVerified and buildKeyRecordVerified compute for a transaction of `shape` (shapeOf) spending
+ * `inputs` coins worth `total` to outputs summing `sumOut`: a node's default price of its bytes with a change output of
+ * at least LEAST_CHANGE, or without one, the remainder to the fee, while that is under LEAST_CHANGE plus one change
+ * output's price; past `cap` (the max-fee backstop, csd-tx feeCap of the total unless the caller names one) change that
+ * is a valid output stays one. With no asked output the change is the one output and holds MIN_OUTPUT_VALUE. Null when
+ * the coins do not pay it within `cap` or MAX_TX_BYTES. Throws a RangeError unless `inputs` is from 1 to MAX_TX_INPUTS and
+ * the amounts are non-negative safe integers. Below H the builders compute no fee: it is the caller's.
+ */
+export function shapeFee(shape: Shape, p: { inputs: number; total: number; sumOut: number; cap: number }): number | null {
+  const n = p.inputs;
+  if (!Number.isSafeInteger(n) || n < 1 || n > MAX_TX_INPUTS) throw new RangeError(`inputs must be from 1 to ${MAX_TX_INPUTS}, not ${String(n)}`);
+  return fitShape(shape, n, amount("total", p.total), amount("sumOut", p.sumOut), shape.outputs === 0, amount("cap", p.cap));
+}
+
+/**
+ * The change and fee a builder signs for a transaction at `at` (BuildAt) with `outputs` asked outputs when `change` is
+ * left over `fee`: settle, from H change under LEAST_CHANGE added to the fee within `cap` (csd-tx feeCap of the input
+ * total unless the caller names one), null for change under MIN_OUTPUT_VALUE that cannot be added (it needs another
+ * coin). Throws a RangeError when `at` names H and no height, or on an amount that is not a non-negative safe integer.
+ */
+export function settleChange(p: { change: number; fee: number; cap: number; outputs: number }, at: BuildAt): { change: number; fee: number } | null {
+  const pq = pqAt("settleChange", at);
+  return settle(amount("change", p.change), amount("fee", p.fee), amount("cap", p.cap), amount("outputs", p.outputs), pq);
+}
+
+/** soleFloor at `at` (BuildAt): what the one output of a transaction with no other output holds at least, 1 below H and
+ *  MIN_OUTPUT_VALUE from it. Throws a RangeError when `at` names H and no height. */
+export function soleOutputFloor(at: BuildAt): number {
+  return soleFloor(pqAt("soleOutputFloor", at));
 }
