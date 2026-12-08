@@ -269,7 +269,7 @@ export class Scanner {
     // When enabled, DON'T trust the indexer's decoded outputs, bind them to consensus.
     if (this.verifyInclusion) info = await verifyTx(this.proofSources(), txid, info.height, info.outputs);
     // Off, the event takes the row's height (scan-events.ts), so a fee is read only when /tx places the transaction there.
-    else if (this.rawTxAt !== undefined && info.height === height && feeFromH(height, this.pqHeight)) info = { ...info, fee: await feeOfRaw(this.rawTxAt, txid) };
+    else if (this.rawTxAt !== undefined && info.height === Number(height) && feeFromH(info.height, this.pqHeight)) info = { ...info, fee: await feeOfRaw(this.rawTxAt, txid) };
     m?.answers.set(`tx:${key}`, info);
     return this.cached(key, info);
   }

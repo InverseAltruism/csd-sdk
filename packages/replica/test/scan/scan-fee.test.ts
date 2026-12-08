@@ -138,6 +138,13 @@ await at("verifyInclusion off: a row at H whose /tx answer says H - 1 carries no
   assert.throws(() => resolve(events, TIP, { pqHeight: H + 1 }), (e: unknown) => e instanceof FeeUnknownError && e.reason === "absent" && e.height === H + 1);
 });
 
+await at("verifyInclusion off: a row height written as a decimal string still carries the fee when /tx agrees", async () => {
+  const { s } = skewed({ [M]: String(H) as unknown as number }, H), { events } = await s.scan();
+  const m = events.find((e) => e.kind === "propose" && e.id === M)!;
+  assert.equal(m.height, H);
+  assert.equal(m.fee, "25998999", "the row's height read as the event reads it");
+});
+
 await at("the feed rows carry the fee as the full pull does", async () => {
   let tip = H + 1;
   const paths: string[] = [], n = nodeOf();

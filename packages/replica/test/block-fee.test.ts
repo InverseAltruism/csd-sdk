@@ -73,7 +73,7 @@ console.log("from H:");
   const forged = await read({ ...two.answers, [`/tx/${second.prev_txid}`]: cap.answers["/tx/0x3e1a1d3213061f10e34718b2d9347c4927a922742ba1ac6daca3225a8fc4f340"]! }, EV);
   ok("the node serves another transaction for it: AUTHOR_UNBOUND, the code of a source read apart from the block", forged.code === "AUTHOR_UNBOUND", String(forged.code));
   const twice = validAtH(EV, member2((t) => { t.inputs.push({ ...t.inputs[0]! }); }));
-  ok("a member whose two inputs spend one outpoint: SOURCE_MALFORMED, its coin never counted twice", (await read(twice.answers, EV)).code === "SOURCE_MALFORMED");
+  ok("a member whose two inputs spend one outpoint: SOURCE_MALFORMED, its coin summed once at most", (await read(twice.answers, EV)).code === "SOURCE_MALFORMED");
   const out = validAtH(EV, member2((t) => { t.inputs.push({ ...second, vout: 7 }); }));
   ok("a member that spends an output its source does not hold: SOURCE_MALFORMED", (await read(out.answers, EV)).code === "SOURCE_MALFORMED");
 }
