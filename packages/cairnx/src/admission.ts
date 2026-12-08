@@ -9,7 +9,7 @@ import { offerEnvelopeRefusal } from "./resolve/market.js";
 
 /** Fields of the merkle-proven Propose: its app domain and expires_epoch, its inclusion height, its author
  *  (csd-crypto authorOf) and its fee, the values of the coins its inputs spend, each proven from its source
- *  transaction, less its outputs (feeOfTx). A client that cannot prove every input's value gives no fee: from H such an
+ *  transaction, less its outputs (feeFromSources). A client that cannot prove every input's value gives no fee: from H such an
  *  offer is refused, as resolve() decides nothing on its record. */
 export interface ProvenOfferTx { domain: string; height: number; expiresEpoch: number | bigint; seller: string; fee?: string }
 

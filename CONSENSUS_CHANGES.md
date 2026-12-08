@@ -64,21 +64,25 @@ change adds a feature the audit fuel does not exercise, extend the fuel first (s
 Gate file: [`docs/gates/v2.10.md`](docs/gates/v2.10.md) (its rollout lists the readers and callers below).
 
 - The events rule carries the fee a reader binds (CONVENTION §33.4, §33.7): `eventOfTx` takes an optional `fee` and
-  `blockEvents` an optional fee per member, and the new `feeOfTx(tx, spent)` is the fee of §33.4, the values of the
-  coins the inputs spend, one per input, less the outputs. Without a fee the rule's functions set none, so every event
-  built without one is as before: `events.json`'s earlier 65 cases are unchanged and the recorded blocks still give
-  the corpus. The Python reference implements both from the section text; `events.json` gains 26 cases (11
-  transaction, 2 block, 13 fee), and `conformance/events-crosslang.mjs` agrees on all 103.
-- cairnx-replica gives each event its fee from H, proved from the source transaction of every input: block reads
-  (`BoundBlock.fees`) and the Scanner when it has `rawTxAt`, with `verifyInclusion` on or off. Below H and while H is
+  `blockEvents` an optional fee per member, the new `feeOfTx(tx, spent)` is the fee of §33.4, the values of the
+  coins the inputs spend, one per input, less the outputs, and the new `feeFromSources(tx, sources)` binds those
+  values to the source transactions (each under its recomputed txid, the coin at the input's output index; a coinbase
+  input, an outpoint two inputs spend, a missing source or output refused). Without a fee the rule's functions set
+  none, so every event built without one is as before: `events.json`'s earlier 65 cases are unchanged and the
+  recorded blocks still give the corpus. The Python reference implements all three from the section text;
+  `events.json` gains 43 cases (11 transaction, 5 block, 13 fee, 14 sources), and
+  `conformance/events-crosslang.mjs` agrees on all 120.
+- cairnx-replica gives each event its fee from H, proved from the source transaction of every input by
+  `feeFromSources`: block reads (`BoundBlock.fees`) and the Scanner when it has `rawTxAt`, with `verifyInclusion` on,
+  or off for a record whose `/tx` height is its row's. Below H and while H is
   null no fee is read and no event changes. This closes the limitation of the 0.2.14 entry below, that the replica gave
   no fee and so stopped at H; `dryRun` and `pinned` still give none, and a Scanner without `rawTxAt` gives none (from
   H resolve() then decides nothing on its records).
 - `provenOfferRefusal(rec, tx, opts?)` takes the offer's proven fee (`ProvenOfferTx.fee`) and H, and applies §42 with
   resolve()'s own verdict: a fee under `CONVENTION_MIN_FEE_PROPOSE` is refused, and from H so is an offer without one.
   With no fee and H null, every call today, the verdict is unchanged.
-- Not consensus: csd-client exports `readCappedText`, and cairnx-replica's open server relays node answers under
-  `DEFAULT_MAX_RESPONSE_BYTES` (32 MiB) where it took 16 MiB.
+- Not consensus: csd-client exports `readCappedText`, and cairnx-replica's open server relays node answers, and
+  `hostedBlocks` reads the front door's blocks, under `DEFAULT_MAX_RESPONSE_BYTES` (32 MiB) where they took 16 MiB.
 - The seal passes on this tree against cairnx-core 0.2.11 and against 2c934f5 (the tree before this change, compared
   including `code`): `node scripts/seal-differential.mjs cairnx-core-0.2.11 2c934f5`, each baseline bound to npm,
   step (a) 104 cases, (c) the corpus at 795 heights, (d) 20,000 sequences, the dense walk 0 tips differing, the held
