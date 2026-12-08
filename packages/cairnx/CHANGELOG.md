@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.2.15 (unreleased)
+
+- The events rule carries the fee a reader binds (CONVENTION §33.4, §33.7): `eventOfTx(t, height, author, rule?, fee?)`
+  and `blockEvents(height, txs, sofar, authors, rule?, fees?)` put the given fee on the event and set none without one,
+  so every event built without a fee is as before; a fee given that is not a decimal u64, or a fee list that does not
+  hold one entry per member, is refused. The new `feeOfTx(tx, spent)` is the fee of §33.4: the values of the coins the
+  inputs spend, one per input as the reader proved them, less the outputs, as a decimal string; it refuses a list of
+  another length, a value outside u64, inputs over 2^64 - 1 in sum and outputs over the inputs. The Python reference
+  implements both; `test/vectors/events.json` gains 11 transaction cases, 2 block cases and its `fee` list (13 cases).
+- `provenOfferRefusal(rec, tx, opts?)` takes the offer's proven fee (`ProvenOfferTx.fee`, a decimal string) and H
+  (`opts.pqHeight`, csd-codec `PQ_HEIGHT` when omitted) and applies §42 to the offer's Propose as resolve() does: a fee
+  under `CONVENTION_MIN_FEE_PROPOSE`, or one that is not a decimal u64, is refused, and from H so is an offer without a
+  fee. With no fee given and H null, which is every call today, the verdict is unchanged.
+- `isFee`, the form of a fee (§42), is exported; resolve() and the events rule both take it.
+
 ## 0.2.14 (unreleased)
 
 - The convention's minimum fee at every height (CONVENTION §42, `docs/gates/v2.10.md`): a record whose transaction paid

@@ -59,6 +59,31 @@ change adds a feature the audit fuel does not exercise, extend the fuel first (s
 
 ## History
 
+## cairnx-core 0.2.15, csd-client 0.1.25, cairnx-replica 0.2.7, with csd-light 0.1.32 and cairnx-api 1.0.5 on the new pins (2026-12-08, Plan 94 wave 6; unreleased; no event and no replay changes while H is null) - the readers' fee, and the offer's fee in the admission check
+
+Gate file: [`docs/gates/v2.10.md`](docs/gates/v2.10.md) (its rollout lists the readers and callers below).
+
+- The events rule carries the fee a reader binds (CONVENTION §33.4, §33.7): `eventOfTx` takes an optional `fee` and
+  `blockEvents` an optional fee per member, and the new `feeOfTx(tx, spent)` is the fee of §33.4, the values of the
+  coins the inputs spend, one per input, less the outputs. Without a fee the rule's functions set none, so every event
+  built without one is as before: `events.json`'s earlier 65 cases are unchanged and the recorded blocks still give
+  the corpus. The Python reference implements both from the section text; `events.json` gains 26 cases (11
+  transaction, 2 block, 13 fee), and `conformance/events-crosslang.mjs` agrees on all 103.
+- cairnx-replica gives each event its fee from H, proved from the source transaction of every input: block reads
+  (`BoundBlock.fees`) and the Scanner when it has `rawTxAt`, with `verifyInclusion` on or off. Below H and while H is
+  null no fee is read and no event changes. This closes the limitation of the 0.2.14 entry below, that the replica gave
+  no fee and so stopped at H; `dryRun` and `pinned` still give none, and a Scanner without `rawTxAt` gives none (from
+  H resolve() then decides nothing on its records).
+- `provenOfferRefusal(rec, tx, opts?)` takes the offer's proven fee (`ProvenOfferTx.fee`) and H, and applies §42 with
+  resolve()'s own verdict: a fee under `CONVENTION_MIN_FEE_PROPOSE` is refused, and from H so is an offer without one.
+  With no fee and H null, every call today, the verdict is unchanged.
+- Not consensus: csd-client exports `readCappedText`, and cairnx-replica's open server relays node answers under
+  `DEFAULT_MAX_RESPONSE_BYTES` (32 MiB) where it took 16 MiB.
+- The seal passes on this tree against cairnx-core 0.2.11 and against 2c934f5 (the tree before this change, compared
+  including `code`): `node scripts/seal-differential.mjs cairnx-core-0.2.11 2c934f5`, each baseline bound to npm,
+  step (a) 104 cases, (c) the corpus at 795 heights, (d) 20,000 sequences, the dense walk 0 tips differing, the held
+  context 26,313 inputs and 0 failed, and test:crosslang green. Its pin of `events.json` moves with the file.
+
 ## csd-codec 0.1.22, csd-tx 0.1.28, csd-client 0.1.24, csd-slh 0.1.1, with csd-crypto 0.1.25, csd-light 0.1.31 and csd-siwc 0.1.26 on the new pins (2026-12-07, Plan 94 S1f; unreleased; no byte of any builder changes while H is null) - the builders under the rules from H
 
 What csd-tx builds for a block at or above the node's post-quantum height H (upstream's rules at `f4a47b3`,
@@ -109,7 +134,7 @@ Gate file: [`docs/gates/v2.10.md`](docs/gates/v2.10.md).
   other input, none of which carries a fee, it passes against cairnx-core 0.2.11 and against b5cf860 (the tree before
   this change, compared including `code`).
 - cairnx-api and cairnx-replica take the new core; neither gives a fee yet, so from H, once named, the replica's replay
-  stops until it proves fees there.
+  stops until it proves fees there. (Closed for the block reads and the Scanner with `rawTxAt` by cairnx-replica 0.2.7, above.)
 
 ## csd-light 0.1.30, csd-vectors 0.1.19 (2026-12-07, Plan 94; unreleased; the fold's answer changes only where a key record's transaction appears a second time; dormant while K is null) - a key record counts at its first appearance
 
