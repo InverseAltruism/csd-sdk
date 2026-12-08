@@ -4,8 +4,8 @@
 // is logged with what it asked of fetch.
 import { readFileSync } from "node:fs";
 import { CAIRNX_EVENT_RULE, stateHash } from "@inversealtruism/cairnx-core";
-import { headerHash } from "@inversealtruism/csd-codec";
-import { rpcHeaderToHeader } from "@inversealtruism/csd-client";
+import { headerHash, hx, merkleRoot, sigTreeRoot, txid, u64 } from "@inversealtruism/csd-codec";
+import { rpcHeaderToHeader, rpcTxToTx } from "@inversealtruism/csd-client";
 import { nodeBlocks } from "../src/browser.js";
 import { memoryStore, replicaLoop, type Loop, type StepContext } from "../src/index.js";
 import { pinned } from "./core-files.js";
@@ -39,6 +39,24 @@ export function node(s: Served) {
     return r;
   };
   return { f, log, reads: (p: RegExp) => log.filter((l) => p.test(l.path)).length };
+}
+
+// A block of the capture made into one valid at H: `f` edits it, then its coinbase takes the layout of H (the height,
+// the version byte 1, the signature root of the other transactions), every txid, the merkle root, the header's version
+// (2) and its hash are recomputed, so that it binds with H at its height.
+export function validAtH(height: number, f?: (b: Block) => void): { answers: Answers; ids: string[] } {
+  let ids: string[] = [];
+  const answers = edit(cap.answers, height, (b) => {
+    f?.(b);
+    const root = sigTreeRoot(b.txs.map((t) => rpcTxToTx(t)));
+    b.txs[0]!.inputs[0]!.script_sig = hx(u64(height)) + "01" + root.slice(2);
+    for (const t of b.txs) t.txid = txid(rpcTxToTx(t));
+    ids = b.txs.map((t) => t.txid);
+    b.header.version = 2;
+    b.header.merkle = merkleRoot(ids);
+    b.hash = headerHash(rpcHeaderToHeader(b.header as never));
+  });
+  return { answers, ids };
 }
 
 /** The capture with every block from `fork` up mined again: another nonce, so another hash, linked to the block

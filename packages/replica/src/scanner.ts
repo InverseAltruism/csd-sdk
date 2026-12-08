@@ -37,7 +37,7 @@ import { either, waitMaxOf, waitingOut } from "./http.js";
 import { KEPT_REFRESH_SCANS, MAX_KEPT_EVENTS, eventsOf, fullPullOrder, keptFrom, type Block, type ChainPos, type Kept } from "./kept.js";
 import { attestEvent, proposeEvent } from "./scan-events.js";
 import { feedFieldsOk, feedOrd, reqOrd, txAnswerOf, type RawAttest, type RawProposal, type TxAnswer } from "./scan-rows.js";
-import { verifyTx, type MerkleProofAnswer, type ProofSources, type TxInfo } from "./scan-tx.js";
+import { feeFromH, feeOfRaw, verifyTx, type MerkleProofAnswer, type ProofSources, type TxInfo } from "./scan-tx.js";
 
 // Bound a cache without the "full .clear() → refetch EVERYTHING next pass" cliff: when it
 // crosses `cap`, evict the OLDEST insertion-order entries down to 90% of cap (Map preserves insertion
@@ -70,6 +70,9 @@ export interface ScanOptions {
   // outputs to the txid; the indexer's decoded /tx outputs are otherwise unbound). Required when
   // verifyInclusion is true. Wire it to an indexer raw-tx endpoint (deserialize), see header note.
   // A u64 past 2^53 (an expires_epoch) must arrive as an exact bigint, or the recompute fails the scan.
+  // From H (pqHeight), with the flag on or off, each record's fee is proven with it: the record's raw tx and the source
+  // tx of every input, each recomputed to its txid (CONVENTION section 42). A source it cannot give fails the scan.
+  // Without it a record from H carries no fee, and resolve() decides nothing on it (FeeUnknownError "absent").
   rawTxAt?: (txid: string) => Promise<Tx>;
   // Merkle proof fetch by txid: { block_height, pos, merkle[], merkle_root }. Defaults to the
   // indexer's /tx/:id/merkle-proof. Override for tests / a second source.
@@ -83,7 +86,8 @@ export interface ScanOptions {
   confDepth?: number;
   // H, the fork height from which a record whose input 0 has the new form's shape is the coin owner's without its
   // signature read (csd-crypto recordAuthor), with verifyInclusion on. Any other input 0 needs the owner's 99-byte
-  // signature at every height. Omitted, csd-codec PQ_HEIGHT; null while no height is named. A height above 0.
+  // signature at every height. From H a record's fee is proven (rawTxAt); below it no fee is read. Omitted, csd-codec
+  // PQ_HEIGHT; null while no height is named. A height above 0.
   pqHeight?: number | null;
   // The longest Retry-After (ms) a 429 or 503 is waited out before the same request goes again (http.ts waitingOut);
   // a full pull then keeps what it read across a stop (scan()). A whole number from 0 to 300,000, else
@@ -263,6 +267,7 @@ export class Scanner {
     let info: TxInfo = txAnswerOf(await this.getJson<TxAnswer>(`/tx/${txid}`));
     // When enabled, DON'T trust the indexer's decoded outputs, bind them to consensus.
     if (this.verifyInclusion) info = await verifyTx(this.proofSources(), txid, info.height, info.outputs);
+    else if (this.rawTxAt !== undefined && feeFromH(info.height, this.pqHeight)) info = { ...info, fee: await feeOfRaw(this.rawTxAt, txid) };
     m?.answers.set(`tx:${key}`, info);
     return this.cached(key, info);
   }

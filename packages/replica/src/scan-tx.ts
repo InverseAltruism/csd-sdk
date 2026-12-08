@@ -1,9 +1,10 @@
-// The Scanner's transaction and proof reading with verifyInclusion on: a transaction's outputs, author and place bound to
-// the node's raw body and to a header's merkle root, at a depth the indexer does not supply (scanner.ts header, rules
-// (1) to (3)). Every failure throws; nothing here caches.
+// The Scanner's transaction and proof reading: with verifyInclusion on, a transaction's outputs, author and place bound
+// to the node's raw body and to a header's merkle root, at a depth the indexer does not supply (scanner.ts header, rules
+// (1) to (3)); from H, with rawTxAt, its fee bound to the coins its inputs spend (CONVENTION section 42). Every failure
+// throws; nothing here caches.
 import { isCoinbaseInput, verifyMerkleProof, txid as codecTxid, type App, type Tx } from "@inversealtruism/csd-codec";
 import { recordAuthor } from "@inversealtruism/csd-crypto";
-import { isIndex } from "@inversealtruism/cairnx-core";
+import { feeOfTx, isIndex } from "@inversealtruism/cairnx-core";
 import { SourceError } from "./errors.js";
 
 // The 0x-addr a raw scriptPubkey pays (codec form: 40 hex, 0x optional), else null.
@@ -12,8 +13,41 @@ export const addrOfScriptPubkey = (spk: unknown): string | null => {
   return /^[0-9a-f]{40}$/.test(a) ? "0x" + a : null;
 };
 
-/** `body` is set only with verifyInclusion on: the node's txid-bound app payload and the author of its raw tx. */
-export interface TxInfo { pos: number; height: number; outputs: { addr: string; value: number }[]; body?: { app: App; signer: string } }
+/** `body` is set only with verifyInclusion on: the node's txid-bound app payload and the author of its raw tx. `fee` is
+ *  set from H only, and only when the Scanner has rawTxAt (feeFromH). */
+export interface TxInfo { pos: number; height: number; outputs: { addr: string; value: number }[]; body?: { app: App; signer: string }; fee?: string }
+
+/** Whether a record at `height` carries a fee the Scanner proves: from H, H being ScanOptions.pqHeight. Below H the node
+ *  refused every record under the convention's minimum, so a record there needs none (CONVENTION section 42). */
+export const feeFromH = (height: number, pqHeight: number | null): boolean => pqHeight !== null && height >= pqHeight;
+
+/** The raw transaction `txid` names, read with rawTxAt and bound by its recomputed txid. */
+async function rawTxOf(rawTxAt: (txid: string) => Promise<Tx>, txid: string, what: string): Promise<Tx> {
+  const tx = await rawTxAt(txid);
+  if (codecTxid(tx).toLowerCase() !== txid.toLowerCase()) throw new Error(`F4: ${what} ${txid} recomputes to a different txid (forged body)`);
+  return tx;
+}
+
+/** The fee of `rawTx` (cairnx-core feeOfTx): the value of the coin each input spends, read from its source transaction
+ *  once that recomputes to the input's prevTxid (`known` holds sources already read), less the outputs. A source that
+ *  cannot be read or bound, a coin it does not hold, or a coinbase input throws: the record is left for a later scan,
+ *  never given a fee from part of its inputs. */
+export async function provenFee(rawTxAt: (txid: string) => Promise<Tx>, txid: string, rawTx: Tx, known: ReadonlyMap<string, Tx> = new Map()): Promise<string> {
+  const values: (number | bigint)[] = [];
+  for (const [i, input] of rawTx.inputs.entries()) {
+    if (isCoinbaseInput(input)) throw new Error(`F4: tx ${txid} input ${i} is a coinbase input`);
+    const id = input.prevTxid.toLowerCase(), source = known.get(id) ?? (await rawTxOf(rawTxAt, id, `source tx of ${txid}:`));
+    const coin = source.outputs[input.vout];
+    if (coin === undefined) throw new Error(`F4: tx ${txid} input ${i} spends output ${input.vout} of ${id}, which it does not hold`);
+    values.push(coin.value);
+  }
+  return feeOfTx(rawTx, values);
+}
+
+/** With verifyInclusion off and rawTxAt given: the fee of `txid`, its raw body bound by its recomputed txid. */
+export async function feeOfRaw(rawTxAt: (txid: string) => Promise<Tx>, txid: string): Promise<string> {
+  return provenFee(rawTxAt, txid, await rawTxOf(rawTxAt, txid, "raw tx for"));
+}
 
 /** A merkle proof as csd-indexer's /tx/:id/merkle-proof answers it. */
 export interface MerkleProofAnswer { block_height: number; pos: number; merkle: string[]; merkle_root: string }
@@ -97,5 +131,7 @@ export async function verifyTx(s: ProofSources, txid: string, height: number, in
   const fp = (os: { addr: string; value: number }[]) => os.map((o) => `${o.addr}:${o.value}`).sort().join(",");
   if (fp(indexerOutputs) !== fp(outputs))
     console.warn(`F4: indexer decode for ${txid} differs from the consensus-bound outputs (indexer=${indexerOutputs.length} verified=${outputs.length}). Using verified outputs; the indexer is lying or buggy`);
-  return { pos: proof.pos, height: proof.block_height, outputs, body: { app: rawTx.app, signer } };
+  const info: TxInfo = { pos: proof.pos, height: proof.block_height, outputs, body: { app: rawTx.app, signer } };
+  if (!feeFromH(proof.block_height, s.pqHeight)) return info;
+  return { ...info, fee: await provenFee(s.rawTxAt, txid, rawTx, source === null ? undefined : new Map([[in0!.prevTxid.toLowerCase(), source]])) };
 }

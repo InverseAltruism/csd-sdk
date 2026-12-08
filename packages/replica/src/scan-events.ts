@@ -1,5 +1,5 @@
-// The Scanner's one event-construction boundary: an indexer row and its transaction (scan-tx.ts TxInfo) as the event
-// resolve() replays, for the full pull and the feed rows alike. `verify` is ScanOptions.verifyInclusion: off, the row's
+// The Scanner's one event-construction boundary: an indexer row and its transaction (scan-tx.ts TxInfo, with its fee
+// from H) as the event resolve() replays, for the full pull and the feed rows alike. `verify` is ScanOptions.verifyInclusion: off, the row's
 // fields; on, the node body's, which every row field must equal (scanner.ts header, rules (2) and (3)).
 import { DOMAIN, paidToFromOutputs, type AttestEvent, type ProposeEvent } from "@inversealtruism/cairnx-core";
 import { attestFields, proposalFields, reqOrd, type RawAttest, type RawProposal } from "./scan-rows.js";
@@ -55,6 +55,9 @@ function boundAttest(row: RawAttest, info: TxInfo, pid: string, txid: string, ve
   return sameAsRow("attestation", txid, fromRow, { attester: signer, score: app.score, confidence: app.confidence });
 }
 
+/** The event's fee field: the fee bound to its transaction from H (scan-tx.ts), none below H or without rawTxAt. */
+const feeOf = (info: TxInfo): { fee?: string } => (info.fee === undefined ? {} : { fee: info.fee });
+
 /** A proposal row and its transaction (tx()) as the event resolve() replays: one home for the full pull and the feed
  *  rows. */
 export function proposeEvent(p: RawProposal, info: TxInfo, verify: boolean): ProposeEvent {
@@ -63,6 +66,7 @@ export function proposeEvent(p: RawProposal, info: TxInfo, verify: boolean): Pro
   return {
     kind: "propose", id: pid, proposer, uri, payloadHash, expiresEpoch, height: eventHeight(p.height, info, "proposal height", pid, verify), pos: info.pos,
     paidTo: paidToFromOutputs(info.outputs), // protocol-fee outputs in the SAME tx (deploy/name-reg); single-sourced from cairnx-core
+    ...feeOf(info),
   };
 }
 
@@ -72,5 +76,6 @@ export function attestEvent(a: RawAttest, pid: string, at: TxInfo, verify: boole
   return {
     kind: "attest", txid: a.txid.toLowerCase(), proposalId: pid, attester, score, confidence,
     height: eventHeight(a.height, at, "attest height", String(a.txid).toLowerCase(), verify), pos: at.pos, paidTo: paidToFromOutputs(at.outputs),
+    ...feeOf(at),
   };
 }
