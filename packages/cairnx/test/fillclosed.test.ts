@@ -142,6 +142,24 @@ t("below H unchanged: a fee-less fill of a fee-less offer closes it, H named abo
   assert.equal(P(fill(fullPay), fcl, whole, ME, G), true);
 });
 
+t("H between the offer and the fill: each is judged at its own height", () => {
+  const HB = { pqHeight: H_OFF + 15 }, AF = String(CONVENTION_MIN_FEE_ATTEST);
+  assert.equal(P(fill(fullPay, H_OFF + 20, ME, { fee: AF }), fcl, whole, ME, G, HB), true);   // offer below H, no fee
+  assert.equal(P(fill(fullPay), fcl, whole, ME, G, HB), false);                               // fill from H, no fee
+  assert.equal(P(fill(fullPay), fcl, whole, ME, G, { pqHeight: G }), true);                   // H at the grant
+});
+
+t("below H and with H null, a fee given under the minimum closes nothing; the minimum closes", () => {
+  const PF = String(CONVENTION_MIN_FEE_PROPOSE), AF = String(CONVENTION_MIN_FEE_ATTEST);
+  const underFill = String(CONVENTION_MIN_FEE_ATTEST - 1n), underOffer = String(CONVENTION_MIN_FEE_PROPOSE - 1n);
+  for (const opts of [{ pqHeight: G + 100 }, { pqHeight: null }, {}]) {
+    assert.equal(P(fill(fullPay, H_OFF + 20, ME, { fee: underFill }), fcl, whole, ME, G, opts), false);         // the fill under
+    assert.equal(P(fill(fullPay, H_OFF + 20, ME, { fee: AF }), fcl, whole, ME, G, opts), true);                 // paired: at the minimum
+    assert.equal(P(fill(fullPay), fcl, { ...whole, fee: underOffer }, ME, G, opts), false);                     // the offer under
+    assert.equal(P(fill(fullPay), fcl, { ...whole, fee: PF }, ME, G, opts), true);                              // paired: at the minimum
+  }
+});
+
 t("a pqHeight resolve() refuses throws", () => {
   assert.throws(() => P(fill(fullPay), fcl, whole, ME, G, { pqHeight: 0 }));
 });

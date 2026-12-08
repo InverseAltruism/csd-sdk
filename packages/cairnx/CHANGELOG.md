@@ -21,9 +21,9 @@
   `feeFromSources` and `isFee` are pinned as root exports.
 - `myProvenFillClosedOffer(fill, fclaim, offerEv, me, grantHeight, opts?)` takes H (`opts.pqHeight`, csd-codec
   `PQ_HEIGHT` when omitted) and judges the fill's and the offer's proven fees (`fee`) as resolve() does (§42,
-  `feeVerdict`): a fill under `CONVENTION_MIN_FEE_ATTEST`, an offer under `CONVENTION_MIN_FEE_PROPOSE`, a fee that is not
-  a decimal u64, and from H a fill or offer without a fee close nothing, so the hold stays counted, as resolve() counts
-  it. Before, from H a buyer at the cap of three holds whose own fill paid 4,999,999 base units was counted one hold
+  `feeVerdict`), each at its own height, so an offer below H and its fill from H are each judged on their side: a
+  fill under `CONVENTION_MIN_FEE_ATTEST`, an offer under `CONVENTION_MIN_FEE_PROPOSE`, a fee that is not a decimal u64,
+  and from H a fill or offer without a fee close nothing, so the hold stays counted, as resolve() counts it. Before, from H a buyer at the cap of three holds whose own fill paid 4,999,999 base units was counted one hold
   short, while resolve() denied the next fclaim (`test/holdcount.test.ts`). A fill and an offer without a fee below H,
   every call today, are judged as before. It throws on a `pqHeight` resolve() refuses.
 
