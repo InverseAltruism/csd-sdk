@@ -1432,8 +1432,8 @@ arise.
 
 ### 33.7 Reference functions and vectors
 
-cairnx-core exports the rule as `eventOfTx`, `blockMembers`, `blockEvents`, `feeOfTx` and `CAIRNX_EVENT_RULE`;
-`conformance/cairnx_ref.py` implements the same four functions independently.
+cairnx-core exports the rule as `eventOfTx`, `blockMembers`, `blockEvents`, `feeOfTx`, `feeFromSources` and
+`CAIRNX_EVENT_RULE`; `conformance/cairnx_ref.py` implements the same five functions independently.
 
 - `eventOfTx(t, height, author, rule?, fee?)` maps one transaction (`{pos, txid, tx: {app, outputs}}`) to its event,
   or to null when it carries no app payload, lies below A, or is a `Propose` in another domain. The event carries
@@ -1447,9 +1447,14 @@ cairnx-core exports the rule as `eventOfTx`, `blockMembers`, `blockEvents`, `fee
   `authors[i]` the author of the i-th member and, when `fees` is given, `fees[i]` its fee (none where an entry is
   absent). It selects the members again, so a list of authors or fees one short is refused.
 - `feeOfTx(tx, spent)` returns the fee of §33.4 as a decimal string, `spent[i]` being the value of the coin input i
-  spends. It refuses a list that does not hold one value per input, a value outside u64, inputs whose values exceed
-  2^64 - 1 in sum, and outputs that exceed the inputs. A reader that cannot read the value of every input gives no
-  fee and does not call it (§42).
+  spends. It refuses a list that does not hold one value per input, a value outside u64 (in JavaScript, a number
+  above 2^53 - 1: pass a bigint), inputs whose values exceed 2^64 - 1 in sum, and outputs that exceed the inputs. A
+  reader that cannot read the value of every input gives no fee and does not call it (§42).
+- `feeFromSources(tx, sources)` is the fee a reader binds: `sources` are the transactions the inputs spend, in any
+  order, each taken under its recomputed txid, and the coin input i spends is output `vout` of the one whose txid is
+  its `prevTxid`. It refuses a coinbase input, an outpoint two inputs spend, an input whose source is not given, an
+  output index its source does not hold, and what `feeOfTx` refuses. A reader calls it with every source it read, and
+  never sums values itself.
 
 Each refuses (throws; `ValueError` in Python) input that is not a block of the chain or not in the forms of
 §33.4: positions that are not integers >= 0 in strictly increasing order, a transaction id repeated in a block, an
@@ -1464,14 +1469,16 @@ position, transaction id and app type of every listed transaction, the domain of
 id of every `Attest`; `blockEvents` checks in addition what `eventOfTx` checks of each member. Neither reads
 anything of a block below A.
 
-`test/vectors/events.json` holds the language-neutral vectors, `{format: 1, rule, tx, blocks, fee}`, one case per
+`test/vectors/events.json` holds the language-neutral vectors, `{format: 1, rule, tx, blocks, fee, sources}`, one case per
 line. A `tx` case gives `input` (`txid`, `height`, `pos`, `app`, `outputs`, field names as in csd-codec's `Tx`, u64
 values as decimal strings), `author`, optionally `fee`, and `expect`: the event, null, or `"error"`. A `blocks` case
-gives a sequence of blocks (`{height, txs}`), the authors by transaction id, optionally the fees by transaction id,
-and `expect`: the members' positions per block and the events of the whole sequence, or `{"error": i}` with i the
+gives a sequence of blocks (`{height, txs}`), the authors by transaction id, optionally the fees by transaction id
+or `feeLists`, the list passed as `fees` for each block as it stands, and `expect`: the members' positions per block and the events of the whole sequence, or `{"error": i}` with i the
 first block refused. The two sets carry across a case's blocks, a member whose author is not listed is given null,
 and with fees listed, a member whose fee is not listed is given none. A `fee` case gives a count of `inputs`, the
-`spent` values and the `outputs` values as decimal strings, and `expect`: the fee or `"error"`. A conformant reader reproduces every case, each
+`spent` values and the `outputs` values as decimal strings, and `expect`: the fee or `"error"`. A `sources` case gives
+`tx` and its `sources` as the bytes of transactions (hex, csd-codec `serialize`) and `expect`: the fee
+`feeFromSources` gives or `"error"`. A conformant reader reproduces every case, each
 event list as the bytes of §33.6.
 
 Feeds are not this rule's output. csd-indexer's chain-order feed of a domain's attestations includes attestations

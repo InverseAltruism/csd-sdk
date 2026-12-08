@@ -1174,6 +1174,29 @@ def fee_of_tx(n_inputs, outputs, spent):
     if total_out > total_in: raise ValueError("outputs above inputs")
     return str(total_in - total_out)
 
+# A transaction read from its bytes, its txid recomputed: the one Python reader of them, keyrecord_ref.py's.
+from keyrecord_ref import parse_tx
+
+def fee_from_sources(tx_hex, sources):
+    """§33.4, §42: fee_of_tx over the values of the coins the inputs of `tx_hex` spend, input i's being output vout of the
+    source (bytes as hex, in any order) whose recomputed txid is its prev_txid. Refused: a coinbase input, an outpoint
+    two inputs spend, an input whose source is not given, an output index the source does not hold, and what
+    fee_of_tx refuses."""
+    _, inputs, outputs, _ = parse_tx(tx_hex)
+    by_id = {}
+    for s in sources:
+        tid, _, values, _ = parse_tx(s)
+        by_id[tid] = values
+    seen, spent = set(), []
+    for prev, vout in inputs:
+        if prev == "0x" + "00" * 32 and vout == 0xFFFFFFFF: raise ValueError("a coinbase input spends no coin")
+        if (prev, vout) in seen: raise ValueError("an outpoint two inputs spend")
+        seen.add((prev, vout))
+        if prev not in by_id: raise ValueError("no source given for an input")
+        if vout >= len(by_id[prev]): raise ValueError("an output index the source does not hold")
+        spent.append(by_id[prev][vout])
+    return fee_of_tx(len(inputs), [{"value": v} for v in outputs], spent)
+
 def event_of_tx(t, height, author, rule, fee=_NO_FEE):
     domain, activation = _rule_of(rule)
     height, pos = _index(height, "height"), _index(t.get("pos"), "pos")
@@ -1258,12 +1281,16 @@ def _vector_tx(t):
             "outputs": [dict(o, value=num(o.get("value"))) for o in t.get("outputs", [])]}
 
 def _events_job(job):
-    out_tx, out_blocks, out_fee = [], [], []
+    out_tx, out_blocks, out_fee, out_sources = [], [], [], []
     num = lambda v: int(v) if isinstance(v, str) and re.fullmatch(r"-?[0-9]+", v) else v
     for c in job.get("fee", []):
         try: r = fee_of_tx(c["inputs"], [{"value": num(v)} for v in c["outputs"]], [num(v) for v in c["spent"]])
         except ValueError: r = "error"
         out_fee.append(canonical_json(r))
+    for c in job.get("sources", []):
+        try: r = fee_from_sources(c["tx"], c["sources"])
+        except ValueError: r = "error"
+        out_sources.append(canonical_json(r))
     for c in job["tx"]:
         try: r = event_of_tx(_vector_tx(c["input"]), c["input"]["height"], c["author"], c.get("rule", job["rule"]), c.get("fee", _NO_FEE))
         except ValueError: r = "error"
@@ -1274,7 +1301,7 @@ def _events_job(job):
             txs = [_vector_tx(t) for t in b["txs"]]
             try:
                 ms = block_members(b["height"], txs, event_ids, propose_ids, c.get("rule", job["rule"]))
-                fees = None if "fees" not in c else [c["fees"].get(t["txid"], _NO_FEE) for _, t in ms]
+                fees = c["feeLists"][i] if "feeLists" in c else None if "fees" not in c else [c["fees"].get(t["txid"], _NO_FEE) for _, t in ms]
                 evs = block_events(b["height"], txs, event_ids, propose_ids, [c["authors"].get(t["txid"]) for _, t in ms], c.get("rule", job["rule"]), fees)
             except ValueError:
                 r = {"error": i}
@@ -1285,7 +1312,7 @@ def _events_job(job):
                 if e["kind"] == "propose": propose_ids.add(e["id"])
                 events.append(e)
         out_blocks.append(canonical_json(r if r is not None else {"members": members, "events": events}))
-    return {"tx": out_tx, "blocks": out_blocks, "fee": out_fee}
+    return {"tx": out_tx, "blocks": out_blocks, "fee": out_fee, "sources": out_sources}
 
 # ── CONVENTION §34: the state hash and the events hash, written from the section text ───────────────────────────────
 # Hex crosses the boundary as 0x and lowercase only (the forms of §33.4); every refusal is a ValueError.

@@ -52,10 +52,12 @@ for (const [name, fn] of [["resolveNameIn", resolveNameIn], ["nameView", nameVie
 // The core's version and its gate table: the resolver hands the version to cairnx-api, the replica compares tables.
 assert.equal(typeof CAIRNX_CORE_VERSION, "string", "CAIRNX_CORE_VERSION is a root export");
 assert.ok(Object.isFrozen(GATE_HEIGHTS), "GATE_HEIGHTS is a root export");
+// The fee of §42 a reader binds: cairnx-replica and the admission check's callers read them from the root.
+for (const name of ["feeOfTx", "feeFromSources", "isFee"] as const) assert.equal(typeof root[name], "function", `${name} is a root export`);
 const names = ["fillEndorsement", "offerFillTooLate", "FCLAIM_MAX_HOLD_SPAN", "eventOfTx", "blockMembers", "blockEvents", "CAIRNX_EVENT_RULE", "applyOrder", "eventId",
   "stateHash", "eventsHashStep", "eventsHash", "EVENTS_HASH_START", "FINAL_DEPTH", "REASON_CODES", "REASON_CODE_OUTCOME", "CAP_CODES", "ReasonCode", "AppliedCode",
   "RefusalCode", "RecordCode", "explainRecord", "RecordError", "resolveNameIn", "nameView", "ResolvedName", "NameView", "NameViewState",
-  "CAIRNX_CORE_VERSION", "GATE_HEIGHTS", "GateName"];
+  "CAIRNX_CORE_VERSION", "GATE_HEIGHTS", "GateName", "feeOfTx", "feeFromSources", "isFee"];
 for (const name of names) assert.ok(new RegExp(`\\b${name}\\b`).test(dts), `dist/index.d.ts must export ${name}`);
 
 // The replay's private store and its check mode stay internal: resolve() is the root export's only resolver.
@@ -65,4 +67,4 @@ for (const name of ["replay", "createStore", "createContext"]) {
   assert.ok(!new RegExp(`declare (function|const) ${name}\\b`).test(dts), `dist/index.d.ts declares no ${name}`);
 }
 
-console.log(`cairnx-core export surface: ${10 + 4 + 2 + 5 + 2 + 2 + names.length + 7} passed (CONF_TOKEN_FILL, fillEndorsement, offerFillTooLate, FCLAIM_MAX_HOLD_SPAN, the §33 rule's four names and its applyOrder and eventId, the §34 hashes' four, the §40 codes' nine, the §35.4 forward resolution's five, the version and the gate table pinned in src and dist .d.ts; replay, createStore and createContext absent)`);
+console.log(`cairnx-core export surface: ${10 + 4 + 2 + 5 + 2 + 2 + 3 + names.length + 7} passed (CONF_TOKEN_FILL, fillEndorsement, offerFillTooLate, FCLAIM_MAX_HOLD_SPAN, the §33 rule's four names and its applyOrder and eventId, the §34 hashes' four, the §40 codes' nine, the §35.4 forward resolution's five, the version and the gate table, the §42 fee's three pinned in src and dist .d.ts; replay, createStore and createContext absent)`);

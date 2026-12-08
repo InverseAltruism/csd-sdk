@@ -45,7 +45,8 @@ this directory, only the JS implementation existed, so the contract was asserted
   sha256(JS) == `replay-hashes.json` at every pinned height.
 - **`events-crosslang.mjs`:** the rule from a block to events (CONVENTION section 33): every case of
   `packages/cairnx/test/vectors/events.json` through the JS rule and `cairnx_ref.py`'s `event_of_tx`,
-  `block_members` and `block_events`, byte-identical to the recorded result. `gen-events-vectors.mjs` writes the
+  `block_members`, `block_events`, `fee_of_tx` and `fee_from_sources` (which reads transactions from their bytes with
+  `keyrecord_ref.py`'s `parse_tx`), byte-identical to the recorded result. `gen-events-vectors.mjs` writes the
   file after checking each case's hand-written facts; `events-run.mjs` is the case runner both share. It also runs
   the recorded blocks of `packages/cairnx/test/fixtures/events-blocks.json` through both and requires the events to
   be the pinned replay corpus sorted into the order of section 33.3 (height, then Proposes by position, then Attests

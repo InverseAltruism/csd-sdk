@@ -319,7 +319,7 @@ const tx = buildPropose({ domain: DOMAIN, uri: built.uri, payloadHash: built.pay
 // owner of the coin the first input spends, read from its source tx. csd-light's bindBlockTxs checks a block's txs against a verified header.
 // The fee is an input too (CONVENTION §42): give each event its exact `fee`, or none, which resolve() takes only below
 // H, the fork height ({ pqHeight }, csd-codec PQ_HEIGHT by default). A fee it cannot take throws FeeUnknownError.
-// feeOfTx(tx, spent) computes it from the value of the coin each input spends, read from its source tx; pass it as
+// feeFromSources(tx, sources) computes it from the source tx of each input, bound by its recomputed txid; pass it as
 // eventOfTx's fifth argument or as blockEvents' `fees`, one per member. provenOfferRefusal(rec, tx, { pqHeight })
 // applies the same rule to an offer before a fill, on `tx.fee`.
 const state = resolve(events, tipHeight);

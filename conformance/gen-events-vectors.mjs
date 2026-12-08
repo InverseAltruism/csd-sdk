@@ -4,8 +4,9 @@
 // file against the Python reference. Rewrites the whole file, one case per line.
 // Run: node conformance/gen-events-vectors.mjs (after building packages/cairnx).
 import { writeFileSync } from "node:fs";
+import { hx, serialize, txid as codecTxid } from "../packages/codec/dist/index.js";
 import * as rule from "../packages/cairnx/dist/index.js";
-import { runBlockCase, runFeeCase, runTxCase } from "./events-run.mjs";
+import { runBlockCase, runFeeCase, runSourcesCase, runTxCase } from "./events-run.mjs";
 
 const { canonicalJson } = rule;
 const RULE = { domain: "cairnx:v1", activationHeight: 29_860 };
@@ -81,7 +82,8 @@ t("tx-rule-bad-height", at(H, 1, prop()), AU, "error", { domain: "cairnx:v1", ac
 const B = [];
 const authorsOf = (blocks, except = []) => Object.fromEntries(blocks.flatMap((b) => b.txs)
   .filter((x) => x.app.type !== "None" && !except.includes(x.txid)).map((x) => [x.txid, AU]));
-const b = (name, blocks, want, { r, except, fees } = {}) => B.push({ name, ...(r ? { rule: r } : {}), blocks, authors: authorsOf(blocks, except), ...(fees ? { fees } : {}), want });
+const b = (name, blocks, want, { r, except, fees, feeLists } = {}) =>
+  B.push({ name, ...(r ? { rule: r } : {}), blocks, authors: authorsOf(blocks, except), ...(fees ? { fees } : {}), ...(feeLists ? { feeLists } : {}), want });
 const blk = (height, txs) => ({ height, txs });
 const copy = (x, pos) => ({ ...x, pos });
 
@@ -151,6 +153,13 @@ tf("tx-fee-empty", at(H, 1, prop()), "", "error");
     { fees: { [p.txid]: "25000000", [a.txid]: "5000000", ["0x" + "99".repeat(32)]: "1" } });
 }
 { const p = tx(1, prop()); b("blk-fees-malformed", [blk(H, [cb(), p])], { error: 0 }, { fees: { [p.txid]: "1.5" } }); }
+// the fee list as a reader passes it, one entry per member: a list of another length is refused
+{
+  const p = tx(1, prop()), a = tx(2, att(p.txid)), two = [blk(H, [cb(), p, a])];
+  b("blk-fee-list", two, { members: [[1, 2]], ids: [p.txid, a.txid], fees: ["25000000", "5000000"] }, { feeLists: [["25000000", "5000000"]] });
+  b("blk-fee-list-short", two, { error: 0 }, { feeLists: [["25000000"]] });
+  b("blk-fee-list-long", two, { error: 0 }, { feeLists: [["25000000", "5000000", "1"]] });
+}
 
 // feeOfTx: the inputs' values less the outputs', one value per input
 const F = [];
@@ -168,6 +177,37 @@ f("fee-spent-2p64", 1, ["18446744073709551616"], ["0"], "error");
 f("fee-spent-negative", 1, ["-1"], ["0"], "error");
 f("fee-inputs-sum-2p64", 2, ["18446744073709551615", "1"], ["1"], "error");
 f("fee-output-2p64", 1, ["5"], ["18446744073709551616"], "error");
+
+// feeFromSources: each input's coin is output vout of the source whose recomputed txid is its prevTxid. Transactions are
+// given as their bytes (hex); a source's first input carries a signature area, which its txid leaves out.
+const S = [];
+const txOf = (inputs, values, app = NONE) => ({ version: 1, locktime: 0, app,
+  inputs: inputs.map(([prevTxid, vout, scriptSig = "0x"]) => ({ prevTxid, vout, scriptSig })),
+  outputs: values.map((v, i) => ({ value: BigInt(v), scriptPubkey: i % 2 ? PB : PA })) });
+const bytes = (t) => hx(serialize(t));
+const src = (values) => txOf([[nid(), 0, "0x" + "cd".repeat(72)]], values);
+const sf = (name, spends, outputs, sources, want, app = { type: "Propose", domain: "cairnx:v1", payloadHash: HASH, uri: "{}", expiresEpoch: 5000n }) =>
+  S.push({ name, tx: bytes(txOf(spends, outputs, app)), sources: sources.map(bytes), want });
+{
+  const s1 = src([30_000_000, 7_000_000]), s2 = src([1_000_000]), id1 = codecTxid(s1), id2 = codecTxid(s2);
+  const CB = "0x" + "00".repeat(32), coinbase = txOf([[CB, 0xffffffff, "0x" + "0102"]], [5_000_000_000]), idc = codecTxid(coinbase);
+  const forged = { ...s1, outputs: s1.outputs.map((o) => ({ ...o, value: 60_000_000n })) };
+  const big = src(["18446744073709551615", "9007199254740993", "1"]), idb = codecTxid(big);
+  sf("src-output-index-1", [[id1, 1]], [2_000_000], [s1], "5000000");
+  sf("src-two-sources", [[id1, 0], [id2, 0]], [6_000_000], [s1, s2], "25000000");
+  sf("src-both-outputs-of-one-source", [[id1, 0], [id1, 1]], [12_000_000], [s1], "25000000");
+  sf("src-order-and-extra-sources", [[id2, 0], [id1, 1]], [3_000_000], [coinbase, s1, s2], "5000000");
+  sf("src-spends-a-coinbase-output", [[idc, 0]], [4_975_000_000], [coinbase], "25000000");
+  sf("src-value-above-2p53", [[idb, 1]], ["9007199254740992"], [big], "1");
+  sf("src-duplicate-outpoint", [[id1, 1], [id1, 1]], [2_000_000], [s1], "error");
+  sf("src-missing", [[id1, 1], [id2, 0]], [2_000_000], [s1], "error");
+  sf("src-forged", [[id1, 1]], [2_000_000], [forged], "error");
+  sf("src-output-index-outside", [[id1, 2]], [0], [s1], "error");
+  sf("src-coinbase-input", [[CB, 0xffffffff]], [0], [coinbase], "error");
+  sf("src-outputs-exceed", [[id1, 1]], [7_000_001], [s1], "error");
+  sf("src-inputs-sum-2p64", [[idb, 0], [idb, 2]], [0], [big], "error");
+  sf("src-no-inputs", [], [0], [], "0");
+}
 
 // ── check the facts, record the JS result ──
 const fails = [];
@@ -193,10 +233,15 @@ for (const c of F) {
   c.expect = runFeeCase(rule, c);
   if (!same(c.expect, c.want)) fails.push(`${c.name}: got ${canonicalJson(c.expect)}`);
 }
+for (const c of S) {
+  c.expect = runSourcesCase(rule, c);
+  if (!same(c.expect, c.want)) fails.push(`${c.name}: got ${canonicalJson(c.expect)}`);
+}
 if (fails.length) { for (const f of fails) console.error(`  FACT FAILED ${f}`); console.error(`\n${fails.length} fact(s) failed: events.json not written`); process.exit(1); }
 
 const line = ({ want: _w, ...c }) => JSON.stringify(c);
 const path = new URL("../packages/cairnx/test/vectors/events.json", import.meta.url);
 writeFileSync(path, `{"format":1,"rule":${JSON.stringify(RULE)},"generatedFrom":"shipping JS rule, conformance/gen-events-vectors.mjs",\n`
-  + `"tx":[\n${T.map(line).join(",\n")}\n],\n"blocks":[\n${B.map(line).join(",\n")}\n],\n"fee":[\n${F.map(line).join(",\n")}\n]}\n`);
-console.log(`wrote ${T.length} tx, ${B.length} blocks and ${F.length} fee vectors -> events.json (every hand-written fact held)`);
+  + `"tx":[\n${T.map(line).join(",\n")}\n],\n"blocks":[\n${B.map(line).join(",\n")}\n],\n"fee":[\n${F.map(line).join(",\n")}\n],\n`
+  + `"sources":[\n${S.map(line).join(",\n")}\n]}\n`);
+console.log(`wrote ${T.length} tx, ${B.length} blocks, ${F.length} fee and ${S.length} sources vectors -> events.json (every hand-written fact held)`);
