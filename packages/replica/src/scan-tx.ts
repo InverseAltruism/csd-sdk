@@ -4,8 +4,8 @@
 // throws; nothing here caches.
 import { isCoinbaseInput, verifyMerkleProof, txid as codecTxid, type App, type Tx } from "@inversealtruism/csd-codec";
 import { recordAuthor } from "@inversealtruism/csd-crypto";
-import { feeOfTx, isIndex } from "@inversealtruism/cairnx-core";
-import { SourceError } from "./errors.js";
+import { feeFromSources, isIndex } from "@inversealtruism/cairnx-core";
+import { SourceError, messageOf } from "./errors.js";
 
 // The 0x-addr a raw scriptPubkey pays (codec form: 40 hex, 0x optional), else null.
 export const addrOfScriptPubkey = (spk: unknown): string | null => {
@@ -28,20 +28,17 @@ async function rawTxOf(rawTxAt: (txid: string) => Promise<Tx>, txid: string, wha
   return tx;
 }
 
-/** The fee of `rawTx` (cairnx-core feeOfTx): the value of the coin each input spends, read from its source transaction
- *  once that recomputes to the input's prevTxid (`known` holds sources already read), less the outputs. A source that
- *  cannot be read or bound, a coin it does not hold, or a coinbase input throws: the record is left for a later scan,
- *  never given a fee from part of its inputs. */
+/** The fee of `rawTx` (cairnx-core feeFromSources) over the source transaction of every input it spends, each read once
+ *  with rawTxAt unless `known` holds it. A source that cannot be read, or that feeFromSources cannot bind (it does not
+ *  recompute to the input's prevTxid, it lacks the output spent), a coinbase input or an outpoint two inputs spend
+ *  throws: the record is left for a later scan, never given a fee from part of its inputs. */
 export async function provenFee(rawTxAt: (txid: string) => Promise<Tx>, txid: string, rawTx: Tx, known: ReadonlyMap<string, Tx> = new Map()): Promise<string> {
-  const values: (number | bigint)[] = [];
-  for (const [i, input] of rawTx.inputs.entries()) {
-    if (isCoinbaseInput(input)) throw new Error(`F4: tx ${txid} input ${i} is a coinbase input`);
-    const id = input.prevTxid.toLowerCase(), source = known.get(id) ?? (await rawTxOf(rawTxAt, id, `source tx of ${txid}:`));
-    const coin = source.outputs[input.vout];
-    if (coin === undefined) throw new Error(`F4: tx ${txid} input ${i} spends output ${input.vout} of ${id}, which it does not hold`);
-    values.push(coin.value);
+  const sources = new Map(known);
+  for (const input of rawTx.inputs) {
+    const id = input.prevTxid.toLowerCase();
+    if (!isCoinbaseInput(input) && !sources.has(id)) sources.set(id, await rawTxAt(id));
   }
-  return feeOfTx(rawTx, values);
+  try { return feeFromSources(rawTx, [...sources.values()]); } catch (e) { throw new Error(`F4: the fee of tx ${txid}: ${messageOf(e)}`); }
 }
 
 /** With verifyInclusion off and rawTxAt given: the fee of `txid`, its raw body bound by its recomputed txid. */

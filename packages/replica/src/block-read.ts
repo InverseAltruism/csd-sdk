@@ -5,10 +5,10 @@
 // first input must also carry that owner's 99-byte signature. The source transaction is the block answer's
 // `spent_tx` field when the answer carries one (P3; our hosted route does not serve it yet) and it hashes to the
 // spent id, else the session's /tx/:id. From H, the fee of each picked transaction is bound the same way (CONVENTION
-// section 42): the value of the coin every input spends, read from its source transaction once its txid is recomputed,
-// summed by cairnx-core feeOfTx; below H, and while H is null, no fee is read. A node's answers bypass every cache (http.ts), so a refusal is final at once;
+// section 42): the value of the coin every input spends, read from its source transaction and bound by cairnx-core
+// feeFromSources; below H, and while H is null, no fee is read. A node's answers bypass every cache (http.ts), so a refusal is final at once;
 // the hosted source's pages may come from an edge cache and are read again before a refusal (hosted-blocks.ts).
-import { blockEvents, blockMembers, feeOfTx, HASH_RE, type ChainEvent, type EventRule, type EventsSoFar } from "@inversealtruism/cairnx-core";
+import { blockEvents, blockMembers, feeFromSources, HASH_RE, type ChainEvent, type EventRule, type EventsSoFar } from "@inversealtruism/cairnx-core";
 import { PQ_HEIGHT, headerHash, isCoinbaseInput, isPqHeight, txid as codecTxid, type BlockHeader, type Tx } from "@inversealtruism/csd-codec";
 import { rpcHeaderToHeader, rpcTxToTx, type CsdClient, type RpcHeaderJson, type RpcTxJson } from "@inversealtruism/csd-client";
 import { recordAuthor } from "@inversealtruism/csd-crypto";
@@ -82,19 +82,17 @@ async function authorOfMember(c: CsdClient, t: BoundTx, memo: Map<string, Promis
   return author;
 }
 
-/** The fee of a picked transaction from H (CONVENTION section 42), each input's coin read from its source transaction;
- *  undefined below H and while H is null. A source the node does not serve, or that does not hash to its id, throws as
- *  for the author; a coin its source does not hold, or outputs over the inputs, is no block of the chain. */
+/** The fee of a picked transaction from H (CONVENTION section 42) by cairnx-core feeFromSources over the source
+ *  transaction of every input, each read once per bound block; undefined below H and while H is null. A source the
+ *  node does not serve, or that does not hash to its id, throws as for the author; what feeFromSources refuses (a
+ *  coinbase input, an outpoint two inputs spend, a coin its source does not hold, outputs over the inputs) is no block
+ *  of the chain. */
 async function feeOfMember(c: CsdClient, t: BoundTx, memo: Map<string, Promise<Tx>>, height: number, pqHeight: number | null): Promise<string | undefined> {
   if (pqHeight === null || height < pqHeight) return undefined;
-  const values: (number | bigint)[] = [];
-  for (const [i, input] of t.tx.inputs.entries()) {
-    if (isCoinbaseInput(input)) throw new SourceError("SOURCE_MALFORMED", `${t.txid}: input ${i} is a coinbase input`);
-    const id = input.prevTxid.toLowerCase(), coin = (await sourceOf(c, memo, id, i === 0 ? (t.json as { spent_tx?: unknown }).spent_tx : undefined)).outputs[input.vout];
-    if (coin === undefined) throw new SourceError("SOURCE_MALFORMED", `${t.txid}: input ${i} spends output ${input.vout} of ${id}, which it does not hold`);
-    values.push(coin.value);
-  }
-  return ruled(() => feeOfTx(t.tx, values));
+  const in0 = t.tx.inputs[0]?.prevTxid.toLowerCase(), sources: Tx[] = [];
+  for (const id of new Set(t.tx.inputs.filter((i) => !isCoinbaseInput(i)).map((i) => i.prevTxid.toLowerCase())))
+    sources.push(await sourceOf(c, memo, id, id === in0 ? (t.json as { spent_tx?: unknown }).spent_tx : undefined));
+  return ruled(() => feeFromSources(t.tx, sources));
 }
 
 // H is the caller's setting, so a value that is not a height is the caller's error, never the server's AUTHOR_UNBOUND.

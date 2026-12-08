@@ -71,8 +71,9 @@ export interface ScanOptions {
   // verifyInclusion is true. Wire it to an indexer raw-tx endpoint (deserialize), see header note.
   // A u64 past 2^53 (an expires_epoch) must arrive as an exact bigint, or the recompute fails the scan.
   // From H (pqHeight), with the flag on or off, each record's fee is proven with it: the record's raw tx and the source
-  // tx of every input, each recomputed to its txid (CONVENTION section 42). A source it cannot give fails the scan.
-  // Without it a record from H carries no fee, and resolve() decides nothing on it (FeeUnknownError "absent").
+  // tx of every input, each recomputed to its txid (CONVENTION section 42); with the flag off, only for a record whose
+  // /tx height is its row's. A source it cannot give fails the scan. Without it, or when the two heights differ, a
+  // record from H carries no fee, and resolve() decides nothing on it (FeeUnknownError "absent").
   rawTxAt?: (txid: string) => Promise<Tx>;
   // Merkle proof fetch by txid: { block_height, pos, merkle[], merkle_root }. Defaults to the
   // indexer's /tx/:id/merkle-proof. Override for tests / a second source.
@@ -267,7 +268,8 @@ export class Scanner {
     let info: TxInfo = txAnswerOf(await this.getJson<TxAnswer>(`/tx/${txid}`));
     // When enabled, DON'T trust the indexer's decoded outputs, bind them to consensus.
     if (this.verifyInclusion) info = await verifyTx(this.proofSources(), txid, info.height, info.outputs);
-    else if (this.rawTxAt !== undefined && feeFromH(info.height, this.pqHeight)) info = { ...info, fee: await feeOfRaw(this.rawTxAt, txid) };
+    // Off, the event takes the row's height (scan-events.ts), so a fee is read only when /tx places the transaction there.
+    else if (this.rawTxAt !== undefined && info.height === height && feeFromH(height, this.pqHeight)) info = { ...info, fee: await feeOfRaw(this.rawTxAt, txid) };
     m?.answers.set(`tx:${key}`, info);
     return this.cached(key, info);
   }

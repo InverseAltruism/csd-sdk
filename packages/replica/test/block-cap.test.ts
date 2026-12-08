@@ -1,11 +1,16 @@
 // One capacity for whole node blocks: csd-client's DEFAULT_MAX_RESPONSE_BYTES, read by its readCappedText. A block
-// answer larger than 16 MiB and within that cap passes a direct csd-client read and the open server's relay alike; one
-// over the cap is refused by both. Our API's other answers keep their own cap (http.ts MAX_BYTES).
+// answer larger than 16 MiB and within that cap passes a direct csd-client read, the open server's relay and
+// hostedBlocks' reads of our front door (one block and a page) alike; one over the cap is refused by each. Our API's
+// other answers keep their own cap (http.ts MAX_BYTES).
+import { CAIRNX_EVENT_RULE } from "@inversealtruism/cairnx-core";
 import { CsdClient, DEFAULT_MAX_RESPONSE_BYTES } from "@inversealtruism/csd-client";
+import { hostedBlocks } from "../src/browser.js";
 import { cappedJson, MAX_BYTES } from "../src/http.js";
 import { SourceError } from "../src/index.js";
 import { openServer } from "../src/server.js";
 import { done, ok } from "./check.js";
+import { ORIGIN, all, callerHeaders, driveHosted, front } from "./hosted-harness.js";
+import { blockAt, cap } from "./node-harness.js";
 
 const NODE = "http://127.0.0.1:8789", HASH = "0x" + "ab".repeat(32);
 /** A node block answer of `bytes` bytes, a header and no transactions, padded in a field no reader takes. */
@@ -41,5 +46,27 @@ ok("and the relay answers 502, never part of it", r2.status === 502 && !r2.same,
 let refused: unknown = null;
 try { await cappedJson(await nodeServing(big)(NODE), "an API answer"); } catch (e) { refused = e; }
 ok("our API's other answers keep their 16 MiB cap: SOURCE_MALFORMED", refused instanceof SourceError && refused.code === "SOURCE_MALFORMED" && /over 16777216 bytes/.test(refused.message));
+
+// hostedBlocks over the recorded blocks with the one at PAD grown to `bytes` in a field no reader takes (its header and
+// hash unchanged), under the caller's verified headers.
+const PAD = 30_228;
+const padded = (bytes: number) => {
+  const b = JSON.stringify(blockAt(all, PAD)), grown = b.slice(0, -1) + ',"pad":"' + "x".repeat(bytes - b.length - 9) + '"}';
+  return { ...all, [`/block/height/${PAD}`]: grown };
+};
+const one = async (bytes: number) => {
+  const fr = front({ answers: padded(bytes) }), src = hostedBlocks({ origin: ORIGIN, root: { kind: "caller", headers: callerHeaders({ answers: all, tip: cap.to }).headers }, fetch: fr.f });
+  try { const b = await src.block(PAD, { authors: "members", rule: CAIRNX_EVENT_RULE, prev: null, signal: new AbortController().signal }); return b.hash === blockAt(all, PAD).hash ? "read" : "wrong"; }
+  catch (e) { return e instanceof SourceError ? e.code : String(e); }
+};
+ok("hostedBlocks.block(): a block of 17 MiB from our front door is read", (await one(17 * MIB)) === "read");
+ok("and one over the block cap is refused, SOURCE_MALFORMED", (await one(DEFAULT_MAX_RESPONSE_BYTES + 1)) === "SOURCE_MALFORMED");
+const paged = async (bytes: number) => {
+  const d = driveHosted({ answers: padded(bytes) }, { kind: "caller", headers: callerHeaders({ answers: all, tip: cap.to }).headers }), s = await d.run();
+  return { height: s.cursor?.height ?? null, code: s.lastError?.code ?? null };
+};
+const page17 = await paged(17 * MIB), pageOver = await paged(DEFAULT_MAX_RESPONSE_BYTES + 1);
+ok("a page of 64 holding that 17 MiB block is read through to the tip", page17.height === cap.to && page17.code === null, JSON.stringify(page17));
+ok("a page over the block cap stops the replica below it, SOURCE_MALFORMED", pageOver.code === "SOURCE_MALFORMED" && pageOver.height === PAD - (PAD % 64) - 1, JSON.stringify(pageOver));
 
 done("block-cap");

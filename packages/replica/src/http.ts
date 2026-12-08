@@ -13,8 +13,9 @@ import { BACKOFF_MAX_MS, ReplicaConfigError, SourceError, messageOf } from "./er
  *  (default 0), `timeoutMs` per request from its start (default 10 s). */
 export interface HttpOptions { readonly fetch?: typeof fetch; readonly paceMs?: number; readonly timeoutMs?: number }
 
-/** One step's reads: `client` over the node's paths, `json` a GET of `path` below the base, `fresh` past caches. */
-export interface Session { readonly client: CsdClient; requests(): number; json(path: string, fresh: boolean): Promise<unknown> }
+/** One step's reads: `client` over the node's paths, `json` a GET of `path` below the base, `fresh` past caches, its body
+ *  read under `max` bytes (cappedJson's MAX_BYTES when omitted). */
+export interface Session { readonly client: CsdClient; requests(): number; json(path: string, fresh: boolean, max?: number): Promise<unknown> }
 
 const HTTP_DATE = /^(Mon|Tue|Wed|Thu|Fri|Sat|Sun), [0-9]{2} (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) [0-9]{4} [0-9]{2}:[0-9]{2}:[0-9]{2} GMT$/;
 /** The wait a Retry-After value asks for, in milliseconds, at most BACKOFF_MAX_MS: delta seconds or an IMF-fixdate.
@@ -74,7 +75,8 @@ const CLIENT_TIMEOUT_MS = 2 ** 31 - 1;
 
 // The capped body read of csd-client (readCappedText) for a JSON answer that is not a node path, with a refusal that
 // throws SourceError SOURCE_MALFORMED, so a step reports a code, and u64 literals parsed exactly. MAX_BYTES is the cap
-// of our API's answers; a reader of whole node blocks passes csd-client's DEFAULT_MAX_RESPONSE_BYTES instead.
+// of our API's answers; a reader of whole node blocks (the open server's relay, hostedBlocks' /api/blocks pages) passes
+// csd-client's DEFAULT_MAX_RESPONSE_BYTES instead.
 export const MAX_BYTES = 16 * 1024 * 1024;
 export async function cappedJson(r: Response, what: string, max = MAX_BYTES): Promise<unknown> {
   const text = await cappedText(r, what, max);
@@ -100,10 +102,10 @@ export function httpSessions(base: string, o: HttpOptions & { readonly waitMaxMs
       const send = () => { n++; return f(input, { ...init, cache: "no-store", redirect: "error", signal: either(signal, AbortSignal.timeout(timeoutMs)) }); };
       return waitingOut(send, String(input), o.waitMaxMs ?? 0, signal, undefined, late);
     };
-    const json = async (path: string, bypass: boolean): Promise<unknown> => {
+    const json = async (path: string, bypass: boolean, max = MAX_BYTES): Promise<unknown> => {
       const url = `${base}${path}${bypass ? `?fresh=${Date.now().toString(36)}.${(fresh++).toString(36)}` : ""}`, r = await paced(url);
       if (r.status !== 200) { await r.body?.cancel(); throw new SourceError("SOURCE_UNAVAILABLE", `${path} answered ${r.status}`); }
-      return cappedJson(r, path);
+      return cappedJson(r, path, max);
     };
     return { client: new CsdClient({ baseUrl: `${base}${rpc}`, fetch: paced, timeoutMs: CLIENT_TIMEOUT_MS }), requests: () => n, json };
   };
@@ -114,8 +116,9 @@ export function httpSessions(base: string, o: HttpOptions & { readonly waitMaxMs
 export const servedWrong = (e: unknown): boolean =>
   e instanceof SourceError && e.code !== "SOURCE_UNAVAILABLE" && e.code !== "SOURCE_RATE_LIMITED" && e.code !== "AUTHOR_UNBOUND";
 
-/** `use` over the answer at `path`, read again past caches once when `use` refuses what was served. */
-export async function twice<T>(s: Session, path: string, use: (v: unknown) => T | Promise<T>): Promise<T> {
-  try { return await use(await s.json(path, false)); } catch (e) { if (!servedWrong(e)) throw e; }
-  return use(await s.json(path, true));
+/** `use` over the answer at `path` (read under `max` bytes, as Session.json), read again past caches once when `use`
+ *  refuses what was served. */
+export async function twice<T>(s: Session, path: string, use: (v: unknown) => T | Promise<T>, max?: number): Promise<T> {
+  try { return await use(await s.json(path, false, max)); } catch (e) { if (!servedWrong(e)) throw e; }
+  return use(await s.json(path, true, max));
 }

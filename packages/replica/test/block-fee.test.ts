@@ -1,8 +1,8 @@
 // The fee of a block read (block-read.ts, CONVENTION section 42): from H the value of the coin every input of each
 // member spends, read from its source transaction once that hashes to the input's prevTxid, less the outputs
-// (cairnx-core feeOfTx), carried into the member's event by eventsOf. Below H, and while H is null, no fee is read and
+// (cairnx-core feeFromSources), carried into the member's event by eventsOf. Below H, and while H is null, no fee is read and
 // the events are those of before. A source the node does not serve, or serves forged, leaves the block unread.
-import { CAIRNX_EVENT_RULE, FeeUnknownError, feeOfTx, resolve, type ChainEvent, type EventsSoFar } from "@inversealtruism/cairnx-core";
+import { CAIRNX_EVENT_RULE, FeeUnknownError, feeFromSources, resolve, type ChainEvent, type EventsSoFar } from "@inversealtruism/cairnx-core";
 import { SCRIPTSIG_NEW_TAG, SLH_SIG_BYTES, txid, type Tx } from "@inversealtruism/csd-codec";
 import { rpcTxToTx, type RpcTxJson } from "@inversealtruism/csd-client";
 import { eventsOf, memberPick, readBound } from "../src/block-read.js";
@@ -14,7 +14,7 @@ import { NODE, blockAt, cap, node, validAtH, type Answers, type Block } from "./
 
 const idOf = (e: ChainEvent) => (e.kind === "propose" ? e.id : e.txid);
 
-console.log("feeOfTx over the recorded capture equals the corpus's recorded fees:");
+console.log("feeFromSources over the recorded capture equals the corpus's recorded fees:");
 {
   const known = new Map<string, Tx>();
   const blocks = Object.entries(cap.answers).filter(([p]) => p.startsWith("/block/height/")).map(([, t]) => JSON.parse(t) as { height: number; txs: RpcTxJson[] });
@@ -24,10 +24,10 @@ console.log("feeOfTx over the recorded capture equals the corpus's recorded fees
   for (const b of blocks) for (const j of b.txs.slice(1)) {
     const tx = rpcTxToTx(j), id = txid(tx), want = corpusFees[id];
     if (want === undefined) continue;
-    const coins = tx.inputs.map((i) => known.get(i.prevTxid.toLowerCase())?.outputs[i.vout]?.value);
-    if (coins.some((v) => v === undefined)) { unsourced++; continue; }
+    const sources = tx.inputs.map((i) => known.get(i.prevTxid.toLowerCase()));
+    if (sources.some((v) => v === undefined)) { unsourced++; continue; }
     compared++;
-    if (feeOfTx(tx, coins as (number | bigint)[]) === want) equal++;
+    if (feeFromSources(tx, sources as Tx[]) === want) equal++;
   }
   ok(`every event of the capture whose sources it holds: ${compared} compared, ${equal} equal, ${unsourced} without a source`, compared === equal && compared >= 40);
 }
@@ -72,6 +72,8 @@ console.log("from H:");
   ok("the node does not serve the second coin's source: the block is not read, no event is given", gone.code !== null && gone.code === "SOURCE_UNAVAILABLE" && gone.events.length === 0, String(gone.code));
   const forged = await read({ ...two.answers, [`/tx/${second.prev_txid}`]: cap.answers["/tx/0x3e1a1d3213061f10e34718b2d9347c4927a922742ba1ac6daca3225a8fc4f340"]! }, EV);
   ok("the node serves another transaction for it: AUTHOR_UNBOUND, the code of a source read apart from the block", forged.code === "AUTHOR_UNBOUND", String(forged.code));
+  const twice = validAtH(EV, member2((t) => { t.inputs.push({ ...t.inputs[0]! }); }));
+  ok("a member whose two inputs spend one outpoint: SOURCE_MALFORMED, its coin never counted twice", (await read(twice.answers, EV)).code === "SOURCE_MALFORMED");
   const out = validAtH(EV, member2((t) => { t.inputs.push({ ...second, vout: 7 }); }));
   ok("a member that spends an output its source does not hold: SOURCE_MALFORMED", (await read(out.answers, EV)).code === "SOURCE_MALFORMED");
 }

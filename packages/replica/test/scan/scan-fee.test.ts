@@ -1,10 +1,12 @@
 // The Scanner's fee (CONVENTION section 42): from H (ScanOptions.pqHeight), each record's fee is the value of the coin
 // every input spends, read with rawTxAt from its source tx once that recomputes to its txid, less the outputs, on the
-// full pull and the feed rows alike, with verifyInclusion on or off. Below H, and while H is null, no fee is read and
+// full pull and the feed rows alike, with verifyInclusion on or off (off, only for a record whose /tx height is its row's,
+// the height its event takes). Below H, and while H is null, no fee is read and
 // the events are those of before. A Scanner without rawTxAt gives no fee, and from H resolve() decides nothing on such
 // a record; a source rawTxAt cannot give fails the scan, and the next scan reads it again.
 import assert from "node:assert/strict";
 import { FeeUnknownError, deploy, mint, resolve, type ChainEvent } from "@inversealtruism/cairnx-core";
+import { provenFee } from "../../src/scan-tx.js";
 import { Scanner } from "../../src/scanner.js";
 import { H0, KA, KB, KEYS, buildChain, type Spec } from "./scan-chain.js";
 
@@ -101,7 +103,39 @@ await at("a source that does not recompute to its txid fails the scan", async ()
     const tx = await v.rawTxAt!(id);
     return id === second ? { ...tx, outputs: tx.outputs.map((o) => ({ ...o, value: 60_000_000 })) } : tx;
   };
-  await assert.rejects(new Scanner({ indexerUrl: "http://idx", fetch: chain.indexer({ tip: TIP }), ...v, rawTxAt, pqHeight: H }).scan(), /recomputes to a different txid/);
+  await assert.rejects(new Scanner({ indexerUrl: "http://idx", fetch: chain.indexer({ tip: TIP }), ...v, rawTxAt, pqHeight: H }).scan(), /no source given recomputes to it/);
+});
+
+await at("a transaction whose two inputs spend one outpoint is refused, never given its coin twice", async () => {
+  const n = nodeOf(), m = chain.txs[1]!, in0 = m.tx.inputs[0]!;
+  assert.equal(await provenFee(n.rawTxAt, M, m.tx), "25998999", "paired: the record's own two coins give its fee");
+  await assert.rejects(provenFee(n.rawTxAt, M, { ...m.tx, inputs: [in0, { ...in0 }] }), /which an earlier input spends/);
+});
+
+// With verifyInclusion off the indexer places a record twice, by its row (the event's height) and by its /tx answer.
+const skewed = (rowHeight: Record<string, number>, pqHeight: number) => {
+  const n = nodeOf(), fetch = ((url: string) => chain.indexer({ tip: TIP, rowHeight })(url)) as unknown as typeof globalThis.fetch;
+  return { n, s: new Scanner({ indexerUrl: "http://idx", fetch, rawTxAt: n.rawTxAt, pqHeight }) };
+};
+const sourcesOf = (i: number) => chain.txs[i]!.tx.inputs.map((x) => x.prevTxid);
+
+await at("verifyInclusion off: a row below H whose /tx answer says H carries no fee, and no source of it is read", async () => {
+  const { n, s } = skewed({ [M]: H - 1 }, H), { events } = await s.scan();
+  const m = events.find((e) => e.kind === "propose" && e.id === M)!;
+  assert.equal(m.height, H - 1);
+  assert.equal(m.fee, undefined, "an event below H carries no fee");
+  assert.ok(!sourcesOf(1).some((id) => n.log.includes(id)) && !n.log.includes(M), "nothing of it is read from the node");
+  assert.equal(resolve(events, TIP, { pqHeight: H }).tokens.FEE?.minted, "100", "below H the fee-less record is taken");
+});
+
+await at("verifyInclusion off: a row at H whose /tx answer says H - 1 carries no fee, and from H resolve() decides nothing on it", async () => {
+  const { n, s } = skewed({ [M]: H + 1 }, H + 1), { events } = await s.scan();
+  const m = events.find((e) => e.kind === "propose" && e.id === M)!;
+  assert.equal(m.height, H + 1);
+  assert.equal(m.fee, undefined);
+  assert.ok(!sourcesOf(1).some((id) => n.log.includes(id)), "no source of it is read");
+  assert.equal(feeOf(events, T), "4999498", "paired: a record whose two heights agree carries its fee");
+  assert.throws(() => resolve(events, TIP, { pqHeight: H + 1 }), (e: unknown) => e instanceof FeeUnknownError && e.reason === "absent" && e.height === H + 1);
 });
 
 await at("the feed rows carry the fee as the full pull does", async () => {

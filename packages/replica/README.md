@@ -149,8 +149,11 @@ the same read as one command.
   page is read twice; with fewer, a page is read once by each step that needs it. A page refused for what it holds
   (a block that does not link or verify, a body that does not bind) is read once more from the first block not
   bound, with a fresh query parameter, and only that answer is refused; `readBlocks` over the source re-reads a
-  block the same way. Blocks bound before a refusal are kept. The route does not yet carry `spent_tx`, so each
-  member's source transaction is one `/api/rpc/tx/:id` read. No pace is set by default: a 429 is waited per its
+  block the same way. Blocks bound before a refusal are kept. Every `/api/blocks` answer, a page or one block, is
+  read under csd-client's `DEFAULT_MAX_RESPONSE_BYTES` (32 MiB), the cap of every read of whole node blocks; a page
+  over it is `SOURCE_MALFORMED`, and there is no smaller page to fall back to (`test/block-cap.test.ts`). The route
+  does not yet carry `spent_tx`, so each member's source transaction is one `/api/rpc/tx/:id` read, and from H one
+  more for each other transaction its inputs spend. No pace is set by default: a 429 is waited per its
   Retry-After.
 
   What the hosted route must keep for this source: it ignores unknown query parameters, and any cache in front of
@@ -607,11 +610,14 @@ alone, which is why the level stays 2 and not 3. Without `verifyInclusion` (leve
 of it: which records exist, their heights, positions, fields, authors and outputs, and the block hashes and tip.
 
 From H every record's event carries its fee (CONVENTION section 42), read with `rawTxAt`, with `verifyInclusion` on
-or off: the record's raw transaction and the source transaction of every input, each recomputed to its txid, the
-coins' values less the outputs (cairnx-core `feeOfTx`). A source `rawTxAt` cannot give, or one that does not recompute
-to its txid, fails the scan, and nothing short of it is kept; the next scan reads it again. Without `rawTxAt` a record
-from H carries no fee, and resolve() decides nothing on it (`FeeUnknownError`, "absent"), so a feed that replays from H
-needs `rawTxAt`. Below H no fee is read (`test/scan/scan-fee.test.ts`).
+or off: the record's raw transaction recomputed to its txid and the source transaction of every input, bound by
+cairnx-core `feeFromSources` (each source under its recomputed txid, the coin at the input's output index; a coinbase
+input or an outpoint two inputs spend is refused). A source `rawTxAt` cannot give, or one that does not recompute to
+its txid, fails the scan, and nothing short of it is kept; the next scan reads it again. With `verifyInclusion` off
+the event takes the row's height, so a fee is read only when the indexer's `/tx` answer gives the same height; when
+the two differ the record carries none. Without `rawTxAt` a record from H carries no fee, and resolve() decides
+nothing on it (`FeeUnknownError`, "absent"), so a feed that replays from H needs `rawTxAt`. Below H no fee is read
+(`test/scan/scan-fee.test.ts`).
 
 Each step reads one scan: a new one, or the scan of the step before when that step ended short of the scan's top (its
 budget, or its deadline) and the store's cursor is the one it returned, after one read that the indexer still gives
