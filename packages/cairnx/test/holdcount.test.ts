@@ -3,7 +3,7 @@
 // is mined after the first three, so it must not count against them (it did in both client counters).
 import assert from "node:assert/strict";
 import {
-  DEPLOY_FEE, LEGACY_HOLD_SUNSET_HEIGHT, SCORE_CLAIM, SCORE_FILL, TREASURY_ADDR, V28_HEIGHT, V29_HEIGHT,
+  CONVENTION_MIN_FEE_ATTEST, CONVENTION_MIN_FEE_PROPOSE, DEPLOY_FEE, LEGACY_HOLD_SUNSET_HEIGHT, SCORE_CLAIM, SCORE_FILL, TREASURY_ADDR, V28_HEIGHT, V29_HEIGHT,
   countOtherHoldsAtGrant, deploy, epochOf, fclaim, fclaimHoldEnd, mint, myProvenFillClosedOffer, offer,
   requiredFillOutputs, resolve, verifyFillSpv,
   type AttestEvent, type ChainEvent, type FillSpvIo, type HoldCandidate, type HoldCount, type ProvenEvent,
@@ -177,6 +177,67 @@ await t("a hold ending exactly at the grant height counts; one ending a block ea
     assert.deepEqual(hc, { ok: true, count: 3 });
     assert.equal((await verdict(hc, offs[3]!.id, fourth.id, io4)).safe, false);
   });
+}
+
+// From H a fill paying under CONVENTION_MIN_FEE_ATTEST is void in the resolver (CONVENTION §42), so its offer stays open
+// and the hold stays counted. A buyer at the cap of three holds whose own fill on one of them pays 4,999,999 base units
+// is denied a fourth fclaim; the client's count, with `closed` built as the site and wallet build it, must be 3 and the
+// fill verdict unsafe. Paired: the same fill paying the minimum closes the hold, the resolver grants the fourth and the
+// client counts 2.
+for (const [fillFee, voided] of [["4999999", true], [String(CONVENTION_MIN_FEE_ATTEST), false]] as const) {
+  const H2 = H0 + 600, HN = H2 - 10, PF = String(CONVENTION_MIN_FEE_PROPOSE);
+  const withFee = <E extends ChainEvent>(e: E, fee: string): E => ({ ...e, fee });
+  const ev: ChainEvent[] = [
+    withFee(PE(id("91"), deploy({ ticker: "CCC", decimals: 0, supply: "1000", mint: "issuer" }), H2 - 5, SELLER, 9e9, 0, { [TREASURY_ADDR]: String(DEPLOY_FEE) }), PF),
+    withFee(PE(id("92"), mint({ ticker: "CCC", amount: "1000" }), H2 - 4, SELLER, 9e9), PF),
+  ];
+  const offs = ["93", "94", "95", "96"].map((n, i) => {
+    const o = withFee(PE(id(n), offer({ give: { ticker: "CCC", amount: "10" }, want: { value: V, payto: SELLER } }), H2, SELLER, epochOf(H2) + 200, i), PF);
+    ev.push(o);
+    return o;
+  });
+  const claimOf = (n: string, i: number, h: number, pos: number) => withFee(PE(id(n), fclaim({ offer: offs[i]!.id }), h, ME, epochOf(h) + 2, pos), PF);
+  const held = [claimOf("97", 0, H2 + 2, 0), claimOf("98", 1, H2 + 2, 1), claimOf("99", 2, H2 + 2, 2)];
+  ev.push(...held);
+  const pay = Object.fromEntries(requiredFillOutputs(resolve(ev, H2 + 2, { pqHeight: HN }).offers[offs[0]!.id]!, V)!.map((x) => [x.to, String(x.value)]));
+  const myFill: AttestEvent = { kind: "attest", txid: id("9a"), proposalId: held[0]!.id, attester: ME, score: SCORE_FILL, confidence: 0, height: H2 + 3, pos: 0, paidTo: pay, fee: fillFee };
+  ev.push(myFill);
+  const fourth = claimOf("9b", 3, H2 + 5, 0);
+  ev.push(fourth);
+  const tip5 = fclaimHoldEnd(fourth.expiresEpoch) - 5;
+  const st5 = resolve(ev, tip5, { pqHeight: HN });
+  const proven = (e: ChainEvent): ProvenEvent => ({ ...e, depth: tip5 - e.height + 1 } as ProvenEvent);
+  const cands: HoldCandidate[] = [...held, fourth].map((e) => ({ id: e.id, height: e.height, pos: e.pos, proposer: e.proposer, uri: e.uri, payloadHash: e.payloadHash, expiresEpoch: e.expiresEpoch }));
+  const target = { id: fourth.id, height: fourth.height, pos: fourth.pos, offer: offs[3]!.id };
+  const closed = new Set(held.filter((fc, i) => i === 0 && myProvenFillClosedOffer(proven(myFill), { id: fc.id, height: fc.height, offer: offs[i]!.id }, proven(offs[i]!), ME, fourth.height, { pqHeight: HN })).map((fc) => fc.id));
+  const lane = [ev[0]!, ev[1]!, offs[3]!, fourth];
+  const io5: FillSpvIo = {
+    async tip() { return tip5; },
+    async offerEventIds() { return lane.map(idOf); },
+    async provenEvent(x: string) { const e = lane.find((y) => idOf(y) === x.toLowerCase()); return e ? proven(e) : null; },
+  };
+  const hc = countOtherHoldsAtGrant(cands, target, ME, closed);
+  if (voided) {
+    await t("from H, premise: a fill paying 4,999,999 is void, its offer stays open and the fourth fclaim is denied on the cap", () => {
+      assert.equal(st5.events.find((e) => e.id === myFill.txid)?.code, "FEE_BELOW_MINIMUM");
+      assert.equal(st5.offers[offs[0]!.id]!.status, "open");
+      assert.equal(st5.events.find((e) => e.id === fourth.id)?.code, "CAP_LIVE_HOLDS");
+    });
+    await t("from H, the buyer's own fill under the minimum does not close the hold: the count is 3 and the fourth fill is refused", async () => {
+      assert.equal(closed.size, 0);
+      assert.deepEqual(hc, { ok: true, count: 3 });
+      assert.equal((await verdict(hc, offs[3]!.id, fourth.id, io5)).safe, false);
+    });
+  } else {
+    await t("paired, from H: the fill paying the minimum closes the hold, the resolver grants the fourth, the count is 2 and the fill is safe", async () => {
+      assert.equal(st5.offers[offs[0]!.id]!.status, "filled");
+      assert.equal(st5.events.find((e) => e.id === fourth.id)?.code, "CLAIM_GRANTED");
+      assert.equal(closed.size, 1);
+      assert.deepEqual(hc, { ok: true, count: 2 });
+      const v = await verdict(hc, offs[3]!.id, fourth.id, io5);
+      assert.equal(v.safe, true, v.reason);
+    });
+  }
 }
 
 console.log(`holdcount: ${pass} passed`);

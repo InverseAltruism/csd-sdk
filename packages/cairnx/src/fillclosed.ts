@@ -3,7 +3,7 @@
 // other live holds may skip a hold this proves closed. Not consensus: nothing here is read by resolve().
 import { SCORE_FILL, V29_HEIGHT, type OfferState } from "./types.js";
 import { requiredFillOutputs } from "./preflight.js";
-import { ptAmt } from "./resolve.js";
+import { feeVerdict, pqHeightOf, ptAmt, type ResolveOptions } from "./resolve.js";
 import { bindProvenOffer, type ProvenEvent } from "./verifyfill.js";
 
 const lc = (v: unknown): string => String(v).toLowerCase();
@@ -15,16 +15,21 @@ const lc = (v: unknown): string => String(v).toLowerCase();
  * mined strictly after the fclaim and strictly before the grant, and carry every output of a FULL fill of the
  * proven offer (want.value to payto, the fee, the maker rebate), read as the resolver reads them (ptAmt).
  * A partial-lane offer closed by a remainder fill stays counted: the remainder depends on the served `paid`.
+ * The fill's and the offer's proven fees are judged as resolve() judges them (feeVerdict, CONVENTION §42, H from
+ * `opts.pqHeight` as resolve() takes it): a fee under the minimum, or from H no fee, voids the record there, so the
+ * hold stays counted. Throws on a `pqHeight` resolve() refuses.
  */
 export function myProvenFillClosedOffer(
   fill: ProvenEvent | null, fclaim: { id: string; height: number; offer: string },
-  offerEv: ProvenEvent | null, me: string, grantHeight: number,
+  offerEv: ProvenEvent | null, me: string, grantHeight: number, opts: ResolveOptions = {},
 ): boolean {
+  const pq = pqHeightOf(opts);
   if (!(grantHeight >= V29_HEIGHT)) return false;
   if (!fill || fill.kind !== "attest" || fill.score !== SCORE_FILL) return false;
   if (lc(fill.attester) !== lc(me) || lc(fill.proposalId) !== lc(fclaim.id)) return false;
   if (!(fill.height > fclaim.height && fill.height < grantHeight)) return false;
   if (!offerEv || offerEv.kind !== "propose" || lc(offerEv.id) !== lc(fclaim.offer)) return false;
+  if (feeVerdict(fill.fee, "attest", fill.height, pq) !== null || feeVerdict(offerEv.fee, "propose", offerEv.height, pq) !== null) return false;
   const bound = bindProvenOffer(offerEv);
   const value = bound?.terms.value;
   if (!bound || value === undefined) return false;   // a token-priced want carries no value

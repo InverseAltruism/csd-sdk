@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.2.16 (unreleased)
+
+- `myProvenFillClosedOffer(fill, fclaim, offerEv, me, grantHeight, opts?)` takes H (`opts.pqHeight`, csd-codec
+  `PQ_HEIGHT` when omitted) and judges the fill's and the offer's proven fees (`fee`) as resolve() does (§42,
+  `feeVerdict`), each at its own height, so an offer below H and its fill from H are each judged on their side: a
+  fill under `CONVENTION_MIN_FEE_ATTEST`, an offer under `CONVENTION_MIN_FEE_PROPOSE`, a fee that is not a decimal u64,
+  and from H a fill or offer without a fee close nothing, so the hold stays counted, as resolve() counts it. Before,
+  from H a buyer at the cap of three holds whose own fill paid 4,999,999 base units was counted one hold short, while
+  resolve() denied the next fclaim (`test/holdcount.test.ts`). A fill and an offer without a fee below H, every call
+  today, are judged as before. It throws on a `pqHeight` resolve() refuses.
+- `CAIRNX_CORE_VERSION` is 0.2.16; cairnx-api 1.0.6 and cairnx-replica 0.2.8 peer on it exactly.
+
 ## 0.2.15 (unreleased)
 
 - The events rule carries the fee a reader binds (CONVENTION §33.4, §33.7): `eventOfTx(t, height, author, rule?, fee?)`
@@ -19,7 +31,6 @@
   fee. With no fee given and H null, which is every call today, the verdict is unchanged.
 - `isFee`, the form of a fee (§42), is exported; resolve() and the events rule both take it. `feeOfTx`,
   `feeFromSources` and `isFee` are pinned as root exports.
-
 ## 0.2.14 (unreleased)
 
 - The convention's minimum fee at every height (CONVENTION §42, `docs/gates/v2.10.md`): a record whose transaction paid

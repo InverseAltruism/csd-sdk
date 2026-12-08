@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.1.3 (unreleased)
+
+- `ANCHORS` gains the next grid point: 31 entries from 32,767 to 155,647 (`0x00000000000019f2342939ba0c979c6b1a1521bea3aeb77ff54e4f5a3884fb41`),
+  the newest chunk top at least 1,000 below the tip of 158,558. Every 0.1.2 entry is unchanged (`test/previous-published.json`
+  is 0.1.2's published table, whose tarball matched the registry's shasum, and the package test requires this one to
+  extend it). The input came from cairn's `bump-swapguard-cp.mjs --emit-json --target 155647` on 2026-12-08: the node,
+  the miner and the second host's RPC proxy each put that hash at that height, the third routed to its primary; the
+  generator walked the headers from the floor pin to it from the front door's local headers, and its `--check` passed
+  against the second host's public headers and the front door's public RPC (tip 158,658 there).
+
 ## 0.1.2
 
 - `ANCHORS` gains the next grid point: 30 entries from 32,767 to 151,551 (`0x000000000000191f297a249d532f46413a849105441f16bb2abcbd1962eecb94`),

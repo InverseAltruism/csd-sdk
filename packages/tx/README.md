@@ -8,6 +8,16 @@ The Verified builders take a `verify` callback (for example `verifyInputValues` 
 
 The rules from the fork height H apply by the height of the block a transaction is built for: each builder takes `height` (that block, for a transaction sent now the next one) and `pqHeight` (H, csd-codec `PQ_HEIGHT` when omitted, null while unnamed); `selectInputs(utxos, need, exclude, height, pqHeight)` takes the same. While H is null nothing changes. With H named a height is required. From H the fee of the final transaction must pay csd-codec `rulesFeeFloor` of its bytes, a fee under a node's default price (`nodeFeeFloor`) builds with `warning`, every output holds at least `MIN_OUTPUT_VALUE`, change under `LEAST_CHANGE` (110,000) goes to the fee within `maxFee` unless it is the transaction's one output, which holds at least `MIN_OUTPUT_VALUE` (change under the floor that cannot go to the fee takes one more coin, or the build is refused), a block reward needs `COINBASE_MATURITY` confirmations, and the signed transaction is at most `MAX_TX_BYTES`. The record builders take the caller's fee at every height and compute none: 0.25 and 0.05 CSD are their floors below H only, and a `cairnx:v1` record pays cairnx-core's `CONVENTION_MIN_FEE_*`, which they do not check. `buildSendVerified` and `buildKeyRecordVerified` given no `fee` from H pay a node's default price of the transaction's bytes, found from its shape over the coins (largest first, a mature reward like any other) and fitted again on their verified total before it is signed once; a signer's optional `areaBytes` names its areas' lengths (`curveSigner` and csd-slh's `slhTxSigner` do), and one that names none is asked once for two areas over a digest of zeros.
 
+For a caller that selects and assembles its own transaction (a wallet with its own coin checks), the rules from H are
+exported as pure functions over numbers, the ones the builders apply: `shapeFee(shapeOf(outputs, app, areas), { inputs,
+total, sumOut, cap })`, the fee a builder computes from H for that shape (null when the coins do not pay it within
+`cap`); `settleChange({ change, fee, cap, outputs }, { height, pqHeight })`, the change and fee to sign (from H change
+under `LEAST_CHANGE` goes to the fee within `cap`, and null means change under `MIN_OUTPUT_VALUE` that needs another
+coin; with no asked output it decides nothing: check the change against `soleOutputFloor`);
+`soleOutputFloor({ height, pqHeight })`, what the one output of a transaction with no other output holds. They are the
+arithmetic alone: the caller still makes the builders' checks around them (every asked output at least
+`MIN_OUTPUT_VALUE` from H, its fee within the cap). `shapeFee` is the fee from H and takes no height.
+
 Part of the [Compute Substrate SDK](https://github.com/InverseAltruism/csd-sdk) (L0). Zero `Buffer`, runs in Node, browsers, and MV3 service workers. Deps: `@noble/*` only.
 
 ```

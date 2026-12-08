@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.8 (unreleased)
+
+- Peers on `@inversealtruism/cairnx-core` 0.2.16 exactly. No other change.
+
 ## 0.2.7 (unreleased)
 
 - From H each event carries its fee (CONVENTION §42), proved from the transaction every input spends by cairnx-core

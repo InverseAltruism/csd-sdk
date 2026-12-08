@@ -404,5 +404,23 @@ console.log("\nthe signed transaction from H holds at most MAX_TX_BYTES:");
   ok("one byte more is refused", over.ok === false && /over MAX_TX_BYTES/.test(over.error ?? ""));
 }
 
+console.log("\nfrom H with no fee given, a selection refused for another reason than the balance keeps its own sentence:");
+{
+  const OTHER = "0x" + "dd".repeat(20);
+  const pool = [coin(100_000_000, 0), coin(90_000_000, 1), coin(80_000_000, 2), coin(70_000_000, 3)];
+  const signer: TxSigner = { addr: ME, areaBytes: [99, 99], signInputs: (_d, n) => Array.from({ length: n }, () => "0x" + "ab".repeat(99)) };
+  type Verify = Parameters<typeof buildSendVerified>[0]["verify"];
+  const send = (verify: Verify, key: { priv: string } | { signer: TxSigner } = { priv: PRIV }, utxos = pool) =>
+    buildSendVerified({ outputs: [{ to: RCPT, value: 50_000 }], utxos, verify, ...key, ...AT });
+  const says = (r: BuildResult, re: RegExp) => r.ok === false && r.tx === undefined && re.test(r.error ?? "");
+  ok("a verifier that throws", says(await send(async () => { throw new Error("down"); }), /^input-value verification threw/));
+  ok("a verifier that refuses and names no coin", says(await send(async () => ({ ok: false, total: 0 })), /^could not verify selected input values/));
+  ok("a signer and a verifier that names no owners", says(await send(async () => ({ ok: true, total: 100_000_000 }), { signer }), /^the verifier named no owner/));
+  ok("a signer and coins of another address, three rounds",
+    says(await send(async (ins) => ({ ok: true, total: 100_000_000, owners: ins.map(() => OTHER) }), { signer }), /pays 0xd+, not the signer's address/));
+  ok("every coin named bad until none is left",
+    says(await send(async (ins) => ({ ok: false, total: 0, badInput: ins[0] }), { priv: PRIV }, pool.slice(0, 2)), /^insufficient verifiable balance for outputs \+ fee: 2 coin\(s\)/));
+}
+
 console.log(`\n${fail === 0 ? "ALL PASS" : "FAILURES"}: ${pass} passed, ${fail} failed`);
 if (fail) process.exit(1);
