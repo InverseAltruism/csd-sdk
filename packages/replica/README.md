@@ -780,7 +780,9 @@ hash `0x` and 64, a height or count in decimal digits, a name as `NAME_RE` write
 another node route; a submit body over 512 KiB, compressed, not `application/json`, not UTF-8 or not a JSON object or array is a 400
 `invalid request body` (where the front door's parser would send a body that is not UTF-8 on with a replacement
 character). As the front door, a JSON array is sent on (the node refuses it) and a leading byte order mark is
-dropped; unlike it, the body's bytes are sent as received, so a number above 2^53 is not rounded. Each node read times out after 10 s and a submit after 15 s (502 `node unreachable`), under
+dropped; unlike it, the body's bytes are sent as received, so a number above 2^53 is not rounded. A node answer is
+read under csd-client's `DEFAULT_MAX_RESPONSE_BYTES` (32 MiB, the node's JSON of the largest block), as a direct
+csd-client read is; a larger one is a 502 (`test/block-cap.test.ts`). Each node read times out after 10 s and a submit after 15 s (502 `node unreachable`), under
 the wallet's own 12 s and 20 s. At most 16 node reads are in flight with 256 waiting; one more, or one that waited
 its whole timeout, is a 503 with `Retry-After: 1`. Submits have their own 4 in flight and 64 waiting, so a send never
 waits behind reads; one more is a 429 with `Retry-After: 1`, which the wallet reads as a refusal of a transaction that

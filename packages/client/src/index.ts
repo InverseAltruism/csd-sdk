@@ -138,6 +138,43 @@ async function errorBody(r: Response, ms: number): Promise<string | undefined> {
   }
 }
 
+/**
+ * A response body as UTF-8 text, at most `max` bytes, so that a lying or malicious node cannot make a reader buffer a
+ * giant body and run out of memory before anything is checked (audit M2). A declared Content-Length over `max` is
+ * refused before the body is read; otherwise the body is streamed and refused the moment it passes `max`; a runtime
+ * without a streaming body (older MV3, Node) reads it as text and checks its bytes, not its UTF-16 length (audit L5).
+ * A refusal cancels the body, which lets its connection go, and throws `tooLarge(seen, streamed)`: `seen` is the
+ * declared length or the bytes counted, `streamed` whether the stream passed the cap. Each caller names its own error;
+ * every reader of whole node blocks passes DEFAULT_MAX_RESPONSE_BYTES.
+ */
+export async function readCappedText(r: Response, max: number, tooLarge: (seen: string, streamed: boolean) => Error): Promise<string> {
+  const cl = r.headers.get("content-length");
+  if (cl && Number(cl) > max) { await r.body?.cancel().catch(() => undefined); throw tooLarge(cl, false); }
+  const body = (r as { body?: ReadableStream<Uint8Array> | null }).body;
+  if (!body || typeof body.getReader !== "function") {
+    const t = await r.text();
+    const byteLen = new TextEncoder().encode(t).length;
+    if (byteLen > max) throw tooLarge(String(byteLen), false);
+    return t;
+  }
+  const reader = body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    if (value) {
+      total += value.length;
+      if (total > max) { await reader.cancel().catch(() => undefined); throw tooLarge(String(total), true); }
+      chunks.push(value);
+    }
+  }
+  const buf = new Uint8Array(total);
+  let off = 0;
+  for (const c of chunks) { buf.set(c, off); off += c.length; }
+  return new TextDecoder().decode(buf);
+}
+
 export class CsdClient {
   private readonly base: string;
   private readonly f: typeof fetch;
@@ -189,42 +226,11 @@ export class CsdClient {
       void lastErr;
     }
   }
-  /**
-   * Read a response body as JSON with a hard byte ceiling (`maxResponseBytes`). Rejects an
-   * oversized `Content-Length` up front, and otherwise streams the body and aborts the moment
-   * it exceeds the cap: so a malicious node cannot make us buffer a giant body and OOM before
-   * we ever validate it (audit M2). Falls back to a size-checked `text()` on runtimes without a
-   * streaming body (older MV3/Node), preserving the cap as a best effort.
-   */
+  /** The response body as JSON under the byte ceiling `maxResponseBytes` (readCappedText), parsed with `parseJson`. */
   private async readCapped(r: Response, path: string): Promise<unknown> {
     const max = this.maxBytes;
-    const cl = r.headers.get("content-length");
-    if (cl && Number(cl) > max) throw new Error(`GET ${path} → response too large (${cl} > ${max} bytes)`);
-    const body = (r as { body?: ReadableStream<Uint8Array> | null }).body;
-    if (!body || typeof body.getReader !== "function") {
-      const t = await r.text();
-      // Cap on BYTES, not UTF-16 code units (audit L5): a body of multibyte chars is up to ~3-4× its
-      // String.length in bytes, so a `t.length` check let a 16 MiB cap pass a ~48 MiB body.
-      const byteLen = new TextEncoder().encode(t).length;
-      if (byteLen > max) throw new Error(`GET ${path} → response too large (${byteLen} > ${max} bytes)`);
-      return this.parseJson(t);
-    }
-    const reader = body.getReader();
-    const chunks: Uint8Array[] = [];
-    let total = 0;
-    for (;;) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      if (value) {
-        total += value.length;
-        if (total > max) { try { await reader.cancel(); } catch { /* no-op */ } throw new Error(`GET ${path} → response exceeded ${max} bytes`); }
-        chunks.push(value);
-      }
-    }
-    const buf = new Uint8Array(total);
-    let off = 0;
-    for (const c of chunks) { buf.set(c, off); off += c.length; }
-    return this.parseJson(new TextDecoder().decode(buf));
+    return this.parseJson(await readCappedText(r, max, (seen, streamed) =>
+      new Error(streamed ? `GET ${path} → response exceeded ${max} bytes` : `GET ${path} → response too large (${seen} > ${max} bytes)`)));
   }
 
   private get<T>(path: string): Promise<T> { return this.req<T>(path); }

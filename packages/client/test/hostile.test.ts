@@ -4,7 +4,7 @@
 // never submit), the readCapped byte ceiling (content-length up-front, mid-stream abort, and the
 // UTF-16-vs-bytes fallback subtlety), waitForTx's reorg/stale-sighting discipline, and
 // verifyInputValues fail-closed behavior on forged/unreachable sources.
-import { CsdClient, ERROR_BODY_MAX_BYTES, verifyInputValues, type RpcHealth } from "../src/index.js";
+import { CsdClient, ERROR_BODY_MAX_BYTES, readCappedText, verifyInputValues, type RpcHealth } from "../src/index.js";
 
 let pass = 0, fail = 0;
 const ok = (n: string, c: boolean) => { c ? pass++ : fail++; console.log(`  ${c ? "✅" : "❌"} ${n}`); };
@@ -125,6 +125,17 @@ console.log("a non-2xx answer: the thrown error carries the status and the cappe
 }
 
 console.log("readCapped byte ceiling:");
+{
+  // readCappedText, the primitive every reader of whole node blocks shares: the caller's error, and the body released
+  let cancelled = 0;
+  const body = new ReadableStream<Uint8Array>({ start(c) { c.enqueue(new Uint8Array(8)); }, cancel() { cancelled++; } });
+  const declared = new Response(body, { status: 200, headers: { "content-length": "2000" } });
+  const err = await readCappedText(declared, 1000, (seen, streamed) => new RangeError(`mine ${seen} ${streamed}`)).then(() => null, (e: Error) => e);
+  ok("readCappedText: a declared length over the cap throws the caller's error and cancels the body unread",
+    err instanceof RangeError && err.message === "mine 2000 false" && cancelled === 1);
+  const fits = await readCappedText(new Response("{\"a\":1}", { status: 200 }), 7, () => new Error("over"));
+  ok("paired: a body of exactly the cap is read whole", fits === "{\"a\":1}");
+}
 {
   const f = scripted(() => new Response("{}", { status: 200, headers: { "content-length": "999999999" } }));
   const err = await mk(f, { maxResponseBytes: 1000 }).tip().then(() => null, (e: Error) => e);

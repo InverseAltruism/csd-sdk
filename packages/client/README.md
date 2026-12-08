@@ -15,6 +15,11 @@ logged, so a caller can tell why a node or a proxy refused a request. A body tha
 waited for further, and the error has no `body`. A 4xx is not retried, `submit` never is, and a 5xx retried within
 `retries` is retried without reading its body.
 
+A body is read under `maxResponseBytes`, by default `DEFAULT_MAX_RESPONSE_BYTES` (32 MiB, the node's JSON of the
+largest block): a declared or streamed body over it is refused before it is parsed. `readCappedText(r, max,
+tooLarge)` is that read for any `Response`, with the caller's own error; a reader of whole node blocks elsewhere takes
+`DEFAULT_MAX_RESPONSE_BYTES` with it, so every such reader carries the same blocks.
+
 `submit` returns the node's answer as sent, `RpcSubmit`: on a refusal the node can name, `code` says which kind
 (`node_price`, `min_fee`, `min_output`, `duplicate`, `conflict`). The node answers HTTP 200 with `ok: false` on a
 refusal, so check `ok`.

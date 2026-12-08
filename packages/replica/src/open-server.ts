@@ -4,7 +4,10 @@
 // type and bytes; /api/rpc/tx/:id/status and /api/headers/:from/:count are built from node reads; POST
 // /api/rpc/tx/submit sends the body on and the node's JSON back. The three name routes are replicaReads's answers. It
 // signs nothing and holds no key. Every answer carries CORS and no-store, and none is a 3xx: a node redirect is a 502.
+// A node answer is read under csd-client's cap for a whole block, the largest answer the node gives, so a block the
+// client reads directly passes the relay too.
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+import { DEFAULT_MAX_RESPONSE_BYTES } from "@inversealtruism/csd-client";
 import { cappedText, either } from "./http.js";
 import type { ReadResponse } from "./read-routes.js";
 
@@ -107,7 +110,7 @@ export function openServerAt(node: string, o: OpenServerOptions): (q: OpenReques
     try {
       const r = await f(`${node}${path}`, { ...init, redirect: "manual", cache: "no-store", signal });
       if (r.status >= 300 && r.status < 400) { await r.body?.cancel(); throw new Error(`${path} answered ${r.status}`); }
-      return { status: r.status, type: r.headers.get("content-type"), text: await cappedText(r, path) };
+      return { status: r.status, type: r.headers.get("content-type"), text: await cappedText(r, path, DEFAULT_MAX_RESPONSE_BYTES) };
     } finally { release(); }
   };
 
