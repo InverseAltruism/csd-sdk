@@ -14,67 +14,30 @@
 //     proof of work: headers, tip and raw bodies are as trusted as their source.
 //     Honest data verifies identically (replay-identical); only a lying indexer's forgeries differ.
 // Turn it on before any consumer treats received CSD as spendable.
-// With verifyInclusion on, two further rules hold (scan() and eventHeight(), below):
+// With verifyInclusion on, two further rules hold (scan() below, eventHeight() in scan-events.ts):
 //   (1) Final height cutoff. Only records at height <= depthTip - confDepth (the heights verifyTx's depth
 //       gate accepts) are emitted; every proposal and attestation above it is left for a later pass. The
 //       cut is by height, never per record, because resolve() replays in (height, pos) order: the emitted
 //       events are always the prefix of the full replay up to the cutoff. The returned tipHeight is still
 //       the indexer tip (consumers compare it with their node's tip).
-//   (2) Event heights and positions come from verifyTx's merkle proof, which csd-codec verifyMerkleProof proves at
-//       that position; a row height that disagrees fails the scan, and a proof position that is not a safe integer
+//   (2) Event heights and positions come from verifyTx's merkle proof (scan-tx.ts), which csd-codec verifyMerkleProof
+//       proves at that position; a row height that disagrees fails the scan, and a proof position that is not a safe integer
 //       >= 0 fails it as SOURCE_MALFORMED.
-//   (3) A record's own fields come from the node's raw body (boundPropose/boundAttest): the app payload, which the
+//   (3) A record's own fields come from the node's raw body (scan-events.ts boundPropose/boundAttest): the app payload, which the
 //       txid recompute binds, and the author (csd-crypto recordAuthor at the merkle-proven height): the owner of the
 //       coin the first input spends, read from that coin's source tx after its txid is recomputed, when the first
 //       input's scriptSig is that owner's signature over the tx's sighash, or from ScanOptions.pqHeight when it has
 //       the new form's shape. A body with no author fails the scan, and a row field that disagrees fails the scan,
 //       apart from the uri of a body whose uri holds U+0000 (boundPropose).
 // None of these rules applies with the flag off.
-import { MAX_TX_OUTPUTS, PQ_HEIGHT, isCoinbaseInput, isPqHeight, verifyMerkleProof, txid as codecTxid, type App, type Tx } from "@inversealtruism/csd-codec";
-import { recordAuthor } from "@inversealtruism/csd-crypto";
-import { ADDR_RE, DOMAIN, EPOCH_LEN, FINAL_DEPTH, isIndex, paidToFromOutputs, type AttestEvent, type ChainEvent, type ProposeEvent } from "@inversealtruism/cairnx-core";
+import { PQ_HEIGHT, isPqHeight, type Tx } from "@inversealtruism/csd-codec";
+import { DOMAIN, EPOCH_LEN, FINAL_DEPTH, type AttestEvent, type ChainEvent, type ProposeEvent } from "@inversealtruism/cairnx-core";
 import { SourceError, messageOf } from "./errors.js";
 import { either, waitMaxOf, waitingOut } from "./http.js";
 import { KEPT_REFRESH_SCANS, MAX_KEPT_EVENTS, eventsOf, fullPullOrder, keptFrom, type Block, type ChainPos, type Kept } from "./kept.js";
-
-// A consensus-order scalar (block height / tx pos) from an indexer row MUST be a real non-negative safe
-// integer: it feeds the resolver's ordinal SORT (height, then pos), so a NaN would make event ORDER
-// implementation-defined = silently nondeterministic state. Fail loud like the tipHeight guard in pull() (wrong
-// state is worse than no state); the honest indexer returns JSON integers so no real feed is affected.
-const reqOrd = (v: unknown, what: string): number => {
-  // Accept only a real number or a plain decimal STRING; reject null/array/bool/hex that Number() would
-  // silently coerce (null->0, [5]->5); an honest indexer sends JSON integers, so this rejects only garbage.
-  if (typeof v !== "number" && !(typeof v === "string" && /^[0-9]+$/.test(v)))
-    throw new Error(`indexer row has a non-integer ${what} (${String(v)}): refusing to resolve from an unordered feed`);
-  const n = Number(v);
-  if (!Number.isSafeInteger(n) || n < 0) throw new Error(`indexer row has an out-of-range ${what} (${String(v)}): refusing to resolve from an unordered feed`);
-  return n;
-};
-
-// An expiry EPOCH from an indexer row. Deliberately NOT reqOrd: the indexer CLAMPS attacker-chosen u64
-// epochs to a 2^53 sentinel that the resolver then rejects PER-RECORD
-// ("expiresEpoch out of safe-integer range"), so an isSafeInteger throw here would
-// let any proposer freeze the WHOLE resolver for one 0.25-CSD anchor (the scan aborts → state stale
-// forever). So: accept a number or a plain decimal string, throw only on NaN/negative/absent/wrong-type
-// (absence never occurs in an honest feed), and PASS unsafe ints (≥ 2^53) through UNCHANGED so the
-// resolver's per-record guard fires instead of a scan-wide abort.
-const reqEpoch = (v: unknown, what: string): number => {
-  if (typeof v !== "number" && !(typeof v === "string" && /^[0-9]+$/.test(v)))
-    throw new Error(`indexer row has a non-numeric ${what} (${String(v)}): refusing to resolve from a malformed feed`);
-  const n = Number(v);
-  if (Number.isNaN(n) || n < 0) throw new Error(`indexer row has an out-of-range ${what} (${String(v)}): refusing to resolve from a malformed feed`);
-  return n;
-};
-
-// The 0x-addr a raw scriptPubkey pays (codec form: 40 hex, 0x optional), else null.
-const addrOfScriptPubkey = (spk: unknown): string | null => {
-  const a = String(spk ?? "").toLowerCase().replace(/^0x/, "");
-  return /^[0-9a-f]{40}$/.test(a) ? "0x" + a : null;
-};
-
-// A raw u64 expiry as the indexer's expires_epoch column holds it: past 2^53 - 1 it is the 2^53 sentinel (see
-// reqEpoch), which the resolver rejects per record exactly as it rejects the real value.
-const epochOfBody = (v: number | bigint): number => (BigInt(v) > BigInt(Number.MAX_SAFE_INTEGER) ? 2 ** 53 : Number(v));
+import { attestEvent, proposeEvent } from "./scan-events.js";
+import { feedFieldsOk, feedOrd, reqOrd, txAnswerOf, type RawAttest, type RawProposal, type TxAnswer } from "./scan-rows.js";
+import { verifyTx, type MerkleProofAnswer, type ProofSources, type TxInfo } from "./scan-tx.js";
 
 // Bound a cache without the "full .clear() → refetch EVERYTHING next pass" cliff: when it
 // crosses `cap`, evict the OLDEST insertion-order entries down to 90% of cap (Map preserves insertion
@@ -85,43 +48,6 @@ function boundCache<K, V>(m: Map<K, V>, cap: number): void {
   const target = Math.floor(cap * 0.9);
   const it = m.keys();
   while (m.size > target) { const k = it.next().value as K; m.delete(k); }
-}
-
-interface RawProposal {
-  txid: string; payload_hash: string; uri: string; expires_epoch: number;
-  proposer: string; height: number;
-}
-interface RawAttest { txid: string; attester: string; score: number; confidence?: number; height: number }
-
-/** A proposal row's record fields as the indexer reports them; throws on a field no event can be built from. */
-const proposalFields = (row: RawProposal) => ({
-  proposer: (row.proposer ?? "").toLowerCase(), uri: row.uri, payloadHash: (row.payload_hash ?? "").toLowerCase(),
-  expiresEpoch: reqEpoch(row.expires_epoch, "proposal expires_epoch"), // sentinel-tolerant, see reqEpoch
-});
-/** An attestation row's record fields as the indexer reports them; throws on a field no event can be built from. */
-const attestFields = (row: RawAttest) => ({
-  // score via reqOrd (fail loud, unlike expires_epoch): score is a consensus u32 the indexer's
-  // clampInt guarantees safe in an honest feed; a NaN here means a lying indexer, abort loud.
-  attester: row.attester.toLowerCase(), score: reqOrd(row.score, "attest score"),
-  // confidence gates token-debiting fills (CONF_TOKEN_FILL): default 0, never a fill marker
-  confidence: Number.isSafeInteger(Number(row.confidence)) && Number(row.confidence) >= 0 ? Number(row.confidence) : 0,
-});
-/** Whether an event can be built from a chain-order feed row's record fields: a row it cannot makes the scan pull in
- *  full, which reads the record from the legacy endpoints instead. */
-const feedFieldsOk = (kind: "proposals" | "attestations", row: Record<string, unknown>): boolean => {
-  try {
-    if (kind === "proposals") proposalFields(row as unknown as RawProposal);
-    else attestFields(row as unknown as RawAttest);
-    return true;
-  } catch { return false; }
-};
-
-/** The body's record fields, after checking that the row reported each of them (verifyInclusion on). */
-function sameAsRow<T extends Record<string, unknown>>(what: string, id: string, row: T, body: T): T {
-  for (const k of Object.keys(body))
-    if (row[k] !== body[k])
-      throw new Error(`F4: ${what} ${k} for ${id} differs from the node's transaction body (row ${JSON.stringify(row[k])}, body ${JSON.stringify(body[k])}) (indexer misreporting)`);
-  return body;
 }
 
 export interface ScanOptions {
@@ -179,14 +105,6 @@ export const STEP_UNIT = 16;
  *  `confirmed` were read before a later read of that hash gave it again. */
 interface Memo { readonly tip: number; readonly hash: string; answers: Map<string, unknown>; confirmed: number }
 
-/** `body` is set only with verifyInclusion on: the node's txid-bound app payload and the author of its raw tx. */
-interface TxInfo { pos: number; height: number; outputs: { addr: string; value: number }[]; body?: { app: App; signer: string } }
-
-/** A feed row's height or position, or null for anything reqOrd refuses. */
-const feedOrd = (v: unknown): number | null => {
-  try { return reqOrd(v, "feed position"); } catch { return null; }
-};
-
 export class Scanner {
   private base: string;
   private f: typeof fetch;
@@ -227,7 +145,7 @@ export class Scanner {
   private verifyInclusion: boolean;
   private headerMerkleAt?: (height: number) => Promise<string>;
   private rawTxAt?: (txid: string) => Promise<Tx>;
-  private merkleProofAt: (txid: string) => Promise<{ block_height: number; pos: number; merkle: string[]; merkle_root: string }>;
+  private merkleProofAt: (txid: string) => Promise<MerkleProofAnswer>;
   private verifiedTipHeight?: () => Promise<number>;
   private confDepth: number;
   private pqHeight: number | null;
@@ -342,30 +260,16 @@ export class Scanner {
     // read and verify again what it verified before its stop.
     const m = this.memoOn ? this.memo : null, kept = m?.answers.get(`tx:${key}`) as TxInfo | undefined;
     if (kept !== undefined) return this.cached(key, kept);
-    const t = await this.getJson<{ pos: number; height: number; outputs: { addr: string; value: number }[] }>(`/tx/${txid}`);
-    // Harden against a malicious/buggy indexer. Outputs feed fee/payment checks, so each is
-    // tightly validated: value a NON-NEGATIVE SAFE INTEGER as a real number (NOT a hex/decimal
-    // string that BigInt would silently mis-parse), addr a real 0x-40-hex (an empty/missing addr
-    // would create a phantom "" payment bucket). A malformed output is SKIPPED, never throws,
-    // dropping outputs is CONSERVATIVE (it can only make a payment look smaller → a fill/fee that
-    // truly wasn't covered gets rejected), and one weird tx can't DoS the whole scan.
-    // consensus admits at most MAX_TX_OUTPUTS outputs, so a listed output past them is in no transaction
-    const raw = Array.isArray(t.outputs) ? t.outputs.slice(0, MAX_TX_OUTPUTS) : [];
-    const outputs: { addr: string; value: number }[] = [];
-    for (const o of raw) {
-      if (typeof o.value !== "number" || !Number.isSafeInteger(o.value) || o.value < 0) continue;
-      const addr = String(o.addr ?? "").toLowerCase();
-      if (!ADDR_RE.test(addr)) continue; // cairnx-core's address regex
-      outputs.push({ addr, value: o.value });
-    }
-    // height via reqOrd (fail loud): the old `Number(t.height) || height` row-fallback could only mask
-    // garbage, the indexer serves /tx/:id for MINED txs only (mempool 404s), so an honest feed always
-    // carries a real height and the fallback never fired.
-    let info: TxInfo = { pos: reqOrd(t.pos, "tx pos"), height: reqOrd(t.height, "tx height"), outputs };
+    let info: TxInfo = txAnswerOf(await this.getJson<TxAnswer>(`/tx/${txid}`));
     // When enabled, DON'T trust the indexer's decoded outputs, bind them to consensus.
-    if (this.verifyInclusion) info = await this.verifyTx(txid, info.height, outputs);
+    if (this.verifyInclusion) info = await verifyTx(this.proofSources(), txid, info.height, info.outputs);
     m?.answers.set(`tx:${key}`, info);
     return this.cached(key, info);
+  }
+
+  /** What verifyTx reads in this scan: the three sources and the depth reference pull() sampled. */
+  private proofSources(): ProofSources {
+    return { rawTxAt: this.rawTxAt!, merkleProofAt: this.merkleProofAt, headerMerkleAt: this.headerMerkleAt!, depthTip: this.depthTip, confDepth: this.confDepth, pqHeight: this.pqHeight };
   }
 
   /** `info`, put in txCache when it is at or below the scan's tip (a block that lands during the pull sits above it). */
@@ -376,136 +280,6 @@ export class Scanner {
       boundCache(this.txCache, 50_000);
     }
     return info;
-  }
-
-  // Output binding, gated by verifyInclusion. Demotes the indexer to a
-  // data source for payments by binding every output to consensus, fail-CLOSED on any gap:
-  //   (1) conf-depth gate: the tx must be ≥ confDepth below the tip, too-shallow txs
-  //       (reorg-exposed) don't feed a payment/fee check.
-  //   (2) txid-recompute BIND: fetch the RAW tx, recompute its txid with the consensus codec, and
-  //       require it == the expected txid. This binds the OUTPUTS to the txid (the indexer's decoded
-  //       outputs are otherwise unbound, a real merkle-provable txid could carry fabricated outputs).
-  //   (3) merkle inclusion: fold the txid via /tx/:id/merkle-proof and require the proof's root == the
-  //       header merkle at that height (headerMerkleAt). So the txid is mined in a sufficiently deep block
-  //       of the chain the header source follows.
-  // Any failure THROWS → the scan surfaces it rather than resolve from unverified payment data.
-  private async verifyTx(txid: string, height: number, indexerOutputs: { addr: string; value: number }[]): Promise<TxInfo> {
-    // (2) txid-recompute bind → authoritative outputs from the raw tx, not the indexer's decode.
-    const rawTx = await this.rawTxAt!(txid);
-    if (codecTxid(rawTx).toLowerCase() !== txid.toLowerCase())
-      throw new Error(`F4: raw tx for ${txid} recomputes to a different txid (forged body)`);
-    // The proposer or attester is the owner of the coin input 0 spends (recordAuthor, below). The txid strips
-    // scriptSigs, so the signature alone could be any key's; the coin's script_pubkey is read from its source tx, which
-    // the input's prevTxid commits once that tx recomputes to it: one more node read per record verified, cached with
-    // its TxInfo. A coinbase input spends no coin, so nothing is read for it.
-    const in0 = rawTx.inputs[0];
-    let source: Tx | null = null;
-    if (in0 && !isCoinbaseInput(in0)) {
-      source = await this.rawTxAt!(in0.prevTxid);
-      if (codecTxid(source).toLowerCase() !== in0.prevTxid.toLowerCase())
-        throw new Error(`F4: source tx ${in0.prevTxid} of ${txid} recomputes to a different txid (forged body)`);
-    }
-    const outputs: { addr: string; value: number }[] = [];
-    // NOTE: deliberately NOT shared with tx()'s output loop, tx() enforces strict `typeof value === "number"`
-    // on indexer JSON while this loop must accept the codec's number|bigint, and scriptPubkey is 0x-optional.
-    for (const o of rawTx.outputs) {
-      const v = Number(o.value);
-      if (!Number.isSafeInteger(v) || v < 0) continue;
-      const addr = addrOfScriptPubkey(o.scriptPubkey);
-      if (!addr) continue;
-      outputs.push({ addr, value: v });
-    }
-    // (3) merkle inclusion against the header source's merkle root.
-    const proof = await this.merkleProofAt(txid);
-    const verifiedRoot = await this.headerMerkleAt!(proof.block_height);
-    if (String(verifiedRoot).toLowerCase().replace(/^0x/, "") !== String(proof.merkle_root).toLowerCase().replace(/^0x/, ""))
-      throw new Error(`F4: tx ${txid} merkle root != header merkle at ${proof.block_height}`);
-    // proof.pos becomes the event's position, which resolve() orders a block by (CONVENTION section 33.4).
-    if (!isIndex(proof.pos))
-      throw new SourceError("SOURCE_MALFORMED", `F4: tx ${txid} merkle proof has a position that is not a safe integer >= 0 (${String(proof.pos)})`);
-    if (!verifyMerkleProof(txid, proof.pos, proof.merkle, proof.merkle_root))
-      throw new Error(`F4: tx ${txid} does not merkle-prove into block ${proof.block_height}`);
-    // (1) conf-depth gate, AFTER verification, on operands the indexer does not supply. A gate on the
-    // indexer-claimed height against the indexer-fed tip would pass a lying indexer that claims a deep height
-    // and proves a near-tip block, and a NaN claimed height (NaN < confDepth is false). Neither operand comes
-    // from the indexer: depth = verifiedTip - proof.block_height (the merkle-proven
-    // height, trusted by the checks just above), and the indexer's own claimed height MUST equal the proven
-    // one (else it is lying about where the tx sits). isSafeInteger guards NaN/Infinity on every operand.
-    if (!Number.isSafeInteger(proof.block_height) || proof.block_height < 0)
-      throw new Error(`F4: tx ${txid} merkle proof has a non-integer block_height ${proof.block_height}`);
-    if (height !== proof.block_height)
-      throw new Error(`F4: tx ${txid} indexer-claimed height ${height} != merkle-proven height ${proof.block_height} (indexer misreporting)`);
-    const depth = this.depthTip - proof.block_height;
-    if (!Number.isSafeInteger(depth) || depth < this.confDepth)
-      throw new Error(`F4: tx ${txid} verified at ${proof.block_height} is shallower than confDepth ${this.confDepth} (verified tip ${this.depthTip})`);
-    // The author is read by the rule of the height the merkle proof proves.
-    const signer = recordAuthor(rawTx, source, { height: proof.block_height, pqHeight: this.pqHeight });
-    if (!signer) throw new Error(`F4: tx ${txid} has no author: input 0 at height ${proof.block_height} is a coinbase, spends an output its source does not hold, or, below the fork height, is not signed in the 99-byte form by the coin's owner (node misreporting)`);
-    // The divergence signal: with verifyInclusion on this is the exact tell that the indexer fed
-    // outputs the consensus-bound recompute rejected. Compare the full {addr,value} multiset, not just the
-    // count, so a same-count value/addr substitution is also caught. The verified `outputs` win regardless.
-    const fp = (os: { addr: string; value: number }[]) => os.map((o) => `${o.addr}:${o.value}`).sort().join(",");
-    if (fp(indexerOutputs) !== fp(outputs))
-      console.warn(`F4: indexer decode for ${txid} differs from the consensus-bound outputs (indexer=${indexerOutputs.length} verified=${outputs.length}). Using verified outputs; the indexer is lying or buggy`);
-    return { pos: proof.pos, height: proof.block_height, outputs, body: { app: rawTx.app, signer } };
-  }
-
-  /** The height that orders an event in resolve(). With verifyInclusion on it is the merkle-proven height
-   *  from verifyTx, and the indexer row must report the same one: a row height that disagrees could move the
-   *  event within the replay, so the scan fails as it does for a forged record. Off, it is the row height. */
-  private eventHeight(rowHeight: unknown, info: TxInfo, what: string, txid: string): number {
-    const h = reqOrd(rowHeight, what);
-    if (!this.verifyInclusion) return h;
-    if (h !== info.height)
-      throw new Error(`F4: ${what} ${h} for ${txid} != merkle-proven height ${info.height} (indexer misreporting)`);
-    return info.height;
-  }
-
-  /** A proposal's record fields. Off, the indexer row's. On, the node body's, and every row field must equal them
-   *  (the uri only when the body's holds no U+0000): the body must be a cairnx:v1 Propose, and a row that disagrees
-   *  fails the scan as a misreported height does. */
-  private boundPropose(row: RawProposal, info: TxInfo, pid: string): Pick<ProposeEvent, "proposer" | "uri" | "payloadHash" | "expiresEpoch"> {
-    const fromRow = proposalFields(row);
-    if (!this.verifyInclusion) return fromRow;
-    const { app, signer } = info.body!;
-    if (app.type !== "Propose") throw new Error(`F4: proposal ${pid} is not a Propose in the node's transaction body (${app.type}) (indexer misreporting)`);
-    if (app.domain !== DOMAIN) throw new Error(`F4: proposal ${pid} has domain ${JSON.stringify(app.domain)} in the node's transaction body, not ${DOMAIN} (indexer misreporting)`);
-    const body = { proposer: signer, uri: app.uri, payloadHash: String(app.payloadHash).toLowerCase(), expiresEpoch: epochOfBody(app.expiresEpoch) };
-    // A uri holding U+0000 is no JSON, so resolve() logs the event invalid as it does any uri that is no record. An
-    // indexer store that holds no U+0000 serves another uri for it, so that one field is not compared
-    // (test/scan/scan-nul-body.test.ts).
-    return sameAsRow("proposal", pid, body.uri.includes("\u0000") ? { ...fromRow, uri: body.uri } : fromRow, body);
-  }
-
-  /** An attestation's record fields, as boundPropose: the body must be an Attest of the proposal whose list served it. */
-  private boundAttest(row: RawAttest, info: TxInfo, pid: string, txid: string): Pick<AttestEvent, "attester" | "score" | "confidence"> {
-    const fromRow = attestFields(row);
-    if (!this.verifyInclusion) return fromRow;
-    const { app, signer } = info.body!;
-    if (app.type !== "Attest") throw new Error(`F4: attestation ${txid} is not an Attest in the node's transaction body (${app.type}) (indexer misreporting)`);
-    if (String(app.proposalId).toLowerCase() !== pid)
-      throw new Error(`F4: attestation ${txid} attests ${String(app.proposalId).toLowerCase()} in the node's transaction body, listed under ${pid} (indexer misreporting)`);
-    return sameAsRow("attestation", txid, fromRow, { attester: signer, score: app.score, confidence: app.confidence });
-  }
-
-  /** A proposal row and its transaction (tx()) as the event resolve() replays: one home for the full pull and the feed
-   *  rows. */
-  private proposeEvent(p: RawProposal, info: TxInfo): ProposeEvent {
-    const pid = p.txid.toLowerCase();
-    const { proposer, uri, payloadHash, expiresEpoch } = this.boundPropose(p, info, pid);
-    return {
-      kind: "propose", id: pid, proposer, uri, payloadHash, expiresEpoch, height: this.eventHeight(p.height, info, "proposal height", pid), pos: info.pos,
-      paidTo: paidToFromOutputs(info.outputs), // protocol-fee outputs in the SAME tx (deploy/name-reg); single-sourced from cairnx-core
-    };
-  }
-
-  /** An attestation row of proposal `pid` and its transaction as the event resolve() replays (both pulls). */
-  private attestEvent(a: RawAttest, pid: string, at: TxInfo): AttestEvent {
-    const { attester, score, confidence } = this.boundAttest(a, at, pid, String(a.txid).toLowerCase());
-    return {
-      kind: "attest", txid: a.txid.toLowerCase(), proposalId: pid, attester, score, confidence,
-      height: this.eventHeight(a.height, at, "attest height", String(a.txid).toLowerCase()), pos: at.pos, paidTo: paidToFromOutputs(at.outputs),
-    };
   }
 
   /** The cairnx:v1 rows of one chain-order feed after `after`, at or below the block `tip`, which must still carry its
@@ -564,7 +338,7 @@ export class Scanner {
       if (at.height <= k.upTo || ids.has(row.txid.toLowerCase())) return null;
       const info = await txAt(row.txid, at);
       if (!info) return null;
-      const pe = this.proposeEvent(row, info);
+      const pe = proposeEvent(row, info, this.verifyInclusion);
       ids.add(pe.id);
       fresh.push(pe);
       lastP = at;
@@ -577,7 +351,7 @@ export class Scanner {
       if (at.height <= k.upTo || !map.has(pid) || ids.has(row.txid.toLowerCase())) return null;
       const info = await txAt(row.txid, at);
       if (!info) return null;
-      const ae = this.attestEvent(row, pid, info);
+      const ae = attestEvent(row, pid, info, this.verifyInclusion);
       ids.add(ae.txid);
       lastA = at;
       const list = grown.get(pid);
@@ -886,7 +660,7 @@ export class Scanner {
     const events: ChainEvent[] = [];
     for (const p of props) {
       if (!isFinal(p.height, "proposal height")) continue;
-      const pe = this.proposeEvent(p, await this.tx(p.txid, p.height));
+      const pe = proposeEvent(p, await this.tx(p.txid, p.height), this.verifyInclusion);
       events.push(pe);
       const pid = pe.id;
 
@@ -899,7 +673,7 @@ export class Scanner {
         aes = [];
         for (const a of atts) {
           if (!isFinal(a.height, "attest height")) { deferred = true; continue; }
-          aes.push(this.attestEvent(a, pid, await this.tx(a.txid, a.height)));
+          aes.push(attestEvent(a, pid, await this.tx(a.txid, a.height), this.verifyInclusion));
         }
         // a list with deferred entries is incomplete, so it must not be frozen as a closed window's list
         if (closed && !deferred) {
