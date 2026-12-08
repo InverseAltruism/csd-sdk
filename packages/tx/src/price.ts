@@ -101,7 +101,9 @@ const pqAt = (fn: string, at: BuildAt): boolean => {
  * output's price; past `cap` (the max-fee backstop, csd-tx feeCap of the total unless the caller names one) change that
  * is a valid output stays one. With no asked output the change is the one output and holds MIN_OUTPUT_VALUE. Null when
  * the coins do not pay it within `cap` or MAX_TX_BYTES. Throws a RangeError unless `inputs` is from 1 to MAX_TX_INPUTS and
- * the amounts are non-negative safe integers. Below H the builders compute no fee: it is the caller's.
+ * the amounts are non-negative safe integers. It is the fee from H and takes no height: below H the builders compute no
+ * fee, it is the caller's. It is the fee arithmetic alone; a caller still makes the builders' other checks (each asked
+ * output at least MIN_OUTPUT_VALUE, then settleChange on the change it leaves, the signed bytes at the price).
  */
 export function shapeFee(shape: Shape, p: { inputs: number; total: number; sumOut: number; cap: number }): number | null {
   const n = p.inputs;
@@ -113,7 +115,11 @@ export function shapeFee(shape: Shape, p: { inputs: number; total: number; sumOu
  * The change and fee a builder signs for a transaction at `at` (BuildAt) with `outputs` asked outputs when `change` is
  * left over `fee`: settle, from H change under LEAST_CHANGE added to the fee within `cap` (csd-tx feeCap of the input
  * total unless the caller names one), null for change under MIN_OUTPUT_VALUE that cannot be added (it needs another
- * coin). Throws a RangeError when `at` names H and no height, or on an amount that is not a non-negative safe integer.
+ * coin). With no asked output (`outputs` 0) it decides nothing and returns the change and fee as given, under the floor
+ * too: the change is then the one output, which the caller checks against soleOutputFloor. It is the change rule alone;
+ * a caller still makes the checks around it, as the builders do: every asked output at least MIN_OUTPUT_VALUE from H and
+ * the fee it starts from within `cap`. Throws a RangeError when `at` names H and no height, or on an amount that is not
+ * a non-negative safe integer.
  */
 export function settleChange(p: { change: number; fee: number; cap: number; outputs: number }, at: BuildAt): { change: number; fee: number } | null {
   const pq = pqAt("settleChange", at);
@@ -121,7 +127,8 @@ export function settleChange(p: { change: number; fee: number; cap: number; outp
 }
 
 /** soleFloor at `at` (BuildAt): what the one output of a transaction with no other output holds at least, 1 below H and
- *  MIN_OUTPUT_VALUE from it. Throws a RangeError when `at` names H and no height. */
+ *  MIN_OUTPUT_VALUE from it. The builders select for it and refuse a sole output under it; a caller assembling its own
+ *  does both. Throws a RangeError when `at` names H and no height. */
 export function soleOutputFloor(at: BuildAt): number {
   return soleFloor(pqAt("soleOutputFloor", at));
 }

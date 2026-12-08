@@ -13,7 +13,10 @@ exported as pure functions over numbers, the ones the builders apply: `shapeFee(
 total, sumOut, cap })`, the fee a builder computes from H for that shape (null when the coins do not pay it within
 `cap`); `settleChange({ change, fee, cap, outputs }, { height, pqHeight })`, the change and fee to sign (from H change
 under `LEAST_CHANGE` goes to the fee within `cap`, and null means change under `MIN_OUTPUT_VALUE` that needs another
-coin); `soleOutputFloor({ height, pqHeight })`, what the one output of a transaction with no other output holds.
+coin; with no asked output it decides nothing: check the change against `soleOutputFloor`);
+`soleOutputFloor({ height, pqHeight })`, what the one output of a transaction with no other output holds. They are the
+arithmetic alone: the caller still makes the builders' checks around them (every asked output at least
+`MIN_OUTPUT_VALUE` from H, its fee within the cap). `shapeFee` is the fee from H and takes no height.
 
 Part of the [Compute Substrate SDK](https://github.com/InverseAltruism/csd-sdk) (L0). Zero `Buffer`, runs in Node, browsers, and MV3 service workers. Deps: `@noble/*` only.
 

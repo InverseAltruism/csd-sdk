@@ -13,18 +13,21 @@
     inputs, change)`.
   - `settleChange({ change, fee, cap, outputs }, at)`: the change and fee signed at `at` (`BuildAt`): from H change
     under `LEAST_CHANGE` beside an asked output is added to the fee within `cap`; past `cap` change of at least
-    `MIN_OUTPUT_VALUE` stays an output, and smaller change gives null (it needs another coin).
+    `MIN_OUTPUT_VALUE` stays an output, and smaller change gives null (it needs another coin). With no asked output it
+    returns the change and fee as given: the caller checks that one output against `soleOutputFloor`.
   - `soleOutputFloor(at)`: the least the one output of a transaction with no other output holds, 1 below H and
     `MIN_OUTPUT_VALUE` from it.
   Each throws a `RangeError` on an amount that is not a non-negative safe integer, and the last two when `at` names H
-  and no height, as `selectInputs` does. With H null every builder makes the bytes it made before (a comparison of
+  and no height, as `selectInputs` does. They are the arithmetic alone: a caller assembling its own transaction
+  still makes the builders' checks around them (each asked output at least `MIN_OUTPUT_VALUE` from H, the fee within
+  the cap, the signed bytes at the price). With H null every builder makes the bytes it made before (a comparison of
   25,000 seeded calls of every builder, H null and H named, before and after this release: identical).
 - `src/index.ts` is split by responsibility into `at.ts`, `select.ts`, `wire.ts`, `signer.ts`, `assemble.ts` and
   `builders.ts`; the public exports are those of 0.1.28 and the ones above. Inside, a refused selection carries a
   discriminant in place of its sentence, and the builders' internal results are discriminated unions; the public
   `BuildResult` and `InputVerifier` are unchanged.
 
-## 0.1.28 (unreleased)
+## 0.1.28
 
 - The rules from the fork height H, judged by the height of the block a transaction is built for. Every builder takes
   `height` (that block, for a transaction sent now the next one) and `pqHeight` (H, csd-codec `PQ_HEIGHT` when

@@ -2,7 +2,7 @@
 // keeping its own coin selection): shapeFee, settleChange and soleOutputFloor, each checked against the builders,
 // which apply the same functions.
 import { shapeOf, bytesOf, shapeFee, settleChange, soleOutputFloor, feeCap, buildSend, buildSendVerified, buildProposeVerified, LEAST_CHANGE, type Utxo, type TxSigner } from "../src/index.js";
-import { serialize, MIN_OUTPUT_VALUE, MAX_TX_INPUTS, nodeFeeFloor } from "@inversealtruism/csd-codec";
+import { serialize, MIN_OUTPUT_VALUE, MAX_TX_INPUTS, DEFAULT_MIN_FEE_TX, nodeFeeFloor } from "@inversealtruism/csd-codec";
 import { addrFromPriv } from "@inversealtruism/csd-crypto";
 
 let pass = 0, fail = 0;
@@ -95,6 +95,15 @@ console.log("\nshapeFee: from H, the fee buildSendVerified computes for a shape:
   ok("inputs of 0 or above MAX_TX_INPUTS, or an amount that is not a safe integer: a RangeError",
     [{ inputs: 0 }, { inputs: MAX_TX_INPUTS + 1 }, { inputs: 1.5 }, { total: 1.5 }, { sumOut: -1 }, { cap: 2 ** 53 }].every((bad) =>
       throwsRange(() => shapeFee(shape, { inputs: 1, total: 100_000_000, sumOut: 50_000, cap: 1e8, ...bad }))));
+  // Two coins whose areas are 7,889 bytes each put the shape past 10,000 bytes, where the price is per byte: the
+  // input count then moves the fee.
+  const wide: TxSigner = { addr: ME, areaBytes: [7_889, 7_889], signInputs: (_d, n) => Array.from({ length: n }, () => "0x" + "ab".repeat(7_889)) };
+  const pair = [coin(30_000_000, 0), coin(25_000_000, 1)];
+  const r4 = await buildSendVerified({ outputs: [{ to: RCPT, value: 40_000_000 }], utxos: pair, verify: owned(pair), signer: wide, ...AT });
+  const s4 = shapeOf([{ value: 40_000_000, scriptPubkey: RCPT }], { type: "None" }, [7_889, 7_889]);
+  const f4 = shapeFee(s4, { inputs: 2, total: 55_000_000, sumOut: 40_000_000, cap: feeCap(55_000_000) });
+  ok("two inputs of 7,889-byte areas: shapeFee is the builder's per-byte fee, above the flat price",
+    r4.ok && r4.tx?.inputs.length === 2 && f4 === r4.fee && f4 !== null && f4 > DEFAULT_MIN_FEE_TX && f4 === nodeFeeFloor(bytesOf(s4, 2, true)));
   ok("paired: MAX_TX_INPUTS inputs is a shape", typeof shapeFee(shape, { inputs: MAX_TX_INPUTS, total: 100_000_000, sumOut: 50_000, cap: 1e8 }) === "number");
 }
 
