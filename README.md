@@ -4,10 +4,13 @@ Build dapps, wallets, bots and more on Compute Substrate in JavaScript or TypeSc
 transactions, read the chain, and verify the chain yourself instead of trusting whatever server you are
 talking to.
 
-It works the same in Node, the browser, and a Chrome extension (no `Buffer`, only two small audited crypto
-dependencies). Everything it produces is byte-for-byte identical to the official Rust node, checked on every
-release against the node's own test vectors and against real mainnet transactions, so a transaction you build
-here is one the network will accept.
+It works the same in Node, the browser, and a Chrome extension (no `Buffer`). Its runtime dependencies are the
+audited @noble/curves and @noble/hashes; csd-slh, the post-quantum signature package, adds @noble/post-quantum with
+the noble 2.x line that library pins, and no other package depends on csd-slh. The consensus encoding (transaction
+bytes, txid, signing hash, header, merkle) is byte-for-byte the official Rust node's, checked on every release
+against the node's own test vectors and against real mainnet transactions, so a transaction built here hashes and
+signs as the node computes it. Whether a node relays it also depends on its fee: a builder can pay the rules' floor
+below a node's default price, and then returns a `warning` saying so.
 
 ```
 npm i @inversealtruism/csd-codec @inversealtruism/csd-crypto @inversealtruism/csd-tx @inversealtruism/csd-client @inversealtruism/csd-light

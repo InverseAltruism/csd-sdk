@@ -26,9 +26,11 @@ export function signInput0<T extends Tx>(tx: T, priv: string): T {
   return tx;
 }
 
-/** `bare`: the tx has no outputs. `pos` places the tx in its block (default: after the specs before it there). */
-type ProposeSpec = { kind: "propose"; rec: BuiltRecord; proposer: string; height: number; pos?: number; expiresEpoch?: number | bigint; domain?: string; bare?: boolean };
-type AttestSpec = { kind: "attest"; of: number; attester: string; score: number; confidence: number; height: number; pos?: number };
+/** `bare`: the tx has no outputs. `pos` places the tx in its block (default: after the specs before it there). `coins`,
+ *  for a keyed signer: the values of the coins its inputs spend, each a source tx paying the signer (default one coin of
+ *  1,000,000). */
+type ProposeSpec = { kind: "propose"; rec: BuiltRecord; proposer: string; height: number; pos?: number; expiresEpoch?: number | bigint; domain?: string; bare?: boolean; coins?: number[] };
+type AttestSpec = { kind: "attest"; of: number; attester: string; score: number; confidence: number; height: number; pos?: number; coins?: number[] };
 export type Spec = ProposeSpec | AttestSpec;
 
 export interface ChainTx { txid: string; tx: Tx; height: number; pos: number; spec: Spec; proposalId?: string; expiresEpoch?: number | bigint }
@@ -67,9 +69,9 @@ export const PAYEE = "0x" + "dd".repeat(20);
 export function buildChain(specs: Spec[], { keys = {} as Record<string, string>, forks = [] }: { keys?: Record<string, string>; forks?: { name: string; from: number }[] } = {}) {
   const txs: ChainTx[] = [];
   const sources = new Map<string, Tx>();
-  const fund = (salt: string, owner: string): string => {
+  const fund = (salt: string, owner: string, value = 1_000_000): string => {
     const tx = { version: 1, locktime: 0, inputs: [{ prevTxid: salt, vout: 0, scriptSig: "" }],
-      outputs: [{ value: 1_000_000, scriptPubkey: owner.slice(2) }], app: { type: "None" } } as Tx;
+      outputs: [{ value, scriptPubkey: owner.slice(2) }], app: { type: "None" } } as Tx;
     const id = codecTxid(tx);
     sources.set(id, tx);
     return id;
@@ -81,7 +83,9 @@ export function buildChain(specs: Spec[], { keys = {} as Record<string, string>,
     const signer = s.kind === "propose" ? s.proposer : s.attester;
     const priv = keys[signer];
     const out = s.kind === "propose" && s.bare ? [] : [{ value: 1000 + i, scriptPubkey: (priv ? PAYEE : signer).slice(2) }];
-    const inputs = priv ? [{ prevTxid: fund("0x" + (i + 1).toString(16).padStart(64, "0"), signer), vout: 0, scriptSig: "" }] : [];
+    // coin 0's salt is the spec's number, so a chain without `coins` keeps its txids
+    const saltOf = (k: number) => "0x" + (k === 0 ? i + 1 : 0x10000 + (i + 1) * 256 + k).toString(16).padStart(64, "0");
+    const inputs = priv ? (s.coins ?? [1_000_000]).map((v, k) => ({ prevTxid: fund(saltOf(k), signer, v), vout: 0, scriptSig: "" })) : [];
     let tx: Tx, proposalId: string | undefined, expiresEpoch: number | bigint | undefined;
     if (s.kind === "propose") {
       expiresEpoch = s.expiresEpoch ?? Math.floor(s.height / EPOCH_LEN) + 1000;

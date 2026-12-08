@@ -3,14 +3,14 @@
 // height H, where an input 0 in the new form's shape gives the owner on its own. Over the recorded node captures, recordAuthor with H null
 // and with H at 1 equals authorOf on every transaction whose source the capture holds, so the change moves no replay.
 import { readFileSync } from "node:fs";
-import { COINBASE_TXID, COINBASE_VOUT, SCRIPTSIG_NEW_TAG, SLH_SIG_BYTES, headerHash, hx, merkleRoot, sigTreeRoot, sighash, txid, u64, type Tx } from "@inversealtruism/csd-codec";
+import { COINBASE_TXID, COINBASE_VOUT, SCRIPTSIG_NEW_TAG, SLH_SIG_BYTES, headerHash, merkleRoot, sighash, txid, type Tx } from "@inversealtruism/csd-codec";
 import { rpcHeaderToHeader, rpcTxToTx, type RpcTxJson } from "@inversealtruism/csd-client";
 import { authorOf, buildScriptSig, keygen, recordAuthor, signDigest } from "@inversealtruism/csd-crypto";
 import { bindServed, headerOf, readBound, type Pick } from "../src/block-read.js";
 import { httpSessions } from "../src/http.js";
 import { ReplicaConfigError, SourceError } from "../src/index.js";
 import { done, ok } from "./check.js";
-import { NODE, blockAt, cap, edit, node, type Answers } from "./node-harness.js";
+import { NODE, blockAt, cap, edit, node, validAtH, type Answers } from "./node-harness.js";
 
 type Capture = { answers: Record<string, string> };
 const captures: [string, Capture][] = [
@@ -56,23 +56,7 @@ async function authorAt(a: Answers, height: number, id: string, pqHeight?: numbe
     return { author: null, code: e instanceof SourceError ? e.code : e instanceof ReplicaConfigError ? "CONFIG" : String(e), reads: n.reads(/^\/tx\//) };
   }
 }
-// A block of the capture made into one valid at H: `f` edits it, then its coinbase takes the layout of H (the height,
-// the version byte 1, the signature root of the other transactions), every txid, the merkle root, the header's version
-// (2) and its hash are recomputed, so that it binds with H at its height.
-function atH(f?: (b: ReturnType<typeof blockAt>) => void): { answers: Answers; ids: string[] } {
-  let ids: string[] = [];
-  const answers = edit(cap.answers, EV, (b) => {
-    f?.(b);
-    const root = sigTreeRoot(b.txs.map((t) => rpcTxToTx(t)));
-    b.txs[0]!.inputs[0]!.script_sig = hx(u64(EV)) + "01" + root.slice(2);
-    for (const t of b.txs) t.txid = txid(rpcTxToTx(t));
-    ids = b.txs.map((t) => t.txid);
-    b.header.version = 2;
-    b.header.merkle = merkleRoot(ids);
-    b.hash = headerHash(rpcHeaderToHeader(b.header as never));
-  });
-  return { answers, ids };
-}
+const atH = (f?: (b: ReturnType<typeof blockAt>) => void) => validAtH(EV, f);
 const honest = await authorAt({}, EV, memberId);
 ok("the honest member's author is bound with H unnamed", /^0x[0-9a-f]{40}$/.test(honest.author ?? ""));
 const honestH = atH();

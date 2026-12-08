@@ -142,7 +142,7 @@ const REPLAY_CORPUS_PIN = {
   heightSpan: { lo: 29_865, hi: 116_988 }, // coverage floor: events must still span this range
 };
 const ADDED_SINCE_BASELINE = {
-  [`${VEC}/events.json`]: "0f61da38fb17a5eb758759b56410090a9491b54642102139d7e330275cb81f0b",
+  [`${VEC}/events.json`]: "712ccb96c45a22d44776e4e3e58a7b349ff9de2ee801e2cbda6eb643174799b4",
   [`${VEC}/hashes.json`]: "affc644f6608eeb0ddf4de7f679b55aa6160f910f47a3199e3e31dde397f6b6d",
   [`${VEC}/cases-convention.json`]: "9cb61caf0ea391cc3cd370207d7623b99ac91485d34c051e763f671bb3ca76be",
   [`${VEC}/forward.json`]: "bc56213e507fa6f6ba7c6f2da1f4180215cb8e3ea07c95c33177c1b688aa2b2c",

@@ -103,8 +103,8 @@ ok("a seed wrong at the origin is refused and not kept: once the server serves t
   sd2.cursor?.hash === blockAt(all, cap.to).hash && sd2.lastError === null);
 
 const huge = (chunks: number) => new Response(new ReadableStream({ pull(c) { if (chunks-- > 0) c.enqueue(new Uint8Array(9 * 1024 * 1024)); else c.close(); } }), { status: 200 });
-const big = await driveHosted({ answers: all, fail: (p) => (p.startsWith("/api/blocks/") ? huge(2) : null) }, anchor).run();
-ok("a page streamed past 16 MiB: SOURCE_MALFORMED, refused before it is parsed", big.lastError?.code === "SOURCE_MALFORMED" && /over 16777216 bytes/.test(big.lastError.reason));
+const big = await driveHosted({ answers: all, fail: (p) => (p.startsWith("/api/blocks/") ? huge(4) : null) }, anchor).run();
+ok("a page streamed past the block cap (32 MiB): SOURCE_MALFORMED, refused before it is parsed", big.lastError?.code === "SOURCE_MALFORMED" && /over 33554432 bytes/.test(big.lastError.reason));
 const short = (p: string) => (p.startsWith("/api/blocks/") ? new Response('{"ok":true,"blocks":[]}') : null);
 const shortSeed = (p: string) => (p.startsWith("/api/headers/") ? new Response('{"ok":true,"headers":[]}') : null);
 const [sp, ss] = [await driveHosted({ answers: all, fail: short }, anchor).run(), await driveHosted({ answers: all, fail: shortSeed }, anchor).run()];

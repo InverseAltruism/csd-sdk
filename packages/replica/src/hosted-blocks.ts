@@ -5,7 +5,8 @@
 // while the budget lasts (always one). A page is the route's whole aligned 64 when all of it lies at or below that
 // height, so every reader asks the same URLs and an edge cache can serve them; the part below the cursor is
 // dropped. With `maxBlocks` of 64 or more a step that spans pages ends on a page's last block, so no page is read
-// twice; with fewer a page is read once per step that needs it. Each page's headers go to the root, then each block
+// twice; with fewer a page is read once per step that needs it. Every /api/blocks answer, a page or one block, is read
+// under csd-client's DEFAULT_MAX_RESPONSE_BYTES, the cap of whole node blocks. Each page's headers go to the root, then each block
 // is bound and its events made as block-read.ts does it. A page the root or the binding refuses is read once more
 // past caches (http.ts) from the first block not bound, since an edge may hold a page marked immutable that a
 // deeper reorg replaced; only that second answer is refused. A failure after blocks are bound ends the step before
@@ -13,6 +14,7 @@
 // branch below them) are dropped, and a step they empty returns the root's rollback. A rollback the root is owed is
 // returned before the server is read. The step's tip is the root's (types.ts, TipView); the server's height is `reach`.
 // The root's header window, where it keeps one, goes to the loop and back through the source (types.ts, Source).
+import { DEFAULT_MAX_RESPONSE_BYTES } from "@inversealtruism/csd-client";
 import { anchorRoot } from "./anchor-root.js";
 import { checkBasis } from "./basis.js";
 import { bindServed, eventsOf, headerOf, memberPick, pickOf, readHead, type Served } from "./block-read.js";
@@ -65,7 +67,7 @@ export function hostedBlocks(o: HostedBlocksOptions): BlocksSource {
       for (let fresh = false; ; fresh = true) {
         const a = p - (p % PAGE), whole = a + PAGE - 1 <= server.height, end = Math.min(a + PAGE - 1, to), lo = whole ? a : p, n = whole ? PAGE : end - p + 1;
         try {
-          const rows = pageOf(lo, n)(await s.json(`/api/blocks/${lo}/${n}`, fresh)).filter((r) => r.height >= p && r.height <= end);
+          const rows = pageOf(lo, n)(await s.json(`/api/blocks/${lo}/${n}`, fresh, DEFAULT_MAX_RESPONSE_BYTES)).filter((r) => r.height >= p && r.height <= end);
           const v = await root.check(s, ctx, server, rows, fresh), cut = await prune();
           if ("kind" in v || cut) {
             const back = "kind" in v ? v : root.owed(ctx);
@@ -120,7 +122,7 @@ export function hostedBlocks(o: HostedBlocksOptions): BlocksSource {
         if (x!.hash !== hash) throw new SourceError("HEADER_INVALID", `the block served at ${height} is not the verified one`);
         if (b.prev !== null && x!.header.prev.toLowerCase() !== b.prev) throw new SourceError("BRANCH_MOVED", `block ${height} does not link to ${b.prev}`);
         return bindServed(s, x!, pickOf(b.authors, b.rule));
-      });
+      }, DEFAULT_MAX_RESPONSE_BYTES);
     },
   };
 }

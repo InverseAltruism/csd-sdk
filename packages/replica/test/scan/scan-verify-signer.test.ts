@@ -9,7 +9,7 @@ import { recoverSigner, buildScriptSig, parseScriptSig, pubFromPriv, signDigest 
 import { SCRIPTSIG_NEW_TAG, SLH_SIG_BYTES, sighash, type Tx } from "@inversealtruism/csd-codec";
 import { Scanner } from "../../src/scanner.js";
 import { resolve } from "@inversealtruism/cairnx-core";
-import { type ProposeEvent } from "@inversealtruism/cairnx-core";
+import { type ChainEvent, type ProposeEvent } from "@inversealtruism/cairnx-core";
 import { deploy, mint } from "@inversealtruism/cairnx-core";
 import { H0, KA, KB, KC, KEYS, PAYEE, buildChain, type Forge, type Spec } from "./scan-chain.js";
 
@@ -107,6 +107,13 @@ await at("the same body with the coin's source tx served paying KC does not reco
 // on its own: KA's, so a row naming KC fails at the row check and a row naming KA resolves. Every other area is
 // checked as below H at every height, so the re-signed old-form body above still has no author.
 const fromH = <T extends object>(node: T, pqHeight: number | null) => ({ ...node, pqHeight });
+// From H each event also carries its fee, proved from its inputs' sources (scan-fee.test.ts): every record here spends
+// one coin of 1,000,000, so its fee is that less its outputs. The other fields are the honest scan's.
+const feeAtH = (id: string) => String(1_000_000 - txOf(id).outputs.reduce((n, o) => n + Number(o.value), 0));
+const sameFromH = (fromHEvents: ChainEvent[], honest: ChainEvent[]) => {
+  assert.deepEqual(fromHEvents.map(({ fee: _fee, ...e }) => e), honest);
+  for (const e of fromHEvents) assert.equal(e.fee, feeAtH(e.kind === "propose" ? e.id : e.txid));
+};
 const newArea = SCRIPTSIG_NEW_TAG.toString(16).padStart(2, "0") + "20".repeat(32) + "ab".repeat(SLH_SIG_BYTES);
 await at("from H: the old-form body re-signed by KC still has no author: the scan fails", async () => {
   await rejects(scan({ [T0]: { proposer: KC } }, fromH(nodeServes(T0, resigned), H0)), /^F4: tx 0x[0-9a-f]+ has no author: /);
@@ -116,7 +123,7 @@ await at("from H: a new-form area on input 0 is KA's; the row naming KC fails at
 });
 await at("from H: the new-form body with the row naming KA resolves as the honest one", async () => {
   const [a, b] = [await scan({}, fromH(nodeServes(T0, newArea), H0)), await off()];
-  assert.deepEqual(a.events, b.events);
+  sameFromH(a.events, b.events);
   assert.equal(ev(a.events, T0)?.proposer, KA);
 });
 await at("from H: an empty signature area on input 0 has no author", async () => {
@@ -125,9 +132,9 @@ await at("from H: an empty signature area on input 0 has no author", async () =>
 await at("H one block above the record: the new-form body has no author, as with H unnamed", async () => {
   await rejects(scan({ [T0]: { proposer: KA } }, fromH(nodeServes(T0, newArea), H0 + 1)), /^F4: tx 0x[0-9a-f]+ has no author: /);
 });
-await at("paired: honest records with H named at the first record resolve exactly as with the flag off", async () => {
+await at("paired: honest records with H named at the first record are the flag-off events, each with its proven fee", async () => {
   const [a, b] = [await scan({}, fromH(chain.verified({ verifiedTip: TIP }), H0)), await off()];
-  assert.deepEqual(a.events, b.events);
+  sameFromH(a.events, b.events);
 });
 
 console.log(`scan-verify-signer: ${passed} passed, ${failed.length} failed`);

@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.2.7 (unreleased)
+
+- From H each event carries its fee (CONVENTION §42), proved from the transaction every input spends by cairnx-core
+  `feeFromSources` (each source under its recomputed txid, the coin at the input's output index; a coinbase input, an
+  outpoint two inputs spend or a coin the source does not hold is refused): in a block read (`nodeBlocks`,
+  `hostedBlocks`, `readBlocks`; `BoundBlock.fees`), and in the Scanner when it has `rawTxAt`, with `verifyInclusion`
+  on, or off for a record whose `/tx` height is its row's. A source that cannot be read or bound fails the read, as
+  for the author; a Scanner without `rawTxAt` gives no fee, and from H resolve() decides nothing on such a record.
+  Below H, and while H is null, no fee is read and no event changes. `dryRun` and `pinned` give no fee yet.
+- The open server relays a node answer under csd-client's `DEFAULT_MAX_RESPONSE_BYTES` (32 MiB, the node's JSON of
+  the largest block), where it took 16 MiB, so a block the client reads directly passes the relay too, and
+  `hostedBlocks` reads the front door's `/api/blocks` pages and single blocks under the same cap; the replica's other
+  API reads keep 16 MiB. `cappedText` and `cappedJson` read through csd-client's `readCappedText`.
+- The Scanner's source is split by responsibility (`scan-rows.ts`, `scan-tx.ts`, `scan-events.ts`); no behaviour
+  change.
+- Pins cairnx-core 0.2.15, csd-client 0.1.25 and csd-light 0.1.32.
+
 ## 0.2.6 (unreleased)
 
 - Pins cairnx-core 0.2.14, the convention's minimum fee at every height (CONVENTION §42). The replica gives no fee yet:

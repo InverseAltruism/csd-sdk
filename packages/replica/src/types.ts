@@ -97,10 +97,12 @@ export interface Source {
 export interface HeldWindow { readonly bytes: Uint8Array; readonly work: string; readonly workRoot: Cursor }
 
 /** A complete block bound to its header: every txid recomputed from its body and the set hashing to the header's
- *  merkle root; `authors` holds, by txid, the author bound to each transaction the read asked for. */
+ *  merkle root; `authors` holds, by txid, the author bound to each transaction the read asked for, and `fees`, from H
+ *  (csd-codec PQ_HEIGHT unless the read names another), the fee bound to each of them from the coins its inputs spend
+ *  (CONVENTION section 42); below H it is empty. */
 export interface BoundBlock {
   readonly height: number; readonly hash: string; readonly header: BlockHeader; readonly txs: readonly BoundTx[];
-  readonly authors: ReadonlyMap<string, string>;
+  readonly authors: ReadonlyMap<string, string>; readonly fees: ReadonlyMap<string, string>;
 }
 
 /** A caller's verified headers from `floor`, read at `origin`, synced by their owner: `sync` brings them to

@@ -151,25 +151,36 @@ def record_commitment(app_hex):
     if r.at != len(r.b): raise ValueError("bytes after the payload")
     return key_record_of(payload)
 
-def read_tx(tx_hex):
-    """A transaction's txid (sha256d of its encoding with every non-coinbase signature area emptied) and its record."""
+def parse_tx(tx_hex):
+    """A transaction from its bytes: its txid (sha256d of its encoding with every non-coinbase signature area emptied),
+    its inputs as (prev_txid, vout), its outputs' values and its payload (read_payload)."""
     r = _Bytes(unhex(tx_hex))
     stripped = [r.take(4)]                                  # version
     n_in = r.u64(); stripped.append(struct.pack("<Q", n_in))
+    inputs = []
     for _ in range(n_in):
         prev, vout = r.take(32), r.take(4)
         area = r.blob()
         coinbase = prev == bytes(32) and vout == b"\xff\xff\xff\xff"
         kept = area if coinbase else b""
         stripped += [prev, vout, struct.pack("<Q", len(kept)), kept]
+        inputs.append(("0x" + prev.hex(), struct.unpack("<I", vout)[0]))
     n_out = r.u64(); stripped.append(struct.pack("<Q", n_out))
-    for _ in range(n_out): stripped.append(r.take(8 + 20))
+    values = []
+    for _ in range(n_out):
+        out = r.take(8 + 20)
+        stripped.append(out); values.append(struct.unpack("<Q", out[:8])[0])
     stripped.append(r.take(4))                              # locktime
     start = r.at
     payload = read_payload(r)
     stripped.append(r.b[start:r.at])
     if r.at != len(r.b): raise ValueError("bytes after the transaction")
-    return "0x" + sha256(sha256(b"".join(stripped))).hex(), key_record_of(payload)
+    return "0x" + sha256(sha256(b"".join(stripped))).hex(), inputs, values, payload
+
+def read_tx(tx_hex):
+    """A transaction's txid and its record."""
+    tid, _, _, payload = parse_tx(tx_hex)
+    return tid, key_record_of(payload)
 
 # ---- the rule (the node's keys.rs, in this file's words) ----
 #

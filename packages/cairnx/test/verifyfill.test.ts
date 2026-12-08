@@ -491,6 +491,35 @@ ok(mutCap.safe === true, `MUTATION[cap guard removed]: at-cap fill now PASSES (s
   ok(provenOfferRefusal(recOf(honestRec), atPre(ACTIVATION_HEIGHT)) === null, "provenOfferRefusal: an offer at ACTIVATION_HEIGHT passes");
 }
 
+// ── 13b. the offer's proven fee (CONVENTION §42): from H an offer whose transaction paid under the minimum, or whose
+//    fee the client could not prove, is refused, as resolve() voids or does not decide it; below H, and while H is
+//    null, the verdict on the call shape the clients send (no fee) is unchanged. ──
+{
+  const H = H0 + 2;
+  const recOf = (built: { uri: string; payloadHash: string }) => parseRecord(built.uri, built.payloadHash) as never;
+  const honestRec = offer({ give: { ticker: "AAA", amount: "10" }, want: { value: "500000000", payto: A } });
+  const tx = { domain: "cairnx:v1", height: H, expiresEpoch: epochOf(H) + 200, seller: A };
+  const atH = { pqHeight: H };
+  // what resolve() does with the same offer and fee at H
+  const opened = (fee?: string) => {
+    const ev = { ...PE(id("0e"), honestRec, H, A, epochOf(H) + 200), ...(fee === undefined ? {} : { fee }) } as ChainEvent;
+    return resolve([base[0]!, { ...base[1]!, fee: "25000000" } as ChainEvent, ev], H + 10, atH).offers[id("0e")]?.status === "open";
+  };
+  ok(provenOfferRefusal(recOf(honestRec), tx) === null && provenOfferRefusal(recOf(honestRec), { ...tx, fee: "25000000" }) === null,
+    "offer fee: while H is null an offer passes without a fee and with an honest one");
+  ok(provenOfferRefusal(recOf(honestRec), tx, { pqHeight: H + 1 }) === null, "offer fee: below H an offer without a fee passes");
+  const honest = provenOfferRefusal(recOf(honestRec), { ...tx, fee: "25000000" }, atH);
+  ok(honest === null && opened("25000000"), "offer fee: from H an offer that paid the minimum passes, and resolve() opens it");
+  const short = provenOfferRefusal(recOf(honestRec), { ...tx, fee: "24999999" }, atH);
+  ok(short !== null && /under the convention's minimum fee/.test(short) && !opened("24999999"),
+    `offer fee: from H an offer one base unit under the minimum is refused, as resolve() voids it (${short})`);
+  const unknown = provenOfferRefusal(recOf(honestRec), tx, atH);
+  ok(unknown !== null && /not proven/.test(unknown), `offer fee: from H an offer without a proven fee is refused (${unknown})`);
+  ok(/not a decimal u64/.test(provenOfferRefusal(recOf(honestRec), { ...tx, fee: "025000000" }, atH) ?? ""), "offer fee: a malformed fee is refused");
+  ok(/not a cairnx:v1 Propose/.test(provenOfferRefusal(recOf(honestRec), { ...tx, domain: "unrelated:v1", fee: "1" }, atH) ?? ""),
+    "offer fee: the domain is decided before the fee, as resolve() drops another domain's record first");
+}
+
 // ── 15. four guards no other case reaches: the depth clamp to the PoW tip, the claim depth's value scaling, the
 //    zero-delivery refusal and the FILL_TIP_MARGIN deadline ──
 {

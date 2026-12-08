@@ -234,6 +234,9 @@ export const makerRebate = (value: bigint): bigint => REBATE_FLAT + (value * Big
 export const TICKER_RE = /^[A-Z][A-Z0-9]{2,11}$/;
 export const ADDR_RE = /^0x[0-9a-f]{40}$/;
 export const AMOUNT_RE = /^(0|[1-9][0-9]*)$/;
+/** A fee as an event carries it (CONVENTION §42): a decimal string of an integer from 0 to 2^64 - 1, without a sign or a
+ *  leading zero. */
+export const isFee = (v: unknown): v is string => typeof v === "string" && v.length <= 20 && AMOUNT_RE.test(v) && BigInt(v) < 1n << 64n;
 // names: lowercase ASCII only (no unicode → no homograph/confusable class), 1–32 chars,
 // alnum + internal hyphens, no leading/trailing hyphen. Single/double-char names are valid
 // (premium-priced, see nameRegFee). Deterministic for every indexer.

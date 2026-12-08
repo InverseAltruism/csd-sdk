@@ -149,8 +149,11 @@ the same read as one command.
   page is read twice; with fewer, a page is read once by each step that needs it. A page refused for what it holds
   (a block that does not link or verify, a body that does not bind) is read once more from the first block not
   bound, with a fresh query parameter, and only that answer is refused; `readBlocks` over the source re-reads a
-  block the same way. Blocks bound before a refusal are kept. The route does not yet carry `spent_tx`, so each
-  member's source transaction is one `/api/rpc/tx/:id` read. No pace is set by default: a 429 is waited per its
+  block the same way. Blocks bound before a refusal are kept. Every `/api/blocks` answer, a page or one block, is
+  read under csd-client's `DEFAULT_MAX_RESPONSE_BYTES` (32 MiB), the cap of every read of whole node blocks; a page
+  over it is `SOURCE_MALFORMED`, and there is no smaller page to fall back to (`test/block-cap.test.ts`). The route
+  does not yet carry `spent_tx`, so each member's source transaction is one `/api/rpc/tx/:id` read, and from H one
+  more for each other transaction its inputs spend. No pace is set by default: a 429 is waited per its
   Retry-After.
 
   What the hosted route must keep for this source: it ignores unknown query parameters, and any cache in front of
@@ -184,7 +187,11 @@ the same read as one command.
   `readBlocks({ source, from, to, authors, rule?, signal? })`, in `.` with `SourceError`, yields each block from
   `from` to `to` bound and linked to the one before, as a `BoundBlock` with the authors of `authors` bound: `"none"`,
   `"all"` (every transaction but the coinbase) or `"members"` (each Propose in the rule's domain and each Attest). It
-  throws `SourceError`, `BRANCH_MOVED` for a block that does not link to the one before.
+  throws `SourceError`, `BRANCH_MOVED` for a block that does not link to the one before. From H (csd-codec
+  `PQ_HEIGHT`) a block read also binds the fee of each of those transactions (`BoundBlock.fees`, and the `fee` of its
+  event, CONVENTION section 42): the value of the coin every input spends, read from its source transaction once that
+  hashes to the input's prevTxid, less the outputs. A source the node does not serve fails the read, as for the
+  author. Below H no fee is read.
 - `nodeWitness({ node, fetch? })` and `hostedWitness({ origin, fetch? })`, in `./browser` and `./server`: witnesses for
   the reader (below), a node's `/tip` and `/block/height/:h`, or our front door's `/api/rpc/tip` and
   `/api/headers/:h/1`. A witness vouches for no record, so any http or https address without credentials, query or
@@ -589,7 +596,8 @@ header source the caller wires.
 | `indexerUrl`, `fetch`, `timeoutMs`, `pageSize`, `attPageSize`, `feedPageSize`, `keptMax`, `keptRefresh` | the Scanner's (`ScanOptions`); `fetch` and `timeoutMs` also serve the feed's block-hash and block-time reads |
 | `waitMaxMs` | the Scanner's: the longest `Retry-After` of a 429 or 503 waited out before the same request goes again, three refusals of one request in a row at most; a whole number from 0 (no wait) to 300,000, else `ReplicaConfigError`; the Scanner's default is 0 (a 429 or 503 throws), the feed's `RETRY_WAIT_MAX_MS`, 60 s; it also serves the feed's own reads and `Source.tip()` |
 | `verifyInclusion`, `confDepth` | inclusion on, and the depth of the final height below the verified tip (default 12) |
-| `headerMerkleAt(height)`, `rawTxAt(txid)`, `verifiedTipHeight()`, `merkleProofAt(txid)` | the Scanner's reads of the caller's verified side, for inclusion |
+| `headerMerkleAt(height)`, `rawTxAt(txid)`, `verifiedTipHeight()`, `merkleProofAt(txid)` | the Scanner's reads of the caller's verified side, for inclusion; from H, with inclusion on or off, `rawTxAt` also gives each record's fee (below) |
+| `pqHeight` | H, csd-codec `PQ_HEIGHT` when omitted (null while no release names it): the height from which a record's author may be in the new form and its fee is read |
 | `headerAt(height)` | the feed's, required with `verifyInclusion`: `{ hash, time }` of the block at a height on the caller's verified headers (the same source as `headerMerkleAt` and `verifiedTipHeight`), asked at or below the final height; without it `indexerFeed` throws `ReplicaConfigError` |
 
 With `verifyInclusion` the feed trusts the caller's verified headers for every block hash it holds and for the tip and
@@ -600,6 +608,16 @@ that is not a safe integer >= 0 is `SOURCE_MALFORMED`), so the indexer cannot mo
 record, and of a transaction the chain holds in two blocks (CONVENTION section 33.2) it can prove the later copy
 alone, which is why the level stays 2 and not 3. Without `verifyInclusion` (level 1) the indexer is trusted for all
 of it: which records exist, their heights, positions, fields, authors and outputs, and the block hashes and tip.
+
+From H every record's event carries its fee (CONVENTION section 42), read with `rawTxAt`, with `verifyInclusion` on
+or off: the record's raw transaction recomputed to its txid and the source transaction of every input, bound by
+cairnx-core `feeFromSources` (each source under its recomputed txid, the coin at the input's output index; a coinbase
+input or an outpoint two inputs spend is refused). A source `rawTxAt` cannot give, or one that does not recompute to
+its txid, fails the scan, and nothing short of it is kept; the next scan reads it again. With `verifyInclusion` off
+the event takes the row's height, so a fee is read only when the indexer's `/tx` answer gives the same height; when
+the two differ the record carries none. Without `rawTxAt` a record from H carries no fee, and resolve() decides
+nothing on it (`FeeUnknownError`, "absent"), so a feed that replays from H needs `rawTxAt`. Below H no fee is read
+(`test/scan/scan-fee.test.ts`).
 
 Each step reads one scan: a new one, or the scan of the step before when that step ended short of the scan's top (its
 budget, or its deadline) and the store's cursor is the one it returned, after one read that the indexer still gives
@@ -768,7 +786,9 @@ hash `0x` and 64, a height or count in decimal digits, a name as `NAME_RE` write
 another node route; a submit body over 512 KiB, compressed, not `application/json`, not UTF-8 or not a JSON object or array is a 400
 `invalid request body` (where the front door's parser would send a body that is not UTF-8 on with a replacement
 character). As the front door, a JSON array is sent on (the node refuses it) and a leading byte order mark is
-dropped; unlike it, the body's bytes are sent as received, so a number above 2^53 is not rounded. Each node read times out after 10 s and a submit after 15 s (502 `node unreachable`), under
+dropped; unlike it, the body's bytes are sent as received, so a number above 2^53 is not rounded. A node answer is
+read under csd-client's `DEFAULT_MAX_RESPONSE_BYTES` (32 MiB, the node's JSON of the largest block), as a direct
+csd-client read is; a larger one is a 502 (`test/block-cap.test.ts`). Each node read times out after 10 s and a submit after 15 s (502 `node unreachable`), under
 the wallet's own 12 s and 20 s. At most 16 node reads are in flight with 256 waiting; one more, or one that waited
 its whole timeout, is a 503 with `Retry-After: 1`. Submits have their own 4 in flight and 64 waiting, so a send never
 waits behind reads; one more is a 429 with `Retry-After: 1`, which the wallet reads as a refusal of a transaction that

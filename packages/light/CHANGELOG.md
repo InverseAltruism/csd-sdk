@@ -2,6 +2,10 @@
 
 Releases before 0.1.27 are recorded in the repo's `CONSENSUS_CHANGES.md`.
 
+## 0.1.32 (unreleased)
+
+- Pins `@inversealtruism/csd-client` 0.1.25. No csd-light source change.
+
 ## 0.1.31 (unreleased)
 
 - Pins `@inversealtruism/csd-codec` 0.1.22 and `@inversealtruism/csd-client` 0.1.24. No csd-light source change.

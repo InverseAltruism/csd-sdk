@@ -5,9 +5,9 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import type { BoundTx } from "@inversealtruism/csd-light";
-import type { App, TxOutput } from "@inversealtruism/csd-codec";
+import { deserialize, hb, type App, type TxOutput } from "@inversealtruism/csd-codec";
 import {
-  CAIRNX_EVENT_RULE, DEPLOY_FEE, TREASURY_ADDR, V29_HEIGHT, blockEvents, blockMembers, canonicalJson, deploy, eventOfTx, mint, resolve,
+  CAIRNX_EVENT_RULE, DEPLOY_FEE, TREASURY_ADDR, V29_HEIGHT, blockEvents, blockMembers, canonicalJson, deploy, eventOfTx, feeFromSources, feeOfTx, mint, resolve,
   type ChainEvent, type EventRule, type EventRuleTx, type EventsSoFar,
 } from "../src/index.js";
 
@@ -19,10 +19,13 @@ const ok = (name: string, cond: boolean) => { assert.ok(cond, name); pass++; };
 const throws = (name: string, fn: () => unknown) => { assert.throws(fn, Error, name); pass++; };
 
 type VTx = { pos: number; txid: string; app: Record<string, unknown>; outputs: { value: string; scriptPubkey: string }[] };
-type TxCase = { name: string; rule?: EventRule; input: VTx & { height: number }; author: string; expect: unknown };
-type BlockCase = { name: string; rule?: EventRule; blocks: { height: number; txs: VTx[] }[]; authors: Record<string, string>; expect: unknown };
+type TxCase = { name: string; rule?: EventRule; input: VTx & { height: number }; author: string; fee?: unknown; expect: unknown };
+type BlockCase = { name: string; rule?: EventRule; blocks: { height: number; txs: VTx[] }[]; authors: Record<string, string>; fees?: Record<string, string>;
+  feeLists?: string[][]; expect: unknown };
+type FeeCase = { name: string; inputs: number; spent: string[]; outputs: string[]; expect: unknown };
+type SourcesCase = { name: string; tx: string; sources: string[]; expect: unknown };
 const file = JSON.parse(readFileSync(new URL("./vectors/events.json", import.meta.url), "utf8")) as
-  { format: number; rule: EventRule; tx: TxCase[]; blocks: BlockCase[] };
+  { format: number; rule: EventRule; tx: TxCase[]; blocks: BlockCase[]; fee: FeeCase[]; sources: SourcesCase[] };
 
 const u64 = (v: unknown) => (typeof v === "string" && /^-?[0-9]+$/.test(v) ? BigInt(v) : v);
 const decode = (t: VTx): EventRuleTx => ({
@@ -34,7 +37,7 @@ const decode = (t: VTx): EventRuleTx => ({
 });
 const idOf = (e: ChainEvent) => (e.kind === "propose" ? e.id : e.txid);
 const runTx = (c: TxCase): unknown => {
-  try { return eventOfTx(decode(c.input), c.input.height, c.author, c.rule ?? file.rule); } catch { return "error"; }
+  try { return eventOfTx(decode(c.input), c.input.height, c.author, c.rule ?? file.rule, ...("fee" in c ? [c.fee as string] : [])); } catch { return "error"; }
 };
 const runBlocks = (c: BlockCase): unknown => {
   const eventIds = new Set<string>(), proposeIds = new Set<string>(), sofar: EventsSoFar = { eventIds, proposeIds };
@@ -44,7 +47,8 @@ const runBlocks = (c: BlockCase): unknown => {
     let evs: ChainEvent[];
     try {
       const ms = blockMembers(blk.height, txs, sofar, c.rule ?? file.rule);
-      evs = blockEvents(blk.height, txs, sofar, ms.map((m) => c.authors[m.item.txid] ?? (null as unknown as string)), c.rule ?? file.rule);
+      const fees = c.feeLists !== undefined ? c.feeLists[i] : c.fees === undefined ? undefined : ms.map((m) => c.fees![m.item.txid]);
+      evs = blockEvents(blk.height, txs, sofar, ms.map((m) => c.authors[m.item.txid] ?? (null as unknown as string)), c.rule ?? file.rule, fees);
       members.push(ms.map((m) => m.item.pos));
     } catch { return { error: i }; }
     for (const e of evs) { eventIds.add(idOf(e)); if (e.kind === "propose") proposeIds.add(e.id); events.push(e); }
@@ -53,9 +57,18 @@ const runBlocks = (c: BlockCase): unknown => {
 };
 
 ok("the file's rule is CAIRNX_EVENT_RULE", file.format === 1 && canonicalJson(file.rule) === canonicalJson(CAIRNX_EVENT_RULE));
-ok("the file holds both kinds of case", file.tx.length >= 40 && file.blocks.length >= 25);
+ok("the file holds the four kinds of case", file.tx.length >= 51 && file.blocks.length >= 30 && file.fee.length >= 13 && file.sources.length >= 14);
 for (const c of file.tx) ok(`vector ${c.name}`, canonicalJson(runTx(c)) === canonicalJson(c.expect));
 for (const c of file.blocks) ok(`vector ${c.name}`, canonicalJson(runBlocks(c)) === canonicalJson(c.expect));
+const runFee = (c: FeeCase): unknown => {
+  try { return feeOfTx({ inputs: Array.from({ length: c.inputs }, () => ({})), outputs: c.outputs.map((v) => ({ value: BigInt(v), scriptPubkey: "0x" + "b2".repeat(20) })) }, c.spent.map((v) => BigInt(v))); }
+  catch { return "error"; }
+};
+for (const c of file.fee) ok(`vector ${c.name}`, canonicalJson(runFee(c)) === canonicalJson(c.expect));
+const runSources = (c: SourcesCase): unknown => {
+  try { return feeFromSources(deserialize(hb(c.tx)), c.sources.map((s) => deserialize(hb(s)))); } catch { return "error"; }
+};
+for (const c of file.sources) ok(`vector ${c.name}`, canonicalJson(runSources(c)) === canonicalJson(c.expect));
 
 // The JS u64 input domain (§33.4): a bigint in [0, 2^64), or a number that is an integer in [0, 2^53]. 2^53 is the
 // rule's own form of a clamped expiry; a number above it no longer identifies one u64 and is refused.
@@ -81,6 +94,15 @@ assert.match(String((() => { try { eventOfTx(one(2 ** 53 + 2), H, AU); } catch (
 pass++;
 throws("a fractional expiry is refused", () => eventOfTx(one(1.5), H, AU));
 throws("a NaN value is refused", () => eventOfTx(one(5, Number.NaN), H, AU));
+// feeOfTx takes a value as a bigint below 2^64 or as a safe integer: the number 2^53 is also what a double makes of
+// 2^53 + 1, so it names no exact amount.
+const spend = (outputs: (number | bigint)[]) => ({ inputs: [{}, {}], outputs: outputs.map((value) => ({ value, scriptPubkey: PA })) });
+ok("feeOfTx sums number and bigint values exactly", feeOfTx(spend([1, 2n]), [2 ** 53 - 1, 2n ** 53n + 10n]) === String(2n ** 54n + 6n));
+throws("feeOfTx refuses the spent number 2^53", () => feeOfTx(spend([0]), [2 ** 53, 0]));
+throws("feeOfTx refuses the output value number 2^53", () => feeOfTx(spend([2 ** 53]), [2n ** 60n, 0]));
+throws("feeOfTx refuses a spent number above 2^53", () => feeOfTx(spend([0]), [2 ** 53 + 2, 0]));
+throws("feeOfTx refuses a fractional spent value", () => feeOfTx(spend([0]), [1.5, 0]));
+throws("feeOfTx refuses a transaction without an input list", () => feeOfTx({ outputs: [] } as unknown as Parameters<typeof feeOfTx>[0], []));
 
 // The corpus events are rows a scanner already normalised: the rule maps each to itself.
 const corpus = JSON.parse(readFileSync(new URL("./vectors/replay-corpus.json", import.meta.url), "utf8")) as { events: ChainEvent[] };
@@ -104,6 +126,10 @@ const block = [prop(1, 1), prop(2, 2)];
 ok("the honest call shape returns both events", blockEvents(H, block, empty(), [AU, AU]).length === 2);
 throws("one author short is refused", () => blockEvents(H, block, empty(), [AU]));
 throws("one author too many is refused", () => blockEvents(H, block, empty(), [AU, AU, AU]));
+ok("fees given one per member are carried, an undefined one as none",
+  canonicalJson(blockEvents(H, block, empty(), [AU, AU], CAIRNX_EVENT_RULE, ["25000000", undefined]).map((e) => e.fee ?? null)) === '["25000000",null]');
+ok("no fee list gives events without fees, as before", blockEvents(H, block, empty(), [AU, AU]).every((e) => !("fee" in e)));
+throws("one fee short is refused", () => blockEvents(H, block, empty(), [AU, AU], CAIRNX_EVENT_RULE, ["25000000"]));
 
 // §32 as corrected: resolve() fed both copies of a re-mined mint drops the later one only when both are at or above
 // V29; the rule's output holds the first copy alone.
@@ -168,4 +194,4 @@ ok("resolve() fed both copies at or above V29 applies one", minted([straddle[0]!
   console.log(`events rule on the recorded blocks: ${events.length} events from ${fx.blocks.length} blocks (${Object.keys(authors).length} payload transactions), ${equal}/${want.length} equal to the corpus`);
 }
 
-console.log(`cairnx-core events rule (CONVENTION §33): ${pass} passed (${file.tx.length} tx and ${file.blocks.length} blocks vectors)`);
+console.log(`cairnx-core events rule (CONVENTION §33): ${pass} passed (${file.tx.length} tx, ${file.blocks.length} blocks, ${file.fee.length} fee and ${file.sources.length} sources vectors)`);
