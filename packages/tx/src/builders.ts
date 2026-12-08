@@ -23,7 +23,7 @@ export async function buildSendVerified(p: { outputs: { to: string; value: numbe
   for (const o of p.outputs) if (!(Number(o.value) > 0)) return { ok: false, error: "each send amount must be positive" };
   const outs: TxOutput[] = p.outputs.map((o) => ({ value: Number(o.value), scriptPubkey: String(o.to) }));
   const v = validateOuts(outs, p.fee, p.maxFee, rules.pq, rules.pq);
-  if ("ok" in v) return v;
+  if (!v.ok) return v;
   const so = signerOf(p);
   if ("error" in so) return { ok: false, error: so.error };
   return verifiedBuild(p, outs, v.sumOut, p.fee, { type: "None" }, so, p.maxFee, rules.pq);
@@ -140,7 +140,7 @@ async function proposeVerified(p: ProposeArgs<number | undefined>, computed: boo
   const outs = valueOuts(p.outputs);
   if ("error" in outs) return { ok: false, error: outs.error };
   const v = validateOuts(outs, p.fee, p.maxFee, rules.pq, computed && rules.pq);
-  if ("ok" in v) return v;
+  if (!v.ok) return v;
   const so = signerOf(p);
   if ("error" in so) return { ok: false, error: so.error };
   return verifiedBuild(p, outs, v.sumOut, p.fee, { type: "Propose", domain: p.domain, payloadHash: p.payloadHash, uri: p.uri, expiresEpoch: p.expiresEpoch }, so, p.maxFee, rules.pq);
@@ -162,7 +162,7 @@ export async function buildAttestVerified(p: { proposalId: string; score: number
   if ("error" in outs) return { ok: false, error: outs.error };
   const maxFee = p.maxFee !== undefined ? p.maxFee : Math.max(p.fee, MAX_FEE_BACKSTOP);
   const v = validateOuts(outs, p.fee, maxFee, rules.pq, false);
-  if ("ok" in v) return v;
+  if (!v.ok) return v;
   const so = signerOf(p);
   if ("error" in so) return { ok: false, error: so.error };
   return verifiedBuild(p, outs, v.sumOut, p.fee, { type: "Attest", proposalId: p.proposalId, score: p.score, confidence: p.confidence }, so, maxFee, rules.pq);

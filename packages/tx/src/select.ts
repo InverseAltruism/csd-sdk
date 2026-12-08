@@ -80,39 +80,44 @@ export type InputVerifier = (inputs: { txid: string; vout: number }[]) => Promis
 /** Max exclude-and-retry rounds when the verifier names bad inputs (mirrors the wallet's node.ts). */
 const MAX_SELECT_ROUNDS = 3;
 
+/** selectAndVerify's answer: the selection and its verified total, or why there is none. `balance`: no selection from
+ *  the coins with none excluded; `excluded`: none after exclusions; `verify`: the verifier refused or threw; `owner`: a
+ *  coin of another address than the signer's, or no owner named for each coin. */
+export type Picked = { ok: true; sel: Selection; total: number } | { ok: false; why: "balance" | "excluded" | "verify" | "owner"; error: string };
+
 /** Shared select + verify with exclude-and-retry. `pick` selects by reported values from the coins not excluded.
- *  Returns the selection + VERIFIED total, or an error. With `owner` (a signer's address, canonical), every selected
+ *  Returns the selection + VERIFIED total, or a refusal. With `owner` (a signer's address, canonical), every selected
  *  coin must pay it by the verifier's `owners`: a coin of another address is excluded like an unverifiable one, and a
  *  verifier that names no owners signs nothing. */
 export async function selectAndVerify(
   pick: (exclude: ReadonlySet<string>) => Selection | null,
   verify: InputVerifier,
   owner: string | undefined,
-): Promise<{ sel: Selection; total: number } | { error: string }> {
+): Promise<Picked> {
   const exclude = new Set<string>();
   let foreign = 0;
   for (let round = 0; ; round++) {
     const sel = pick(exclude);          // selection by REPORTED values
     // M1 QC: after exclusions a short remainder must not report a bare "insufficient confirmed
     // balance": the user's displayed balance contradicts it. Name the excluded coins.
-    if (!sel) return { error: exclude.size > 0
-      ? `insufficient verifiable balance for outputs + fee: ${exclude.size - foreign} coin(s) could not be verified against the chain and ${foreign} pay another address than the signer's; all were excluded`
-      : "insufficient confirmed balance for outputs + fee" };
+    if (!sel) return exclude.size > 0
+      ? { ok: false, why: "excluded", error: `insufficient verifiable balance for outputs + fee: ${exclude.size - foreign} coin(s) could not be verified against the chain and ${foreign} pay another address than the signer's; all were excluded` }
+      : { ok: false, why: "balance", error: "insufficient confirmed balance for outputs + fee" };
     let verified: Awaited<ReturnType<InputVerifier>>;
-    try { verified = await verify(sel.inputs); } catch { return { error: "input-value verification threw (fail-closed)" }; }
+    try { verified = await verify(sel.inputs); } catch { return { ok: false, why: "verify", error: "input-value verification threw (fail-closed)" }; }
     let bad = verified.badInput;
     if (verified.ok) {
-      if (owner === undefined) return { sel, total: verified.total };
+      if (owner === undefined) return { ok: true, sel, total: verified.total };
       const owners: unknown = verified.owners;
       if (!Array.isArray(owners) || owners.length !== sel.inputs.length)
-        return { error: "the verifier named no owner for each selected coin: a signer spends only coins of its own address (csd-client verifyInputValues names them). Nothing was signed." };
+        return { ok: false, why: "owner", error: "the verifier named no owner for each selected coin: a signer spends only coins of its own address (csd-client verifyInputValues names them). Nothing was signed." };
       const i = owners.findIndex((o) => addrFromScriptPubkey(o) !== owner);
-      if (i < 0) return { sel, total: verified.total };
+      if (i < 0) return { ok: true, sel, total: verified.total };
       bad = sel.inputs[i]!;
       foreign++;
-      if (round >= MAX_SELECT_ROUNDS - 1) return { error: `coin ${bad.txid}:${bad.vout} pays ${String(owners[i])}, not the signer's address ${owner}: a signer spends only coins of its own address. Nothing was signed.` };
+      if (round >= MAX_SELECT_ROUNDS - 1) return { ok: false, why: "owner", error: `coin ${bad.txid}:${bad.vout} pays ${String(owners[i])}, not the signer's address ${owner}: a signer spends only coins of its own address. Nothing was signed.` };
     } else if (!bad || round >= MAX_SELECT_ROUNDS - 1) {
-      return { error: "could not verify selected input values against the chain (fail-closed: refusing to risk a fee-burn)" };
+      return { ok: false, why: "verify", error: "could not verify selected input values against the chain (fail-closed: refusing to risk a fee-burn)" };
     }
     exclude.add(`${String(bad.txid).toLowerCase()}:${Number(bad.vout)}`);
   }
