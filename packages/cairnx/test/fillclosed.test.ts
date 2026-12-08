@@ -2,7 +2,7 @@
 // predicate level. Events are built from the package's own record builders, so the offer binds for real.
 import assert from "node:assert/strict";
 import {
-  DEPLOY_FEE, SCORE_FILL, TREASURY_ADDR, V29_HEIGHT, deploy, epochOf, fclaim, feeBpsAt, mint, myProvenFillClosedOffer, offer,
+  CONVENTION_MIN_FEE_ATTEST, CONVENTION_MIN_FEE_PROPOSE, DEPLOY_FEE, SCORE_FILL, TREASURY_ADDR, V29_HEIGHT, deploy, epochOf, fclaim, feeBpsAt, mint, myProvenFillClosedOffer, offer,
   requiredFillOutputs, resolve, type OfferState, type ProvenAttest, type ProvenPropose,
 } from "../src/index.js";
 
@@ -123,6 +123,27 @@ t("against resolve(): holds the predicate proves closed are the ones the V29 cap
   assert.equal(done.granted, true, "three closed holds do not deny the fourth claim");
   assert.deepEqual(done.closed, [true, true, true]);
   assert.equal(open.granted, false, "three live holds on open offers deny it");
+});
+
+t("from H the fill's and the offer's proven fees are judged as resolve() judges them (CONVENTION §42)", () => {
+  const HN = { pqHeight: H_OFF }, PF = String(CONVENTION_MIN_FEE_PROPOSE), AF = String(CONVENTION_MIN_FEE_ATTEST);
+  const paid = { ...whole, fee: PF };
+  assert.equal(P(fill(fullPay, H_OFF + 20, ME, { fee: AF }), fcl, paid, ME, G, HN), true);                        // the minimum: closes
+  assert.equal(P(fill(fullPay, H_OFF + 20, ME, { fee: String(CONVENTION_MIN_FEE_ATTEST - 1n) }), fcl, paid, ME, G, HN), false);
+  assert.equal(P(fill(fullPay), fcl, paid, ME, G, HN), false);                                                    // no fill fee from H
+  assert.equal(P(fill(fullPay, H_OFF + 20, ME, { fee: AF }), fcl, whole, ME, G, HN), false);                      // no offer fee from H
+  assert.equal(P(fill(fullPay, H_OFF + 20, ME, { fee: AF }), fcl, { ...whole, fee: String(CONVENTION_MIN_FEE_PROPOSE - 1n) }, ME, G, HN), false);
+  assert.equal(P(fill(fullPay, H_OFF + 20, ME, { fee: "x" }), fcl, paid, ME, G, HN), false);                       // not a decimal u64
+});
+
+t("below H unchanged: a fee-less fill of a fee-less offer closes it, H named above them or null", () => {
+  assert.equal(P(fill(fullPay), fcl, whole, ME, G, { pqHeight: G + 100 }), true);
+  assert.equal(P(fill(fullPay), fcl, whole, ME, G, { pqHeight: null }), true);
+  assert.equal(P(fill(fullPay), fcl, whole, ME, G), true);
+});
+
+t("a pqHeight resolve() refuses throws", () => {
+  assert.throws(() => P(fill(fullPay), fcl, whole, ME, G, { pqHeight: 0 }));
 });
 
 console.log(`fillclosed: ${pass} passed`);
