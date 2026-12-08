@@ -2,7 +2,6 @@
 // member spends, read from its source transaction once that hashes to the input's prevTxid, less the outputs
 // (cairnx-core feeOfTx), carried into the member's event by eventsOf. Below H, and while H is null, no fee is read and
 // the events are those of before. A source the node does not serve, or serves forged, leaves the block unread.
-import { readFileSync } from "node:fs";
 import { CAIRNX_EVENT_RULE, FeeUnknownError, feeOfTx, resolve, type ChainEvent, type EventsSoFar } from "@inversealtruism/cairnx-core";
 import { SCRIPTSIG_NEW_TAG, SLH_SIG_BYTES, txid, type Tx } from "@inversealtruism/csd-codec";
 import { rpcTxToTx, type RpcTxJson } from "@inversealtruism/csd-client";
@@ -10,9 +9,9 @@ import { eventsOf, memberPick, readBound } from "../src/block-read.js";
 import { httpSessions } from "../src/http.js";
 import { SourceError } from "../src/index.js";
 import { done, ok } from "./check.js";
+import { corpusFees } from "./core-files.js";
 import { NODE, blockAt, cap, node, validAtH, type Answers, type Block } from "./node-harness.js";
 
-const corpusFees = (JSON.parse(readFileSync(new URL("../../cairnx/test/vectors/replay-corpus-fees.json", import.meta.url), "utf8")) as { fees: Record<string, string> }).fees;
 const idOf = (e: ChainEvent) => (e.kind === "propose" ? e.id : e.txid);
 
 console.log("feeOfTx over the recorded capture equals the corpus's recorded fees:");
