@@ -9,8 +9,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { resolverAt } from "../../../conformance/growth-streams.mjs";
 import { denseTips, inertEvents, sweepStreams, upTo } from "../../../conformance/sweep-streams.mjs";
-import * as R from "../src/index.js";
-import { replay } from "../src/resolve.js";
+import { R, replay } from "./before-h.js";
 
 const PINS: Record<string, [string, string]> = {
   A: ["f24416e9b7412226", "376b3d89ee7ee716"],

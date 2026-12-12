@@ -8,11 +8,11 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { growthStreams } from "../../../conformance/growth-streams.mjs";
 import { checkMoves } from "../../../conformance/moves-check.mjs";
-import * as R from "../src/index.js";
 import {
-  CONF_TOKEN_FILL, DEPLOY_FEE, SCORE_FILL, TREASURY_ADDR, V29_HEIGHT, deploy, epochOf, mint, offer, resolve, transfer,
+  CONF_TOKEN_FILL, DEPLOY_FEE, SCORE_FILL, TREASURY_ADDR, V29_HEIGHT, deploy, epochOf, mint, offer, transfer,
   type CairnXState, type ChainEvent, type ProposeEvent, type TokenMove,
 } from "../src/index.js";
+import { R, resolve } from "./before-h.js";
 
 // Each check runs to the end and is counted, so a mutation reports every check it turns red.
 let pass = 0, fail = 0;

@@ -1,7 +1,8 @@
 // Conformance: replay every language-neutral vector and require byte-identical canonical state.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { canonicalState, resolve, stateHash } from "../src/index.js";
+import { canonicalState, stateHash } from "../src/index.js";
+import { resolve } from "./before-h.js";
 
 const { format, cases } = JSON.parse(readFileSync(new URL("./vectors/cases.json", import.meta.url), "utf8"));
 assert.equal(format, 2);

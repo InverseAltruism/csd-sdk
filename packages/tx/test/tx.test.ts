@@ -1,6 +1,6 @@
 // @inversealtruism/csd-tx: builder + coin-selection conformance + adversarial guards.
-import { selectInputs, buildSend, buildSendVerified, buildPropose, buildAttest, buildProposeVerified, buildAttestVerified, buildKeyRecordVerified, curveSigner, keyRecordTiming, keyRecordExpiry, KEY_RECORD_EXPIRY_EPOCHS, signTx, txToNodeJson, type SignWith, type TxSigner, type Utxo } from "../src/index.js";
-import { txid, sighash, serialize, sha256d, hx, strippedTx, keyRecordCommitment, MIN_FEE_PROPOSE, KEY_RECORD_DOMAIN, KEY_RECORD_URI, type Tx } from "@inversealtruism/csd-codec";
+import { selectInputs, buildSend, buildSendVerified, buildPropose, buildAttest, buildProposeVerified, buildAttestVerified, buildKeyRecordVerified, curveSigner, keyRecordExpiry, KEY_RECORD_EXPIRY_EPOCHS, signTx, txToNodeJson, type SignWith, type TxSigner, type Utxo } from "../src/index.js";
+import { txid, sighash, serialize, sha256d, hx, strippedTx, keyRecordCommitment, MIN_FEE_PROPOSE, KEY_RECORD_DOMAIN, KEY_RECORD_URI, KEY_RECORDS_FROM, type Tx } from "@inversealtruism/csd-codec";
 import { KEY_RECORD_BINDING_TX, KEY_RECORD_BINDING_TX_700, KEY_RECORD_KEY_A, KEY_RECORD_KEY_B } from "@inversealtruism/csd-vectors";
 import { addrFromPriv, parseScriptSig, verifyDigest } from "@inversealtruism/csd-crypto";
 import * as csdTx from "../src/index.js";
@@ -14,47 +14,47 @@ const RCPT = "0x" + "cc".repeat(20);
 const utxo = (value: number, conf = 6, coinbase = false, i = 0) => ({ txid: "0x" + (i + 1).toString(16).padStart(64, "0"), vout: 0, value, confirmations: conf, coinbase });
 
 console.log("coin selection (hardened):");
-ok("selects largest-first to cover need", selectInputs([utxo(100, 6, false, 0), utxo(500, 6, false, 1)], 400)?.total === 500);
-ok("returns null when insufficient", selectInputs([utxo(100)], 400) === null);
-ok("ignores unconfirmed (confirmations<1)", selectInputs([utxo(1000, 0)], 100) === null);
-ok("ignores missing-confirmations coin", selectInputs([{ txid: "0x" + "ab".repeat(32), vout: 0, value: 1000 }], 100) === null);
-ok("dedupes the same outpoint", selectInputs([utxo(100, 6, false, 0), utxo(100, 6, false, 0)], 150) === null);
-ok("rejects unsafe-magnitude value", selectInputs([{ ...utxo(0), value: Number.MAX_SAFE_INTEGER + 4 }], 1) === null);
-ok("prefers non-coinbase, falls back to coinbase", selectInputs([utxo(1000, 6, true, 9)], 100)?.total === 1000);
+ok("selects largest-first to cover need", selectInputs([utxo(100, 6, false, 0), utxo(500, 6, false, 1)], 400, undefined, undefined, null)?.total === 500);
+ok("returns null when insufficient", selectInputs([utxo(100)], 400, undefined, undefined, null) === null);
+ok("ignores unconfirmed (confirmations<1)", selectInputs([utxo(1000, 0)], 100, undefined, undefined, null) === null);
+ok("ignores missing-confirmations coin", selectInputs([{ txid: "0x" + "ab".repeat(32), vout: 0, value: 1000 }], 100, undefined, undefined, null) === null);
+ok("dedupes the same outpoint", selectInputs([utxo(100, 6, false, 0), utxo(100, 6, false, 0)], 150, undefined, undefined, null) === null);
+ok("rejects unsafe-magnitude value", selectInputs([{ ...utxo(0), value: Number.MAX_SAFE_INTEGER + 4 }], 1, undefined, undefined, null) === null);
+ok("prefers non-coinbase, falls back to coinbase", selectInputs([utxo(1000, 6, true, 9)], 100, undefined, undefined, null)?.total === 1000);
 
 console.log("\nselectInputs `exclude` (0.1.16 upstream of the wallet's ghost-coin skip; mirrors cairn-wallet/test/selectinputs-parity.ts):");
 {
   const key = (u: { txid: string; vout: number }) => `${u.txid.toLowerCase()}:${u.vout}`;
   const best = utxo(900, 6, false, 9), other = utxo(800, 6, false, 1); // best's txid ends …0a (carries a hex letter)
-  ok("an excluded outpoint is never selected, even as the best coin", selectInputs([best, other], 700, new Set([key(best)]))?.inputs[0]?.txid === other.txid);
-  ok("exclusion can exhaust the pool → null", selectInputs([best], 100, new Set([key(best)])) === null);
-  ok("exclude key is case-sensitive by contract: an UPPERCASE-txid key excludes NOTHING (the caller must lowercase)", selectInputs([best, other], 700, new Set([`0x${best.txid.slice(2).toUpperCase()}:${best.vout}`]))?.inputs[0]?.txid === best.txid);
-  ok("2-arg call behavior unchanged (no exclude → best coin picked)", selectInputs([best, other], 700)?.inputs[0]?.txid === best.txid);
+  ok("an excluded outpoint is never selected, even as the best coin", selectInputs([best, other], 700, new Set([key(best)]), undefined, null)?.inputs[0]?.txid === other.txid);
+  ok("exclusion can exhaust the pool → null", selectInputs([best], 100, new Set([key(best)]), undefined, null) === null);
+  ok("exclude key is case-sensitive by contract: an UPPERCASE-txid key excludes NOTHING (the caller must lowercase)", selectInputs([best, other], 700, new Set([`0x${best.txid.slice(2).toUpperCase()}:${best.vout}`]), undefined, null)?.inputs[0]?.txid === best.txid);
+  ok("no exclude: the best coin is picked", selectInputs([best, other], 700, undefined, undefined, null)?.inputs[0]?.txid === best.txid);
 }
 
 console.log("\nbuildSend:");
-const send = buildSend({ outputs: [{ to: RCPT, value: 100 }], fee: 10, utxos: [utxo(1000)], priv: PRIV });
+const send = buildSend({ pqHeight: null, outputs: [{ to: RCPT, value: 100 }], fee: 10, utxos: [utxo(1000)], priv: PRIV });
 ok("buildSend ok", send.ok === true);
 ok("change returns to sender", send.tx!.outputs.some((o) => o.scriptPubkey === ME && Number(o.value) === 890));
 ok("recipient paid exactly", send.tx!.outputs.some((o) => o.scriptPubkey === RCPT && Number(o.value) === 100));
 ok("value conserved: inputs == outputs + fee", Number(send.inTotal) === send.tx!.outputs.reduce((s, o) => s + Number(o.value), 0) + Number(send.fee));
 ok("signed tx verifies against the sighash", (() => { const sh = sighash({ ...send.tx!, inputs: send.tx!.inputs.map((i) => ({ ...i, scriptSig: "0x" })) } as any); const ss = send.tx!.inputs[0]!.scriptSig.slice(2); const sig = "0x" + ss.slice(2, 2 + 128); const pub = "0x" + ss.slice(2 + 128 + 2); return verifyDigest(sig, pub, sh); })());
 ok("txid recomputes", send.txid === txid(send.tx!));
-ok("rejects a bad recipient", buildSend({ outputs: [{ to: "0xnothex", value: 1 }], fee: 1, utxos: [utxo(1000)], priv: PRIV }).ok === false);
-ok("rejects insufficient balance", buildSend({ outputs: [{ to: RCPT, value: 10_000 }], fee: 1, utxos: [utxo(100)], priv: PRIV }).ok === false);
+ok("rejects a bad recipient", buildSend({ pqHeight: null, outputs: [{ to: "0xnothex", value: 1 }], fee: 1, utxos: [utxo(1000)], priv: PRIV }).ok === false);
+ok("rejects insufficient balance", buildSend({ pqHeight: null, outputs: [{ to: RCPT, value: 10_000 }], fee: 1, utxos: [utxo(100)], priv: PRIV }).ok === false);
 // node mempool requires feerate_ppm = fee*1e6/bytes ≥ 1; fee:0 builds a tx the node bounces
-ok("rejects fee:0 (below the node feerate floor; was a silent build-success/broadcast-fail)", buildSend({ outputs: [{ to: RCPT, value: 100 }], fee: 0, utxos: [utxo(1000)], priv: PRIV }).ok === false);
-ok("accepts fee:1 (a sub-MB tx needs only 1 base unit to clear the feerate floor)", buildSend({ outputs: [{ to: RCPT, value: 100 }], fee: 1, utxos: [utxo(1000)], priv: PRIV }).ok === true);
+ok("rejects fee:0 (below the node feerate floor; was a silent build-success/broadcast-fail)", buildSend({ pqHeight: null, outputs: [{ to: RCPT, value: 100 }], fee: 0, utxos: [utxo(1000)], priv: PRIV }).ok === false);
+ok("accepts fee:1 (a sub-MB tx needs only 1 base unit to clear the feerate floor)", buildSend({ pqHeight: null, outputs: [{ to: RCPT, value: 100 }], fee: 1, utxos: [utxo(1000)], priv: PRIV }).ok === true);
 
 console.log("\nbuildPropose / buildAttest:");
-const prop = buildPropose({ domain: "csd:test", payloadHash: "0x" + "ab".repeat(32), uri: "cairn:v1:abcdef", expiresEpoch: 9999, fee: MIN_FEE_PROPOSE, utxos: [utxo(MIN_FEE_PROPOSE * 2)], priv: PRIV });
+const prop = buildPropose({ pqHeight: null, domain: "csd:test", payloadHash: "0x" + "ab".repeat(32), uri: "cairn:v1:abcdef", expiresEpoch: 9999, fee: MIN_FEE_PROPOSE, utxos: [utxo(MIN_FEE_PROPOSE * 2)], priv: PRIV });
 ok("buildPropose ok + app=Propose", prop.ok && prop.tx!.app.type === "Propose");
-ok("propose rejects sub-minimum fee", buildPropose({ domain: "d", payloadHash: "0x" + "ab".repeat(32), uri: "u", expiresEpoch: 1, fee: 1, utxos: [utxo(1e8)], priv: PRIV }).ok === false);
-const att = buildAttest({ proposalId: "0x" + "cd".repeat(32), score: 80, confidence: 60, fee: 5_000_000, utxos: [utxo(1e7)], priv: PRIV });
+ok("propose rejects sub-minimum fee", buildPropose({ pqHeight: null, domain: "d", payloadHash: "0x" + "ab".repeat(32), uri: "u", expiresEpoch: 1, fee: 1, utxos: [utxo(1e8)], priv: PRIV }).ok === false);
+const att = buildAttest({ pqHeight: null, proposalId: "0x" + "cd".repeat(32), score: 80, confidence: 60, fee: 5_000_000, utxos: [utxo(1e7)], priv: PRIV });
 ok("buildAttest ok + app=Attest", att.ok && att.tx!.app.type === "Attest");
-ok("buildAttest accepts the CONF_TOKEN_FILL marker confidence=1_000_000", buildAttest({ proposalId: "0x" + "cd".repeat(32), score: 100, confidence: 1_000_000, fee: 5_000_000, utxos: [utxo(1e7)], priv: PRIV }).ok === true);
-ok("buildAttest REJECTS score ≥ 2^32 (no silent >>>0 wrap)", buildAttest({ proposalId: "0x" + "cd".repeat(32), score: 4294967296, confidence: 0, fee: 5_000_000, utxos: [utxo(1e7)], priv: PRIV }).ok === false);
-ok("buildAttest REJECTS a negative confidence", buildAttest({ proposalId: "0x" + "cd".repeat(32), score: 0, confidence: -1, fee: 5_000_000, utxos: [utxo(1e7)], priv: PRIV }).ok === false);
+ok("buildAttest accepts the CONF_TOKEN_FILL marker confidence=1_000_000", buildAttest({ pqHeight: null, proposalId: "0x" + "cd".repeat(32), score: 100, confidence: 1_000_000, fee: 5_000_000, utxos: [utxo(1e7)], priv: PRIV }).ok === true);
+ok("buildAttest REJECTS score ≥ 2^32 (no silent >>>0 wrap)", buildAttest({ pqHeight: null, proposalId: "0x" + "cd".repeat(32), score: 4294967296, confidence: 0, fee: 5_000_000, utxos: [utxo(1e7)], priv: PRIV }).ok === false);
+ok("buildAttest REJECTS a negative confidence", buildAttest({ pqHeight: null, proposalId: "0x" + "cd".repeat(32), score: 0, confidence: -1, fee: 5_000_000, utxos: [utxo(1e7)], priv: PRIV }).ok === false);
 
 console.log("\nnode JSON shape:");
 const nj = txToNodeJson(send.tx!);
@@ -89,15 +89,15 @@ throws("REFUSES a payload_hash that is not hex", () => txToNodeJson({ ...baseTx,
 
 console.log("\nDvP value outputs on Propose/Attest (consensus F4):");
 {
-  const dvp = buildAttest({ proposalId: "0x" + "cd".repeat(32), score: 100, confidence: 100, fee: 5_000_000,
+  const dvp = buildAttest({ pqHeight: null, proposalId: "0x" + "cd".repeat(32), score: 100, confidence: 100, fee: 5_000_000,
     outputs: [{ to: RCPT, value: 40_000_000 }], utxos: [utxo(2e8)], priv: PRIV });
   ok("attest+payment builds (atomic DvP shape)", dvp.ok === true);
   ok("payment output present with exact value", dvp.tx!.outputs.some((o) => o.value === 40_000_000 && String(o.scriptPubkey).toLowerCase() === RCPT.toLowerCase()));
   ok("change returns to sender", dvp.tx!.outputs.some((o) => String(o.scriptPubkey).toLowerCase() === addrFromPriv(PRIV).toLowerCase()));
-  const bad = buildAttest({ proposalId: "0x" + "cd".repeat(32), score: 100, confidence: 100, fee: 5_000_000,
+  const bad = buildAttest({ pqHeight: null, proposalId: "0x" + "cd".repeat(32), score: 100, confidence: 100, fee: 5_000_000,
     outputs: [{ to: RCPT, value: 0 }], utxos: [utxo(2e8)], priv: PRIV });
   ok("zero-value output refused", bad.ok === false);
-  const dvpP = buildPropose({ domain: "cairnx:v1", payloadHash: "0x" + "ab".repeat(32), uri: "u", expiresEpoch: 10,
+  const dvpP = buildPropose({ pqHeight: null, domain: "cairnx:v1", payloadHash: "0x" + "ab".repeat(32), uri: "u", expiresEpoch: 10,
     fee: 25_000_000, outputs: [{ to: RCPT, value: 100_000_000 }], utxos: [utxo(3e8)], priv: PRIV });
   ok("propose+fee-output builds (fee-bearing record shape)", dvpP.ok === true && dvpP.tx!.outputs.some((o) => o.value === 100_000_000));
 }
@@ -105,28 +105,28 @@ console.log("\nDvP value outputs on Propose/Attest (consensus F4):");
 console.log("\nmax-fee backstop (UTXO-VALUE-1: no silent fund-burn via absurd fee):");
 {
   // honest fees pass: a tiny transfer fee, and a fee-only Propose at its 0.25 CSD floor.
-  ok("normal transfer fee passes the backstop", buildSend({ outputs: [{ to: RCPT, value: 100 }], fee: 10, utxos: [utxo(1e9)], priv: PRIV }).ok === true);
-  ok("Propose at the 0.25 CSD floor passes (under the 1 CSD abs cap)", buildPropose({ domain: "d", payloadHash: "0x" + "ab".repeat(32), uri: "u", expiresEpoch: 1, fee: MIN_FEE_PROPOSE, utxos: [utxo(1e9)], priv: PRIV }).ok === true);
+  ok("normal transfer fee passes the backstop", buildSend({ pqHeight: null, outputs: [{ to: RCPT, value: 100 }], fee: 10, utxos: [utxo(1e9)], priv: PRIV }).ok === true);
+  ok("Propose at the 0.25 CSD floor passes (under the 1 CSD abs cap)", buildPropose({ pqHeight: null, domain: "d", payloadHash: "0x" + "ab".repeat(32), uri: "u", expiresEpoch: 1, fee: MIN_FEE_PROPOSE, utxos: [utxo(1e9)], priv: PRIV }).ok === true);
   // ATTACK: a hostile RPC under-reports the input → the wrapper assembles a tx whose fee swallows
   // almost the whole input (change collapsed). Simulate by requesting an absurd fee on a small input.
-  const burn = buildSend({ outputs: [{ to: RCPT, value: 100 }], fee: 990_000_000, utxos: [utxo(1_000_000_100)], priv: PRIV });
+  const burn = buildSend({ pqHeight: null, outputs: [{ to: RCPT, value: 100 }], fee: 990_000_000, utxos: [utxo(1_000_000_100)], priv: PRIV });
   ok("REFUSES an absurd fee that would burn ~all of the input (collapsed change)", burn.ok === false && /max-fee backstop/.test(String(burn.error)));
   // the backstop is both-conditions: a fee above 1 CSD but well within 10% of a large input is fine.
-  ok("a 1+ CSD fee on a large input (≤10%) still passes", buildSend({ outputs: [{ to: RCPT, value: 100 }], fee: 200_000_000, utxos: [utxo(5_000_000_000)], priv: PRIV }).ok === true);
+  ok("a 1+ CSD fee on a large input (≤10%) still passes", buildSend({ pqHeight: null, outputs: [{ to: RCPT, value: 100 }], fee: 200_000_000, utxos: [utxo(5_000_000_000)], priv: PRIV }).ok === true);
   // explicit override: a caller can deliberately authorize a higher fee.
-  ok("maxFee override lets a deliberate high fee through", buildSend({ outputs: [{ to: RCPT, value: 100 }], fee: 990_000_000, utxos: [utxo(1_000_000_100)], priv: PRIV, maxFee: 1_000_000_000 }).ok === true);
-  ok("a too-low maxFee can also tighten the cap (rejects an otherwise-fine fee)", buildSend({ outputs: [{ to: RCPT, value: 100 }], fee: 200_000_000, utxos: [utxo(5_000_000_000)], priv: PRIV, maxFee: 50_000_000 }).ok === false);
+  ok("maxFee override lets a deliberate high fee through", buildSend({ pqHeight: null, outputs: [{ to: RCPT, value: 100 }], fee: 990_000_000, utxos: [utxo(1_000_000_100)], priv: PRIV, maxFee: 1_000_000_000 }).ok === true);
+  ok("a too-low maxFee can also tighten the cap (rejects an otherwise-fine fee)", buildSend({ pqHeight: null, outputs: [{ to: RCPT, value: 100 }], fee: 200_000_000, utxos: [utxo(5_000_000_000)], priv: PRIV, maxFee: 50_000_000 }).ok === false);
   // an attest's weight IS the user's deliberate stake; never blocked by the default backstop.
-  ok("attest weight (its fee) is honored even above the abs cap", buildAttest({ proposalId: "0x" + "cd".repeat(32), score: 1, confidence: 1, fee: 300_000_000, utxos: [utxo(5e9)], priv: PRIV }).ok === true);
-  ok("REFUSES a negative maxFee (range-guarded)", buildSend({ outputs: [{ to: RCPT, value: 100 }], fee: 10, utxos: [utxo(1e9)], priv: PRIV, maxFee: -1 }).ok === false);
+  ok("attest weight (its fee) is honored even above the abs cap", buildAttest({ pqHeight: null, proposalId: "0x" + "cd".repeat(32), score: 1, confidence: 1, fee: 300_000_000, utxos: [utxo(5e9)], priv: PRIV }).ok === true);
+  ok("REFUSES a negative maxFee (range-guarded)", buildSend({ pqHeight: null, outputs: [{ to: RCPT, value: 100 }], fee: 10, utxos: [utxo(1e9)], priv: PRIV, maxFee: -1 }).ok === false);
 }
 
 console.log("\nL4: hostile-RPC confirmations (NaN/Infinity bypass):");
 const bad = (c: unknown) => ({ txid: "0x" + "ab".repeat(32), vout: 0, value: 1000, confirmations: c as number });
-ok("L4: NaN confirmations is REJECTED (NaN<1 is false)", selectInputs([bad(NaN)], 100) === null);
-ok("L4: Infinity confirmations is REJECTED", selectInputs([bad(Infinity)], 100) === null);
-ok("L4: string 'abc' confirmations (→NaN) is REJECTED", selectInputs([bad("abc")], 100) === null);
-ok("L4: a real 6-conf coin is still accepted", selectInputs([bad(6)], 100)?.total === 1000);
+ok("L4: NaN confirmations is REJECTED (NaN<1 is false)", selectInputs([bad(NaN)], 100, undefined, undefined, null) === null);
+ok("L4: Infinity confirmations is REJECTED", selectInputs([bad(Infinity)], 100, undefined, undefined, null) === null);
+ok("L4: string 'abc' confirmations (→NaN) is REJECTED", selectInputs([bad("abc")], 100, undefined, undefined, null) === null);
+ok("L4: a real 6-conf coin is still accepted", selectInputs([bad(6)], 100, undefined, undefined, null)?.total === 1000);
 
 console.log("\nH2: buildSendVerified (UTXO-VALUE-1 implicit-fee-burn cure):");
 {
@@ -134,19 +134,19 @@ console.log("\nH2: buildSendVerified (UTXO-VALUE-1 implicit-fee-burn cure):");
   const u = (value: number) => ({ txid: "0x" + "ab".repeat(32), vout: 0, value, confirmations: 6, coinbase: false });
   // under-reported input: reported 1_000_000_100, REAL 5_000_000_000. Pure buildSend would compute change
   // from the reported value and burn the difference; buildSendVerified uses the VERIFIED total.
-  const vr = await buildSendVerified({ outputs: [{ to: RCPT2, value: 100 }], fee: 10_000_000, utxos: [u(1_000_000_100)], priv: PRIV, verify: async () => ({ ok: true, total: 5_000_000_000 }) });
+  const vr = await buildSendVerified({ pqHeight: null, outputs: [{ to: RCPT2, value: 100 }], fee: 10_000_000, utxos: [u(1_000_000_100)], priv: PRIV, verify: async () => ({ ok: true, total: 5_000_000_000 }) });
   ok("computes change from the VERIFIED total (no burn)", vr.ok === true && vr.inTotal === 5_000_000_000 && vr.change === 5_000_000_000 - 100 - 10_000_000);
   // fail-closed when verification fails
-  const vf = await buildSendVerified({ outputs: [{ to: RCPT2, value: 100 }], fee: 10_000_000, utxos: [u(1_000_000_000)], priv: PRIV, verify: async () => ({ ok: false, total: 0 }) });
+  const vf = await buildSendVerified({ pqHeight: null, outputs: [{ to: RCPT2, value: 100 }], fee: 10_000_000, utxos: [u(1_000_000_000)], priv: PRIV, verify: async () => ({ ok: false, total: 0 }) });
   ok("FAILS CLOSED when input verification fails (signs nothing)", vf.ok === false && vf.txid === undefined);
   // fail-closed when verify throws
-  const vt = await buildSendVerified({ outputs: [{ to: RCPT2, value: 100 }], fee: 10_000_000, utxos: [u(1_000_000_000)], priv: PRIV, verify: async () => { throw new Error("rpc down"); } });
+  const vt = await buildSendVerified({ pqHeight: null, outputs: [{ to: RCPT2, value: 100 }], fee: 10_000_000, utxos: [u(1_000_000_000)], priv: PRIV, verify: async () => { throw new Error("rpc down"); } });
   ok("fails closed when verify throws", vt.ok === false);
   // over-reported input: reported 5e9 passes selection, but verified is only 50 → abort (no malformed tx)
-  const vo = await buildSendVerified({ outputs: [{ to: RCPT2, value: 1_000_000_000 }], fee: 10_000_000, utxos: [u(5_000_000_000)], priv: PRIV, verify: async () => ({ ok: true, total: 50 }) });
+  const vo = await buildSendVerified({ pqHeight: null, outputs: [{ to: RCPT2, value: 1_000_000_000 }], fee: 10_000_000, utxos: [u(5_000_000_000)], priv: PRIV, verify: async () => ({ ok: true, total: 50 }) });
   ok("aborts when the VERIFIED total is short (over-reported input)", vo.ok === false && /insufficient/.test(String(vo.error)));
   // honest case: verify confirms the reported value → same result as buildSend
-  const vh = await buildSendVerified({ outputs: [{ to: RCPT2, value: 100 }], fee: 10_000_000, utxos: [u(5_000_000_000)], priv: PRIV, verify: async () => ({ ok: true, total: 5_000_000_000 }) });
+  const vh = await buildSendVerified({ pqHeight: null, outputs: [{ to: RCPT2, value: 100 }], fee: 10_000_000, utxos: [u(5_000_000_000)], priv: PRIV, verify: async () => ({ ok: true, total: 5_000_000_000 }) });
   ok("honest verify → ok, change from the (true) total", vh.ok === true && vh.change === 5_000_000_000 - 100 - 10_000_000);
 }
 
@@ -163,7 +163,7 @@ console.log("\nM1: buildSendVerified exclude-and-retry (a poison coin is exclude
     if (inputs.some((i) => i.txid.toLowerCase() === poison.txid.toLowerCase())) return { ok: false, total: 0, badInput: { txid: poison.txid, vout: poison.vout } };
     return { ok: true, total: (inputs as Utxo[]).reduce((a, i) => a + i.value, 0) };
   };
-  const r = await buildSendVerified({ outputs: [{ to: RCPT, value: 100 }], fee: 10_000_000, utxos: [poison, good], priv: PRIV, verify });
+  const r = await buildSendVerified({ pqHeight: null, outputs: [{ to: RCPT, value: 100 }], fee: 10_000_000, utxos: [poison, good], priv: PRIV, verify });
   ok("a poison coin is EXCLUDED and the spend still builds (not bricked)", r.ok === true && calls >= 2);
   ok("the good coin funded it (verified total excludes the poison)", r.ok === true && r.inTotal === 2_000_000_000);
   // bounded, NON-VACUOUS: FOUR coins each large enough that selection can never fail,
@@ -171,12 +171,12 @@ console.log("\nM1: buildSendVerified exclude-and-retry (a poison coin is exclude
   // message (the old 2-UTXO version exited via selection failure and passed pre-fix with n===1).
   let n = 0;
   const coins = [0, 1, 2, 3].map((i) => ({ txid: "0x" + String(i).padStart(2, "0").repeat(32), vout: 0, value: 5_000_000_000, confirmations: 6, coinbase: false }));
-  const rb = await buildSendVerified({ outputs: [{ to: RCPT, value: 100 }], fee: 10_000_000, utxos: coins, priv: PRIV, verify: async (inp) => { n++; return { ok: false as const, total: 0, badInput: inp[0]! }; } });
+  const rb = await buildSendVerified({ pqHeight: null, outputs: [{ to: RCPT, value: 100 }], fee: 10_000_000, utxos: coins, priv: PRIV, verify: async (inp) => { n++; return { ok: false as const, total: 0, badInput: inp[0]! }; } });
   ok("bounded: always-bad inputs fail closed at EXACTLY MAX_SELECT_ROUNDS (the cap, not selection failure)", rb.ok === false && n === 3 && /could not verify/.test(String(rb.error)));
   // the exclusion-aware shortfall message: a remainder shortfall after exclusions must
   // say WHY: a bare "insufficient confirmed balance" contradicts the user's displayed balance.
   const dust = { txid: "0x" + "dd".repeat(32), vout: 0, value: 100, confirmations: 6, coinbase: false };
-  const rs = await buildSendVerified({ outputs: [{ to: RCPT, value: 100 }], fee: 10_000_000, utxos: [poison, dust], priv: PRIV, verify: async (inp) => inp.some((i) => i.txid.toLowerCase() === poison.txid.toLowerCase()) ? { ok: false as const, total: 0, badInput: { txid: poison.txid, vout: poison.vout } } : { ok: true as const, total: (inp as Utxo[]).reduce((a, i) => a + i.value, 0) } });
+  const rs = await buildSendVerified({ pqHeight: null, outputs: [{ to: RCPT, value: 100 }], fee: 10_000_000, utxos: [poison, dust], priv: PRIV, verify: async (inp) => inp.some((i) => i.txid.toLowerCase() === poison.txid.toLowerCase()) ? { ok: false as const, total: 0, badInput: { txid: poison.txid, vout: poison.vout } } : { ok: true as const, total: (inp as Utxo[]).reduce((a, i) => a + i.value, 0) } });
   ok("a short remainder after exclusion says WHY (verifiable, not confirmed)", rs.ok === false && /insufficient verifiable balance/.test(String(rs.error)) && /1 coin/.test(String(rs.error)));
 }
 
@@ -185,22 +185,22 @@ console.log("\nF9-C: buildProposeVerified / buildAttestVerified (money-out board
   const u = (value: number) => ({ txid: "0x" + "ab".repeat(32), vout: 0, value, confirmations: 6, coinbase: false });
   const PH = "0x" + "ab".repeat(32), PID = "0x" + "cd".repeat(32);
   // honest verify → builds a Propose, change computed from the VERIFIED (higher) total → surplus not burned.
-  const pv = await buildProposeVerified({ domain: "csd:board", payloadHash: PH, uri: "cairn:v1:abc", expiresEpoch: 9999, fee: MIN_FEE_PROPOSE, utxos: [u(1_000_000_100)], priv: PRIV, verify: async () => ({ ok: true, total: 5_000_000_000 }) });
+  const pv = await buildProposeVerified({ pqHeight: null, domain: "csd:board", payloadHash: PH, uri: "cairn:v1:abc", expiresEpoch: 9999, fee: MIN_FEE_PROPOSE, utxos: [u(1_000_000_100)], priv: PRIV, verify: async () => ({ ok: true, total: 5_000_000_000 }) });
   ok("buildProposeVerified honest → ok + app=Propose", pv.ok === true && pv.tx!.app.type === "Propose");
   ok("buildProposeVerified change from the VERIFIED total (no burn)", pv.inTotal === 5_000_000_000 && pv.change === 5_000_000_000 - MIN_FEE_PROPOSE);
   // fail-closed: verify {ok:false} → signs nothing (an under-reporting RPC can't trick a burn through).
-  const pf = await buildProposeVerified({ domain: "d", payloadHash: PH, uri: "u", expiresEpoch: 1, fee: MIN_FEE_PROPOSE, utxos: [u(1_000_000_000)], priv: PRIV, verify: async () => ({ ok: false, total: 0 }) });
+  const pf = await buildProposeVerified({ pqHeight: null, domain: "d", payloadHash: PH, uri: "u", expiresEpoch: 1, fee: MIN_FEE_PROPOSE, utxos: [u(1_000_000_000)], priv: PRIV, verify: async () => ({ ok: false, total: 0 }) });
   ok("buildProposeVerified FAILS CLOSED when verify !ok (signs nothing)", pf.ok === false && pf.txid === undefined && !pf.nodeJson);
-  const pt = await buildProposeVerified({ domain: "d", payloadHash: PH, uri: "u", expiresEpoch: 1, fee: MIN_FEE_PROPOSE, utxos: [u(1_000_000_000)], priv: PRIV, verify: async () => { throw new Error("rpc lied"); } });
+  const pt = await buildProposeVerified({ pqHeight: null, domain: "d", payloadHash: PH, uri: "u", expiresEpoch: 1, fee: MIN_FEE_PROPOSE, utxos: [u(1_000_000_000)], priv: PRIV, verify: async () => { throw new Error("rpc lied"); } });
   ok("buildProposeVerified fails closed when verify throws", pt.ok === false && !pt.nodeJson);
-  ok("buildProposeVerified rejects sub-minimum fee (fee-floor twin)", (await buildProposeVerified({ domain: "d", payloadHash: PH, uri: "u", expiresEpoch: 1, fee: 1, utxos: [u(1e9)], priv: PRIV, verify: async () => ({ ok: true, total: 1e9 }) })).ok === false);
+  ok("buildProposeVerified rejects sub-minimum fee (fee-floor twin)", (await buildProposeVerified({ pqHeight: null, domain: "d", payloadHash: PH, uri: "u", expiresEpoch: 1, fee: 1, utxos: [u(1e9)], priv: PRIV, verify: async () => ({ ok: true, total: 1e9 }) })).ok === false);
 
-  const av = await buildAttestVerified({ proposalId: PID, score: 80, confidence: 60, fee: 5_000_000, utxos: [u(1_000_000_100)], priv: PRIV, verify: async () => ({ ok: true, total: 5_000_000_000 }) });
+  const av = await buildAttestVerified({ pqHeight: null, proposalId: PID, score: 80, confidence: 60, fee: 5_000_000, utxos: [u(1_000_000_100)], priv: PRIV, verify: async () => ({ ok: true, total: 5_000_000_000 }) });
   ok("buildAttestVerified honest → ok + app=Attest + change from verified total", av.ok === true && av.tx!.app.type === "Attest" && av.inTotal === 5_000_000_000);
-  const af = await buildAttestVerified({ proposalId: PID, score: 80, confidence: 60, fee: 5_000_000, utxos: [u(1_000_000_000)], priv: PRIV, verify: async () => ({ ok: false, total: 0 }) });
+  const af = await buildAttestVerified({ pqHeight: null, proposalId: PID, score: 80, confidence: 60, fee: 5_000_000, utxos: [u(1_000_000_000)], priv: PRIV, verify: async () => ({ ok: false, total: 0 }) });
   ok("buildAttestVerified FAILS CLOSED when verify !ok (signs nothing)", af.ok === false && af.txid === undefined && !af.nodeJson);
-  ok("buildAttestVerified rejects sub-minimum fee (fee-floor twin)", (await buildAttestVerified({ proposalId: PID, score: 1, confidence: 1, fee: 1, utxos: [u(1e9)], priv: PRIV, verify: async () => ({ ok: true, total: 1e9 }) })).ok === false);
-  ok("buildAttestVerified honors the CONF_TOKEN_FILL marker confidence=1_000_000", (await buildAttestVerified({ proposalId: PID, score: 100, confidence: 1_000_000, fee: 5_000_000, utxos: [u(1e8)], priv: PRIV, verify: async () => ({ ok: true, total: 1e8 }) })).ok === true);
+  ok("buildAttestVerified rejects sub-minimum fee (fee-floor twin)", (await buildAttestVerified({ pqHeight: null, proposalId: PID, score: 1, confidence: 1, fee: 1, utxos: [u(1e9)], priv: PRIV, verify: async () => ({ ok: true, total: 1e9 }) })).ok === false);
+  ok("buildAttestVerified honors the CONF_TOKEN_FILL marker confidence=1_000_000", (await buildAttestVerified({ pqHeight: null, proposalId: PID, score: 100, confidence: 1_000_000, fee: 5_000_000, utxos: [u(1e8)], priv: PRIV, verify: async () => ({ ok: true, total: 1e8 }) })).ok === true);
 }
 
 console.log("\n- B8-sdklow (REBIND): node-enforced caps the builders must refuse at BUILD time -");
@@ -214,25 +214,25 @@ console.log("\n- B8-sdklow (REBIND): node-enforced caps the builders must refuse
   const RCPT = "0x" + "12".repeat(20);
   // outputs cap: 512 recipients + a change output = 513 total -> refuse, naming the cap
   const many = Array.from({ length: 512 }, () => ({ to: RCPT, value: 1 }));
-  const over = buildSend({ outputs: many, fee: 1_000_000, utxos: [u(5_000_000_000)], priv: PRIV });
+  const over = buildSend({ pqHeight: null, outputs: many, fee: 1_000_000, utxos: [u(5_000_000_000)], priv: PRIV });
   ok("outputs cap: 512 recipients + change (513 outputs) -> refused, cap named", over.ok === false && /MAX_TX_OUTPUTS/.test(String(over.error)));
   // boundary accepted: 511 recipients + change = 512 exactly
-  const at = buildSend({ outputs: many.slice(0, 511), fee: 1_000_000, utxos: [u(5_000_000_000)], priv: PRIV });
+  const at = buildSend({ pqHeight: null, outputs: many.slice(0, 511), fee: 1_000_000, utxos: [u(5_000_000_000)], priv: PRIV });
   ok("outputs cap boundary: 511 recipients + change (512 outputs) still builds", at.ok === true && at.tx!.outputs.length === 512);
   // domain cap (UTF-8 BYTES, not code points: a 2-byte char at the boundary must count as 2)
-  const dOver = buildPropose({ domain: "d".repeat(129), payloadHash: PH, uri: "u", expiresEpoch: 1, fee: MIN_FEE_PROPOSE, utxos: [u(5_000_000_000)], priv: PRIV });
+  const dOver = buildPropose({ pqHeight: null, domain: "d".repeat(129), payloadHash: PH, uri: "u", expiresEpoch: 1, fee: MIN_FEE_PROPOSE, utxos: [u(5_000_000_000)], priv: PRIV });
   ok("domain cap: 129 bytes -> refused, cap named", dOver.ok === false && /MAX_DOMAIN_BYTES/.test(String(dOver.error)));
-  const dUtf8 = buildPropose({ domain: "d".repeat(127) + "é", payloadHash: PH, uri: "u", expiresEpoch: 1, fee: MIN_FEE_PROPOSE, utxos: [u(5_000_000_000)], priv: PRIV });
+  const dUtf8 = buildPropose({ pqHeight: null, domain: "d".repeat(127) + "é", payloadHash: PH, uri: "u", expiresEpoch: 1, fee: MIN_FEE_PROPOSE, utxos: [u(5_000_000_000)], priv: PRIV });
   ok("domain cap counts UTF-8 BYTES: 127 ascii + 1 two-byte char (129 bytes) -> refused", dUtf8.ok === false && /MAX_DOMAIN_BYTES/.test(String(dUtf8.error)));
-  const dAt = buildPropose({ domain: "d".repeat(128), payloadHash: PH, uri: "u", expiresEpoch: 1, fee: MIN_FEE_PROPOSE, utxos: [u(5_000_000_000)], priv: PRIV });
+  const dAt = buildPropose({ pqHeight: null, domain: "d".repeat(128), payloadHash: PH, uri: "u", expiresEpoch: 1, fee: MIN_FEE_PROPOSE, utxos: [u(5_000_000_000)], priv: PRIV });
   ok("domain cap boundary: exactly 128 bytes still builds", dAt.ok === true);
   // uri cap
-  const uOver = buildPropose({ domain: "d", payloadHash: PH, uri: "u".repeat(513), expiresEpoch: 1, fee: MIN_FEE_PROPOSE, utxos: [u(5_000_000_000)], priv: PRIV });
+  const uOver = buildPropose({ pqHeight: null, domain: "d", payloadHash: PH, uri: "u".repeat(513), expiresEpoch: 1, fee: MIN_FEE_PROPOSE, utxos: [u(5_000_000_000)], priv: PRIV });
   ok("uri cap: 513 bytes -> refused, cap named", uOver.ok === false && /MAX_URI_BYTES/.test(String(uOver.error)));
-  const uAt = buildPropose({ domain: "d", payloadHash: PH, uri: "u".repeat(512), expiresEpoch: 1, fee: MIN_FEE_PROPOSE, utxos: [u(5_000_000_000)], priv: PRIV });
+  const uAt = buildPropose({ pqHeight: null, domain: "d", payloadHash: PH, uri: "u".repeat(512), expiresEpoch: 1, fee: MIN_FEE_PROPOSE, utxos: [u(5_000_000_000)], priv: PRIV });
   ok("uri cap boundary: exactly 512 bytes still builds", uAt.ok === true);
   // the verified builder inherits the same caps (single validation home)
-  const pvOver = await buildProposeVerified({ domain: "d".repeat(129), payloadHash: PH, uri: "u", expiresEpoch: 1, fee: MIN_FEE_PROPOSE, utxos: [u(5_000_000_000)], priv: PRIV, verify: async () => ({ ok: true, total: 5_000_000_000 }) });
+  const pvOver = await buildProposeVerified({ pqHeight: null, domain: "d".repeat(129), payloadHash: PH, uri: "u", expiresEpoch: 1, fee: MIN_FEE_PROPOSE, utxos: [u(5_000_000_000)], priv: PRIV, verify: async () => ({ ok: true, total: 5_000_000_000 }) });
   ok("buildProposeVerified inherits the domain cap", pvOver.ok === false && /MAX_DOMAIN_BYTES/.test(String(pvOver.error)));
 }
 
@@ -243,7 +243,7 @@ console.log("\nbuildPropose and buildProposeVerified refuse the key topic:");
   const coins = [utxo(MIN_FEE_PROPOSE * 4)];
   const verify = async () => ({ ok: true, total: MIN_FEE_PROPOSE * 4 });
   const args = (domain: string) => ({ domain, payloadHash: KEY_RECORD_KEY_A.commitment, uri: KEY_RECORD_URI, expiresEpoch: 9999, fee: MIN_FEE_PROPOSE, utxos: coins, priv: PRIV });
-  const ats = [{}, { pqHeight: 1_000, height: 999 }, { pqHeight: 1_000, height: 1_005 }];
+  const ats = [{ pqHeight: null }, { pqHeight: 1_000, height: 999 }, { pqHeight: 1_000, height: 1_005 }];
   const refused = (r: { ok: boolean; tx?: Tx; error?: string }) => r.ok === false && r.tx === undefined && /key topic csd\.key is built only by buildKeyRecordVerified/.test(r.error ?? "");
   const keyPure = ats.map((at) => buildPropose({ ...args(KEY_RECORD_DOMAIN), ...at }));
   const keyVerified = await Promise.all(ats.map((at) => buildProposeVerified({ ...args(KEY_RECORD_DOMAIN), verify, ...at })));
@@ -279,7 +279,7 @@ console.log("\nbuildKeyRecordVerified:");
   const coin = { txid: b.coin.txid, vout: b.coin.vout, value: b.coin.value, confirmations: 6 };
   const verify = async () => ({ ok: true, total: b.coin.value });
   const base = { pub32: KEY_RECORD_KEY_A.pub32, expiresEpoch: b.tx.app.expiresEpoch, next: { height: K + 1, keyRecordsFrom: K }, utxos: [coin], priv: b.oldPriv, verify };
-  const build = (p: Partial<Parameters<typeof buildKeyRecordVerified>[0]>) => buildKeyRecordVerified({ ...base, ...p } as Parameters<typeof buildKeyRecordVerified>[0]);
+  const build = (p: Partial<Parameters<typeof buildKeyRecordVerified>[0]>) => buildKeyRecordVerified({ pqHeight: null, keyRecordsFrom: null, ...base, ...p } as Parameters<typeof buildKeyRecordVerified>[0]);
   const r = await build({ next: { height: K7 + 1, keyRecordsFrom: K7 } });
   ok("with the tip at K (the next block K + 1) it builds", r.ok === true && r.fee === b.fee && r.change === b.coin.value - b.fee);
   ok("where K is 700 the signed transaction is WHOLE_TX_700's 279 bytes", !!r.tx && hx(serialize(r.tx)) === b7.bytes && serialize(r.tx).length === 279);
@@ -347,7 +347,9 @@ console.log("\nbuildKeyRecordVerified:");
 
 console.log("\nkeyRecordTiming, the check a wallet that assembles its own record makes before signing:");
 {
+  // A build that names no K (null), as every build does until a release names one; the case of a named K follows.
   const K = 160_000;
+  const keyRecordTiming = (next: Parameters<typeof csdTx.keyRecordTiming>[0]) => csdTx.keyRecordTiming(next, null);
   const refuses = (next: unknown, re: RegExp) => { const t = keyRecordTiming(next as never); return t.ok === false && re.test(t.error); };
   ok("K unnamed (null): refused", refuses({ height: K, keyRecordsFrom: null }, /no height that key records count from is named/));
   ok("K at 0: refused, whatever the next height", refuses({ height: K, keyRecordsFrom: 0 }, /keyRecordsFrom is 0/) && refuses({ height: 0, keyRecordsFrom: 0 }, /keyRecordsFrom is 0/));
@@ -359,10 +361,44 @@ console.log("\nkeyRecordTiming, the check a wallet that assembles its own record
     keyRecordTiming({ height: K + 1, keyRecordsFrom: K }).ok && keyRecordTiming({ height: K + 500, keyRecordsFrom: K }).ok &&
     (keyRecordTiming({ height: 2, keyRecordsFrom: 1 }) as { keyRecordsFrom?: number }).keyRecordsFrom === 1);
   const b = KEY_RECORD_BINDING_TX;
-  const built = await buildKeyRecordVerified({ pub32: KEY_RECORD_KEY_A.pub32, expiresEpoch: b.tx.app.expiresEpoch, next: { height: K - 1, keyRecordsFrom: K },
+  const built = await buildKeyRecordVerified({ pqHeight: null, pub32: KEY_RECORD_KEY_A.pub32, expiresEpoch: b.tx.app.expiresEpoch, next: { height: K - 1, keyRecordsFrom: K }, keyRecordsFrom: null,
     utxos: [{ txid: b.coin.txid, vout: b.coin.vout, value: b.coin.value, confirmations: 6 }], priv: b.oldPriv, verify: async () => ({ ok: true, total: b.coin.value }) });
   const timing = keyRecordTiming({ height: K - 1, keyRecordsFrom: K });
   ok("the builder refuses with the check's own words", built.ok === false && timing.ok === false && built.error === timing.error);
+}
+
+console.log("\nkeyRecordTiming with K named by the build:");
+{
+  const b = KEY_RECORD_BINDING_TX, b7 = KEY_RECORD_BINDING_TX_700, K7 = b7.keyRecordsFrom;
+  const differs = /next\.keyRecordsFrom is (\d+) and this build counts key records from block 700: .* Nothing was signed\./;
+  const refused = (t: { ok: boolean; error?: string }, k: number) => t.ok === false && differs.exec(t.error ?? "")?.[1] === String(k);
+  ok("a node's K one below, one above or far from the build's: refused, each named",
+    [K7 - 1, K7 + 1, 160_000].every((k) => refused(csdTx.keyRecordTiming({ height: 200_000, keyRecordsFrom: k }, K7), k)));
+  ok("paired: the node's K equal to the build's passes with it", JSON.stringify(csdTx.keyRecordTiming({ height: K7 + 1, keyRecordsFrom: K7 }, K7)) ===
+    JSON.stringify({ ok: true, keyRecordsFrom: K7, height: K7 + 1 }));
+  ok("a node that names no K, or 0, is refused as before, whatever the build names",
+    /no height that key records count from is named/.test((csdTx.keyRecordTiming({ height: K7 + 1, keyRecordsFrom: null }, K7) as { error?: string }).error ?? "") &&
+    /keyRecordsFrom is 0, which no node names/.test((csdTx.keyRecordTiming({ height: K7 + 1, keyRecordsFrom: 0 }, K7) as { error?: string }).error ?? ""));
+  ok("a build's K that is not one (0, 2^32, 1.5): refused",
+    [0, 2 ** 32, 1.5].every((k) => /keyRecordsFrom must be a height from 1 to 2\^32 - 1 or null/.test((csdTx.keyRecordTiming({ height: K7 + 1, keyRecordsFrom: K7 }, k) as { error?: string }).error ?? "")));
+  const coin = { txid: b.coin.txid, vout: b.coin.vout, value: b.coin.value, confirmations: 6 };
+  let asked = 0;
+  const kr = (keyRecordsFrom: number | null, k: number) => buildKeyRecordVerified({ pqHeight: null, pub32: KEY_RECORD_KEY_A.pub32, expiresEpoch: b.tx.app.expiresEpoch,
+    next: { height: k + 1, keyRecordsFrom: k }, keyRecordsFrom, utxos: [coin], priv: b.oldPriv, verify: async () => { asked++; return { ok: true, total: b.coin.value }; } });
+  const other = await kr(K7, K7 + 1);
+  ok("buildKeyRecordVerified with the build's K 700 and the node's 701: refused with the check's words, no coin asked, nothing signed",
+    other.ok === false && other.tx === undefined && asked === 0 && refused(other, K7 + 1));
+  const same = await kr(K7, K7);
+  ok("paired: the build's K 700 and the node's 700 sign WHOLE_TX_700's 279 bytes", same.ok === true && !!same.tx && hx(serialize(same.tx)) === b7.bytes);
+  ok("paired: a build that names no K signs the node's 701 into the locktime", (await kr(null, K7 + 1)).tx?.locktime === K7 + 1);
+  // The call shape a wallet sends gives no K: the build's own, csd-codec KEY_RECORDS_FROM, is the one checked.
+  const own = KEY_RECORDS_FROM ?? K7;
+  ok(`no K given: the node's K equal to the build's builds, another is refused while the build names one (KEY_RECORDS_FROM ${KEY_RECORDS_FROM})`,
+    csdTx.keyRecordTiming({ height: own + 2, keyRecordsFrom: own + 1 }).ok === (KEY_RECORDS_FROM === null) &&
+    (await buildKeyRecordVerified({ pub32: KEY_RECORD_KEY_A.pub32, expiresEpoch: b.tx.app.expiresEpoch, next: { height: own + 2, keyRecordsFrom: own + 1 }, utxos: [coin], priv: b.oldPriv,
+      verify: async () => ({ ok: true, total: b.coin.value }) })).ok === (KEY_RECORDS_FROM === null) &&
+    (await buildKeyRecordVerified({ pub32: KEY_RECORD_KEY_A.pub32, expiresEpoch: b.tx.app.expiresEpoch, next: { height: own + 1, keyRecordsFrom: own }, utxos: [coin], priv: b.oldPriv,
+      verify: async () => ({ ok: true, total: b.coin.value }) })).ok === true);
 }
 
 // Every builder signs through a TxSigner. The curve signer of `priv` is the default, and its bytes are the ones the
@@ -390,18 +426,18 @@ console.log("\nthe signer callback:");
   // The Verified builders take priv (values only, as before) or a signer (with each coin's owner); the pure builders take
   // priv alone. Both ways give the bytes the builders made before the callback.
   const verified: [string, string, (k: SignWith, v: typeof verify) => Promise<{ ok: boolean; tx?: Tx; error?: string }>][] = [
-    ["buildSendVerified", "0x6f8bbcef24a81e5822953a86e8f1b5f4c082a13a533887c705ca401ec7cc543a", (k, v) => buildSendVerified({ outputs: outs, fee: 1_000, utxos: coins, verify: v, ...k })],
-    ["buildProposeVerified", "0x0a8e90306ab9d03ac36bb3cf4516db292d304aab74824c4ae0b1751f406581c9", (k, v) => buildProposeVerified({ ...prop, utxos: coins, verify: v, ...k })],
-    ["buildAttestVerified", "0x74b41ce5433dbc9d275c84b2b226fb4c68995b563b2e33b86fdc864ba7546479", (k, v) => buildAttestVerified({ ...att, utxos: coins, verify: v, outputs: outs, ...k })],
+    ["buildSendVerified", "0x6f8bbcef24a81e5822953a86e8f1b5f4c082a13a533887c705ca401ec7cc543a", (k, v) => buildSendVerified({ pqHeight: null, outputs: outs, fee: 1_000, utxos: coins, verify: v, ...k })],
+    ["buildProposeVerified", "0x0a8e90306ab9d03ac36bb3cf4516db292d304aab74824c4ae0b1751f406581c9", (k, v) => buildProposeVerified({ pqHeight: null, ...prop, utxos: coins, verify: v, ...k })],
+    ["buildAttestVerified", "0x74b41ce5433dbc9d275c84b2b226fb4c68995b563b2e33b86fdc864ba7546479", (k, v) => buildAttestVerified({ pqHeight: null, ...att, utxos: coins, verify: v, outputs: outs, ...k })],
   ];
   for (const [name, want, build] of verified) {
     const byPriv = await build({ priv: PRIV }, verify), bySigner = await build({ signer: curveSigner(PRIV) }, mine);
     ok(`${name}: priv signs the bytes of before the callback, and curveSigner(priv) with each coin its own the same`, byPriv.ok && fp(byPriv) === want && bySigner.ok && fp(bySigner) === want);
   }
   const pure: [string, string, (k: object) => { ok: boolean; tx?: Tx; error?: string }][] = [
-    ["buildSend", "0x6f8bbcef24a81e5822953a86e8f1b5f4c082a13a533887c705ca401ec7cc543a", (k) => buildSend({ outputs: outs, fee: 1_000, utxos: coins, ...(k as { priv: string }) })],
-    ["buildPropose", "0x8430e036bf830a183d670341e129f3832d7a6686f07e49bb6b9b1a85d9de28ad", (k) => buildPropose({ ...prop, utxos: coins, outputs: [{ to: RCPT, value: 10_000 }], ...(k as { priv: string }) })],
-    ["buildAttest", "0x74b41ce5433dbc9d275c84b2b226fb4c68995b563b2e33b86fdc864ba7546479", (k) => buildAttest({ ...att, utxos: coins, outputs: outs, ...(k as { priv: string }) })],
+    ["buildSend", "0x6f8bbcef24a81e5822953a86e8f1b5f4c082a13a533887c705ca401ec7cc543a", (k) => buildSend({ pqHeight: null, outputs: outs, fee: 1_000, utxos: coins, ...(k as { priv: string }) })],
+    ["buildPropose", "0x8430e036bf830a183d670341e129f3832d7a6686f07e49bb6b9b1a85d9de28ad", (k) => buildPropose({ pqHeight: null, ...prop, utxos: coins, outputs: [{ to: RCPT, value: 10_000 }], ...(k as { priv: string }) })],
+    ["buildAttest", "0x74b41ce5433dbc9d275c84b2b226fb4c68995b563b2e33b86fdc864ba7546479", (k) => buildAttest({ pqHeight: null, ...att, utxos: coins, outputs: outs, ...(k as { priv: string }) })],
   ];
   for (const [name, want, build] of pure) {
     const byPriv = build({ priv: PRIV }), bySigner = build({ signer: curveSigner(PRIV) });
@@ -418,7 +454,7 @@ console.log("\nthe signer callback:");
   const areas = ["0x01aabb", "0x02"];
   const other: TxSigner = { addr: OTHER, signInputs(digest, inputs) { calls.push({ digest, inputs }); return areas.slice(0, inputs); } };
   const others = verifyOwned(() => OTHER);
-  const r = await buildSendVerified({ outputs: outs, fee: 1_000, utxos: coins, verify: others, signer: other });
+  const r = await buildSendVerified({ pqHeight: null, outputs: outs, fee: 1_000, utxos: coins, verify: others, signer: other });
   ok("a signer's own address takes the change, its areas go on the inputs in order",
     r.ok === true && r.tx?.outputs.length === 2 && r.tx.outputs[1]!.scriptPubkey === OTHER && r.tx.outputs[1]!.value === 110_000_000 - 70_000_000 - 1_000 &&
     r.tx.inputs.map((i) => i.scriptSig).join() === areas.join());
@@ -431,7 +467,7 @@ console.log("\nthe signer callback:");
   {
     const asked = { n: 0 };
     const counting: TxSigner = { addr: OTHER, signInputs: (d, n) => { asked.n++; return other.signInputs(d, n); } };
-    const send = (v: typeof verify, utxos: Utxo[] = coins, signer: TxSigner = counting) => buildSendVerified({ outputs: outs, fee: 1_000, utxos, verify: v, signer });
+    const send = (v: typeof verify, utxos: Utxo[] = coins, signer: TxSigner = counting) => buildSendVerified({ pqHeight: null, outputs: outs, fee: 1_000, utxos, verify: v, signer });
     const mixed = await send(verifyOwned((i) => (i.txid === coins[0]!.txid ? OTHER : ALIEN)));
     ok("two owners where the payment needs both coins: refused, nothing signed", mixed.ok === false && mixed.tx === undefined && asked.n === 0 &&
       /1 pay another address than the signer's/.test(mixed.error ?? ""));
@@ -449,12 +485,12 @@ console.log("\nthe signer callback:");
     ok("owners not one per coin: refused", short.ok === false && /named no owner/.test(short.error ?? ""));
     const upper = await send(verifyOwned(() => OTHER.toUpperCase().replace("0X", "0x")));
     ok("paired: an owner in upper-case hex is the same address", upper.ok === true);
-    const foreignKr = await buildKeyRecordVerified({ pub32: KEY_RECORD_KEY_A.pub32, next: { height: 160_001, keyRecordsFrom: 160_000 },
+    const foreignKr = await buildKeyRecordVerified({ pqHeight: null, keyRecordsFrom: null, pub32: KEY_RECORD_KEY_A.pub32, next: { height: 160_001, keyRecordsFrom: 160_000 },
       utxos: coins, verify: verifyOwned(() => ALIEN), signer: counting });
     ok("a key record from another address's coins: refused, nothing signed", foreignKr.ok === false && foreignKr.tx === undefined && asked.n === 2);
-    const foreignAtt = await buildAttestVerified({ ...att, utxos: coins, outputs: outs, verify: verifyOwned(() => ALIEN), signer: counting });
+    const foreignAtt = await buildAttestVerified({ pqHeight: null, ...att, utxos: coins, outputs: outs, verify: verifyOwned(() => ALIEN), signer: counting });
     ok("an attestation from another address's coins: refused, nothing signed", foreignAtt.ok === false && foreignAtt.tx === undefined && asked.n === 2);
-    const ownAtt = await buildAttestVerified({ ...att, utxos: coins, outputs: outs, verify: others, signer: counting });
+    const ownAtt = await buildAttestVerified({ pqHeight: null, ...att, utxos: coins, outputs: outs, verify: others, signer: counting });
     ok("paired: the same attestation from the signer's own coins is signed", ownAtt.ok === true && asked.n === 3);
   }
 
@@ -464,7 +500,7 @@ console.log("\nthe signer callback:");
     let current = OTHER;
     const shifting = { get addr() { return current; }, signInputs: other.signInputs } as TxSigner;
     const switching: typeof verify = async (ins) => { current = ALIEN; return others(ins); };
-    const r = await buildSendVerified({ outputs: outs, fee: 1_000, utxos: coins, verify: switching, signer: shifting });
+    const r = await buildSendVerified({ pqHeight: null, outputs: outs, fee: 1_000, utxos: coins, verify: switching, signer: shifting });
     ok("a signer whose addr changes during the verification: the change goes to the address checked", r.ok === true && r.tx?.outputs.length === 2 &&
       r.tx.outputs[1]!.scriptPubkey === OTHER);
   }
@@ -480,16 +516,16 @@ console.log("\nthe signer callback:");
     };
     const alien = verifyOwned(() => ALIEN);
     const refused = [
-      await buildSendVerified(once({ outputs: outs, fee: 1_000, utxos: coins, verify: alien })),
-      await buildProposeVerified(once({ ...prop, utxos: coins, verify: alien })),
-      await buildAttestVerified(once({ ...att, utxos: coins, outputs: outs, verify: alien })),
+      await buildSendVerified(once({ pqHeight: null, outputs: outs, fee: 1_000, utxos: coins, verify: alien })),
+      await buildProposeVerified(once({ pqHeight: null, ...prop, utxos: coins, verify: alien })),
+      await buildAttestVerified(once({ pqHeight: null, ...att, utxos: coins, outputs: outs, verify: alien })),
     ];
     ok("options whose signer reads once: another address's coins refused on Send, Propose and Attest, nothing signed",
       refused.every((r) => r.ok === false && r.tx === undefined && /another address than the signer's|not the signer's address/.test(r.error ?? "")) && asked.n === 0);
     const signed = [
-      await buildSendVerified(once({ outputs: outs, fee: 1_000, utxos: coins, verify: others })),
-      await buildProposeVerified(once({ ...prop, utxos: coins, verify: others })),
-      await buildAttestVerified(once({ ...att, utxos: coins, outputs: outs, verify: others })),
+      await buildSendVerified(once({ pqHeight: null, outputs: outs, fee: 1_000, utxos: coins, verify: others })),
+      await buildProposeVerified(once({ pqHeight: null, ...prop, utxos: coins, verify: others })),
+      await buildAttestVerified(once({ pqHeight: null, ...att, utxos: coins, outputs: outs, verify: others })),
     ];
     ok("paired: the same options over the signer's own coins are signed by it, the change to its address",
       signed.every((r) => r.ok === true && r.tx?.outputs.at(-1)?.scriptPubkey === OTHER) && asked.n === 3);
@@ -507,10 +543,10 @@ console.log("\nthe signer callback:");
       return Object.defineProperty(base, "signer", { enumerable: true, get: () => { reads.signer++; return s; } }) as T & SignWith;
     };
     const runs = [
-      () => buildSendVerified(opts({ outputs: outs, fee: 1_000, utxos: coins, verify: others })),
-      () => buildProposeVerified(opts({ ...prop, utxos: coins, verify: others })),
-      () => buildAttestVerified(opts({ ...att, utxos: coins, outputs: outs, verify: others })),
-      () => buildKeyRecordVerified(opts({ pub32: KEY_RECORD_KEY_A.pub32, next: { height: 160_001, keyRecordsFrom: 160_000 }, utxos: coins, verify: others })),
+      () => buildSendVerified(opts({ pqHeight: null, outputs: outs, fee: 1_000, utxos: coins, verify: others })),
+      () => buildProposeVerified(opts({ pqHeight: null, ...prop, utxos: coins, verify: others })),
+      () => buildAttestVerified(opts({ pqHeight: null, ...att, utxos: coins, outputs: outs, verify: others })),
+      () => buildKeyRecordVerified(opts({ pqHeight: null, keyRecordsFrom: null, pub32: KEY_RECORD_KEY_A.pub32, next: { height: 160_001, keyRecordsFrom: 160_000 }, utxos: coins, verify: others })),
     ];
     const each: string[] = [];
     for (const run of runs) {
@@ -526,7 +562,7 @@ console.log("\nthe signer callback:");
   // a getter answers later.
   {
     const b = KEY_RECORD_BINDING_TX;
-    const kr = (next: object) => buildKeyRecordVerified({ pub32: KEY_RECORD_KEY_A.pub32, next: next as { height: number; keyRecordsFrom: number },
+    const kr = (next: object) => buildKeyRecordVerified({ pqHeight: null, keyRecordsFrom: null, pub32: KEY_RECORD_KEY_A.pub32, next: next as { height: number; keyRecordsFrom: number },
       utxos: [{ txid: b.coin.txid, vout: b.coin.vout, value: b.coin.value, confirmations: 6 }], priv: b.oldPriv, verify: async () => ({ ok: true, total: b.coin.value }) });
     let kReads = 0;
     const kShift = await kr({ height: 701, get keyRecordsFrom() { return kReads++ < 6 ? 700 : 999; } });
@@ -538,7 +574,7 @@ console.log("\nthe signer callback:");
     // The rules are those of the height checked: H 1000, next.height 1005 on the first read and 705 after, no fee: the
     // fee is computed under the rules from H.
     let pReads = 0;
-    const pShift = await buildKeyRecordVerified({ pub32: KEY_RECORD_KEY_A.pub32, next: { get height() { return pReads++ === 0 ? 1_005 : 705; }, keyRecordsFrom: 700 },
+    const pShift = await buildKeyRecordVerified({ keyRecordsFrom: null, pub32: KEY_RECORD_KEY_A.pub32, next: { get height() { return pReads++ === 0 ? 1_005 : 705; }, keyRecordsFrom: 700 },
       pqHeight: 1_000, utxos: [{ txid: b.coin.txid, vout: b.coin.vout, value: b.coin.value, confirmations: 6 }], priv: b.oldPriv, verify: async () => ({ ok: true, total: b.coin.value }) });
     ok(`H 1000, next.height 1005 on the first read and 705 after, no fee: the fee is the one from H, 100000 (${pShift.fee})`,
       pShift.ok === true && pShift.fee === 100_000 && pShift.tx?.locktime === 700);
@@ -551,14 +587,14 @@ console.log("\nthe signer callback:");
       private readonly held = areas;
       signInputs(_digest: string, inputs: number): readonly string[] { return this.held.slice(0, inputs); }
     }
-    const r = await buildSendVerified({ outputs: outs, fee: 1_000, utxos: coins, verify: others, signer: new Held() })
+    const r = await buildSendVerified({ pqHeight: null, outputs: outs, fee: 1_000, utxos: coins, verify: others, signer: new Held() })
       .catch((e: unknown) => ({ ok: false, error: String(e), tx: undefined }));
     ok("a signer whose method reads its own instance signs, its areas on the inputs", r.ok === true && r.tx?.inputs.map((i) => i.scriptSig).join() === areas.join());
   }
 
   // Refused, nothing signed: each with its paired honest path above (priv alone, or signer alone, builds).
   const refusedWith = async (k: unknown, re: RegExp) => {
-    const res = await buildSendVerified({ outputs: outs, fee: 1_000, utxos: coins, verify: others, ...(k as SignWith) });
+    const res = await buildSendVerified({ pqHeight: null, outputs: outs, fee: 1_000, utxos: coins, verify: others, ...(k as SignWith) });
     return res.ok === false && res.tx === undefined && re.test(res.error ?? "");
   };
   ok("priv and signer together: refused", await refusedWith({ priv: PRIV, signer: other }, /priv or signer, not both/));
@@ -576,7 +612,7 @@ console.log("\nthe signer callback:");
   const throwing: TxSigner = { addr: OTHER, signInputs: () => { throw new Error("the signature did not verify"); } };
   ok("a signer that throws: refused with its reason", await refusedWith({ signer: throwing }, /nothing was signed: the signature did not verify/));
   const notHexPool = [{ ...coins[0]!, txid: "0xzz" }, coins[1]!];
-  const notHex = await buildSendVerified({ outputs: outs, fee: 1_000, utxos: notHexPool, verify: verifyOwned(() => OTHER, notHexPool), signer: other });
+  const notHex = await buildSendVerified({ pqHeight: null, outputs: outs, fee: 1_000, utxos: notHexPool, verify: verifyOwned(() => OTHER, notHexPool), signer: other });
   ok("a coin id the codec cannot encode: refused as nothing signed, where it threw before", notHex.ok === false && notHex.tx === undefined && /nothing was signed/.test(notHex.error ?? ""));
   let threw = false;
   try { signTx(unsigned, giving(["0x02"])); } catch { threw = true; }
@@ -586,7 +622,7 @@ console.log("\nthe signer callback:");
   // signer's address takes the change.
   const b = KEY_RECORD_BINDING_TX, K = KEY_RECORD_BINDING_TX_700.keyRecordsFrom;
   const krCoin = { txid: b.coin.txid, vout: b.coin.vout, value: b.coin.value, confirmations: 6 };
-  const kr = (k: SignWith, owner: string) => buildKeyRecordVerified({ pub32: KEY_RECORD_KEY_A.pub32, expiresEpoch: b.tx.app.expiresEpoch, next: { height: K + 1, keyRecordsFrom: K },
+  const kr = (k: SignWith, owner: string) => buildKeyRecordVerified({ pqHeight: null, keyRecordsFrom: null, pub32: KEY_RECORD_KEY_A.pub32, expiresEpoch: b.tx.app.expiresEpoch, next: { height: K + 1, keyRecordsFrom: K },
     utxos: [krCoin], verify: verifyOwned(() => owner, [krCoin]), ...k });
   const viaSigner = await kr({ signer: curveSigner(b.oldPriv) }, b.author);
   ok("buildKeyRecordVerified with curveSigner: WHOLE_TX_700's 279 bytes", viaSigner.ok === true && !!viaSigner.tx && hx(serialize(viaSigner.tx)) === KEY_RECORD_BINDING_TX_700.bytes);
@@ -609,13 +645,13 @@ console.log("\nthe locktime of every builder's transaction:");
   const extra = { locktime: K7 };
   const any = (f: (p: never) => unknown) => (p: object) => f(p as never) as Promise<{ ok: boolean; tx?: Tx; error?: string }> | { ok: boolean; tx?: Tx; error?: string };
   const cases: Record<string, [() => unknown, number]> = {
-    buildSend: [() => any(csdTx.buildSend)({ outputs: [{ to: RCPT, value: 1_000 }], fee: 1_000, utxos: coins, priv: b.oldPriv, ...extra }), 0],
-    buildSendVerified: [() => any(csdTx.buildSendVerified)({ outputs: [{ to: RCPT, value: 1_000 }], fee: 1_000, utxos: coins, verify, priv: b.oldPriv, ...extra }), 0],
-    buildPropose: [() => any(csdTx.buildPropose)({ ...otherTopic, utxos: coins, priv: b.oldPriv, ...extra }), 0],
-    buildProposeVerified: [() => any(csdTx.buildProposeVerified)({ ...otherTopic, utxos: coins, verify, priv: b.oldPriv, ...extra }), 0],
-    buildAttest: [() => any(csdTx.buildAttest)({ proposalId: "0x" + "cd".repeat(32), score: 1, confidence: 1, fee: 5_000_000, utxos: coins, priv: b.oldPriv, ...extra }), 0],
-    buildAttestVerified: [() => any(csdTx.buildAttestVerified)({ proposalId: "0x" + "cd".repeat(32), score: 1, confidence: 1, fee: 5_000_000, utxos: coins, verify, priv: b.oldPriv, ...extra }), 0],
-    buildKeyRecordVerified: [() => any(csdTx.buildKeyRecordVerified)({ pub32: KEY_RECORD_KEY_A.pub32, next: { height: K7 + 1, keyRecordsFrom: K7 }, utxos: coins, verify, priv: b.oldPriv, locktime: 0 }), K7],
+    buildSend: [() => any(csdTx.buildSend)({ pqHeight: null, outputs: [{ to: RCPT, value: 1_000 }], fee: 1_000, utxos: coins, priv: b.oldPriv, ...extra }), 0],
+    buildSendVerified: [() => any(csdTx.buildSendVerified)({ pqHeight: null, outputs: [{ to: RCPT, value: 1_000 }], fee: 1_000, utxos: coins, verify, priv: b.oldPriv, ...extra }), 0],
+    buildPropose: [() => any(csdTx.buildPropose)({ pqHeight: null, ...otherTopic, utxos: coins, priv: b.oldPriv, ...extra }), 0],
+    buildProposeVerified: [() => any(csdTx.buildProposeVerified)({ pqHeight: null, ...otherTopic, utxos: coins, verify, priv: b.oldPriv, ...extra }), 0],
+    buildAttest: [() => any(csdTx.buildAttest)({ pqHeight: null, proposalId: "0x" + "cd".repeat(32), score: 1, confidence: 1, fee: 5_000_000, utxos: coins, priv: b.oldPriv, ...extra }), 0],
+    buildAttestVerified: [() => any(csdTx.buildAttestVerified)({ pqHeight: null, proposalId: "0x" + "cd".repeat(32), score: 1, confidence: 1, fee: 5_000_000, utxos: coins, verify, priv: b.oldPriv, ...extra }), 0],
+    buildKeyRecordVerified: [() => any(csdTx.buildKeyRecordVerified)({ pqHeight: null, keyRecordsFrom: null, pub32: KEY_RECORD_KEY_A.pub32, next: { height: K7 + 1, keyRecordsFrom: K7 }, utxos: coins, verify, priv: b.oldPriv, locktime: 0 }), K7],
   };
   const exported = Object.keys(csdTx).filter((n) => n.startsWith("build")).sort();
   ok(`the cases name every exported builder (${exported.join(", ")})`, JSON.stringify(exported) === JSON.stringify(Object.keys(cases).sort()));
@@ -623,11 +659,11 @@ console.log("\nthe locktime of every builder's transaction:");
     const r = await run() as { ok: boolean; tx?: Tx; error?: string };
     ok(`${name}: builds with an extra locktime field passed, and signs locktime ${want}`, r.ok === true && r.tx?.locktime === want);
   }
-  const keyTopicByPropose = await csdTx.buildProposeVerified({ ...keyTopic, utxos: coins, verify, priv: b.oldPriv, ...extra } as never) as { tx?: Tx };
+  const keyTopicByPropose = await csdTx.buildProposeVerified({ pqHeight: null, ...keyTopic, utxos: coins, verify, priv: b.oldPriv, ...extra } as never) as { tx?: Tx };
   ok("a record in the key topic made with buildProposeVerified and a locktime field: refused, nothing signed",
     keyTopicByPropose.tx === undefined && /built only by buildKeyRecordVerified/.test((keyTopicByPropose as { error?: string }).error ?? ""));
   ok("paired: buildKeyRecordVerified's record from the same coin is one", ME7 === addrFromPriv(b.oldPriv) &&
-    keyRecordCommitment((await csdTx.buildKeyRecordVerified({ pub32: KEY_RECORD_KEY_A.pub32, next: { height: K7 + 1, keyRecordsFrom: K7 }, utxos: coins, verify, priv: b.oldPriv })).tx!, K7) === KEY_RECORD_KEY_A.commitment);
+    keyRecordCommitment((await csdTx.buildKeyRecordVerified({ pqHeight: null, keyRecordsFrom: null, pub32: KEY_RECORD_KEY_A.pub32, next: { height: K7 + 1, keyRecordsFrom: K7 }, utxos: coins, verify, priv: b.oldPriv })).tx!, K7) === KEY_RECORD_KEY_A.commitment);
 }
 
 // Every builder reads its options once: options whose every field (and every field of an output, a coin and the next
@@ -659,8 +695,8 @@ console.log("\nevery builder reads its options once:");
   const recordLater = { domain: KEY_RECORD_DOMAIN, payloadHash: KEY_RECORD_KEY_B.commitment, uri: "app:other", expiresEpoch: 9_999, fee: MIN_FEE_PROPOSE + 1 };
   const vote = { proposalId: "0x" + "cd".repeat(32), score: 1, confidence: 1, fee: 5_000_000 };
   const voteLater = { proposalId: "0x" + "ce".repeat(32), score: 2, confidence: 2, fee: 6_000_000 };
-  const keyRec = { pub32: KEY_RECORD_KEY_A.pub32, expiresEpoch: keyRecordExpiry(K7 + 1), next: { height: K7 + 1, keyRecordsFrom: K7 }, pqHeight: null, fee: MIN_FEE_PROPOSE };
-  const keyRecLater = { pub32: KEY_RECORD_KEY_B.pub32, expiresEpoch: keyRecordExpiry(K7 + 1) + 1, next: { height: K7 + 41, keyRecordsFrom: K7 + 40 }, pqHeight: K7, fee: MIN_FEE_PROPOSE + 1 };
+  const keyRec = { pub32: KEY_RECORD_KEY_A.pub32, expiresEpoch: keyRecordExpiry(K7 + 1), next: { height: K7 + 1, keyRecordsFrom: K7 }, pqHeight: null, keyRecordsFrom: null, fee: MIN_FEE_PROPOSE };
+  const keyRecLater = { pub32: KEY_RECORD_KEY_B.pub32, expiresEpoch: keyRecordExpiry(K7 + 1) + 1, next: { height: K7 + 41, keyRecordsFrom: K7 + 40 }, pqHeight: K7, keyRecordsFrom: K7 + 40, fee: MIN_FEE_PROPOSE + 1 };
   type Run = (p: never) => unknown;
   const cases: Record<string, [Run, object, object]> = {
     buildSend: [csdTx.buildSend, { ...pays, fee: 1_000, ...money, ...at }, { ...paysLater, fee: 2_000, ...moneyLater, ...atLater }],
@@ -692,8 +728,8 @@ console.log("\nan outputs that is not an array:");
   const answer = (f: () => { ok: boolean; txid?: string; error?: string }) => {
     try { const r = f(); return r.ok ? `ok ${r.txid}` : `refused: ${r.error}`; } catch (e) { return `threw ${(e as Error).constructor.name}: ${(e as Error).message}`; }
   };
-  const send = (outputs: unknown) => answer(() => buildSend({ outputs: outputs as never, fee: 1_000, utxos: coins, priv: PRIV }));
-  const propose = (outputs: unknown) => answer(() => buildPropose({ domain: "app:topic", payloadHash: "0x" + "ab".repeat(32), uri: "u", expiresEpoch: 9999,
+  const send = (outputs: unknown) => answer(() => buildSend({ pqHeight: null, outputs: outputs as never, fee: 1_000, utxos: coins, priv: PRIV }));
+  const propose = (outputs: unknown) => answer(() => buildPropose({ pqHeight: null, domain: "app:topic", payloadHash: "0x" + "ab".repeat(32), uri: "u", expiresEpoch: 9999,
     fee: MIN_FEE_PROPOSE, utxos: coins, priv: PRIV, ...(outputs === undefined ? {} : { outputs: outputs as never }) }));
   const asBefore: [string, string, string][] = [
     ["buildSend {}", send({}), "refused: at least one output required"],

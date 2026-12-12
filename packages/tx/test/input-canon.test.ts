@@ -10,7 +10,7 @@ const check = async (name: string, fn: () => void | Promise<void>) => { await fn
 const PRIV = "0x" + "11".repeat(32);
 const utxo = (value: number, i = 0, txid = "0x" + (i + 1).toString(16).padStart(64, "0")) => ({ txid, vout: 0, value, confirmations: 6, coinbase: false });
 const proposeArgs = (domain: string, uri: string) =>
-  ({ domain, payloadHash: "0x" + "ab".repeat(32), uri, expiresEpoch: 9999, fee: MIN_FEE_PROPOSE, utxos: [utxo(MIN_FEE_PROPOSE * 2)], priv: PRIV });
+  ({ pqHeight: null, domain, payloadHash: "0x" + "ab".repeat(32), uri, expiresEpoch: 9999, fee: MIN_FEE_PROPOSE, utxos: [utxo(MIN_FEE_PROPOSE * 2)], priv: PRIV });
 
 console.log("buildPropose: unpaired surrogates refused as a result, not a throw");
 await check("a lone surrogate in the uri returns ok:false with the reason", () => {
@@ -39,30 +39,30 @@ console.log("selectInputs: one outpoint in two spellings is taken once");
   const T = "ab".repeat(32);
   const coin = (txid: string, value = 100) => ({ txid, vout: 0, value, confirmations: 6 });
   await check("0x and bare spellings of one coin dedupe (the second copy is dropped)", () => {
-    assert.equal(selectInputs([coin("0x" + T), coin(T)], 150), null);
-    assert.equal(selectInputs([coin("0x" + T), coin(T.toUpperCase())], 150), null);
-    assert.equal(selectInputs([coin("0X" + T.toUpperCase()), coin(T)], 150), null);
+    assert.equal(selectInputs([coin("0x" + T), coin(T)], 150, undefined, undefined, null), null);
+    assert.equal(selectInputs([coin("0x" + T), coin(T.toUpperCase())], 150, undefined, undefined, null), null);
+    assert.equal(selectInputs([coin("0X" + T.toUpperCase()), coin(T)], 150, undefined, undefined, null), null);
   });
   await check("the first spelling is the one selected, unchanged", () => {
-    const sel = selectInputs([coin(T), coin("0x" + T)], 100);
+    const sel = selectInputs([coin(T), coin("0x" + T)], 100, undefined, undefined, null);
     assert.deepEqual(sel, { inputs: [{ txid: T, vout: 0, value: 100 }], total: 100 });
   });
   await check("an exclude key in either spelling skips both spellings", () => {
     for (const key of [`0x${T}:0`, `${T}:0`]) {
-      assert.equal(selectInputs([coin("0x" + T)], 100, new Set([key])), null, key);
-      assert.equal(selectInputs([coin(T)], 100, new Set([key])), null, key);
+      assert.equal(selectInputs([coin("0x" + T)], 100, new Set([key]), undefined, null), null, key);
+      assert.equal(selectInputs([coin(T)], 100, new Set([key]), undefined, null), null, key);
     }
   });
   await check("distinct outpoints still sum (different vout, different txid)", () => {
     const other = "cd".repeat(32);
-    assert.equal(selectInputs([coin("0x" + T), { ...coin("0x" + T), vout: 1 }], 200)?.total, 200);
-    assert.equal(selectInputs([coin("0x" + T), coin(other)], 200)?.total, 200);
+    assert.equal(selectInputs([coin("0x" + T), { ...coin("0x" + T), vout: 1 }], 200, undefined, undefined, null)?.total, 200);
+    assert.equal(selectInputs([coin("0x" + T), coin(other)], 200, undefined, undefined, null)?.total, 200);
   });
   await check("buildSendVerified: a coin the verifier rejects is excluded in its other spelling too", async () => {
     const good = "0x" + "cd".repeat(32);
     const utxos = [coin("0x" + T, 300_000_000), coin(T, 300_000_000), coin(good, 200_000_000)];
     const seen: string[][] = [];
-    const r = await buildSendVerified({
+    const r = await buildSendVerified({ pqHeight: null, 
       outputs: [{ to: "0x" + "cc".repeat(20), value: 100_000_000 }], fee: 1_000_000, utxos, priv: PRIV,
       verify: async (ins) => {
         seen.push(ins.map((i) => i.txid));

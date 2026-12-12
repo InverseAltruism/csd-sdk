@@ -4,7 +4,8 @@
 // (node:module registerHooks), as packages/slh/test/check.test.ts.
 import { registerHooks } from "node:module";
 
-const LINE = "var PQ_HEIGHT = null;";
+// PQ_HEIGHT's declaration in the built module: null, or in a build that names H the bundler's spelling of it (161e3).
+const LINE = /^var PQ_HEIGHT = [^;\n]+;$/m;
 
 export function nameH(h: number): void {
   if (typeof registerHooks !== "function") { console.log("FAIL: node:module registerHooks is missing (Node 22.15 or later)"); process.exit(1); }
@@ -14,7 +15,7 @@ export function nameH(h: number): void {
       if (!/\/packages\/codec\/dist\/index\.js$/.test(url)) return r;
       // Below the Node versions where tsx uses sync hooks the source arrives as bytes, not a string.
       const src = typeof r.source === "string" ? r.source : new TextDecoder().decode(r.source as Uint8Array);
-      if (!src.includes(LINE)) throw new Error(`nameH: csd-codec's built module does not hold "${LINE}"`);
+      if (!LINE.test(src)) throw new Error(`nameH: csd-codec's built module does not hold "var PQ_HEIGHT = null;" or a height there`);
       return { ...r, source: src.replace(LINE, `var PQ_HEIGHT = ${h};`) };
     },
   });

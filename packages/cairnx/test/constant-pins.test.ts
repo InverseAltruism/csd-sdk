@@ -4,8 +4,9 @@
 // instead of moving the test with it.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { deploy, nameRenew, resolve, expiredClaimFee, finalizeWinnerCheck, DOMAIN, TREASURY_ADDR } from "../src/index.js";
+import { deploy, nameRenew, expiredClaimFee, finalizeWinnerCheck, DOMAIN, TREASURY_ADDR } from "../src/index.js";
 import type { ChainEvent } from "../src/index.js";
+import { resolve } from "./before-h.js";
 
 let pass = 0;
 const ok = (cond: boolean, name: string) => { assert.ok(cond, name); pass++; console.log("  ✓ " + name); };

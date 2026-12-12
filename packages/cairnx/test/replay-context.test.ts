@@ -14,8 +14,8 @@ import { createRequire } from "node:module";
 import vm from "node:vm";
 import { growthStreams } from "../../../conformance/growth-streams.mjs";
 import { contextWalk, denseTips, scribble, stringifyNumbers, sweepStreams, upTo, type ContextWalk } from "../../../conformance/sweep-streams.mjs";
-import * as R from "../src/index.js";
-import type { ChainEvent } from "../src/index.js";
+import type { CairnXState, ChainEvent, ProposeEvent, ReplayContextRefusal } from "../src/index.js";
+import { R } from "./before-h.js";
 
 let pass = 0;
 const ok = (cond: boolean, name: string) => { assert.ok(cond, name); pass++; };
@@ -104,7 +104,7 @@ ok(reorgs === 8, "a context rebuilt after a reorg equals resolve() on the new br
   unchanged("domain", () => ctx.advance(h + 5, [{ ...next, height: "90005" as unknown as number }]));
   unchanged("domain", () => ctx.advance(Number.NaN, []));
   // an event outside applyOrder's domain: a position that is not a safe integer >= 0, an id that is not a string
-  const nextPropose = s.events.find((e): e is R.ProposeEvent => e.height > h && e.kind === "propose")!;
+  const nextPropose = s.events.find((e): e is ProposeEvent => e.height > h && e.kind === "propose")!;
   for (const pos of [Number.NaN, undefined, "1", null, 1.5, -1, 2 ** 53]) unchanged("domain", () => ctx.advance(nextPropose.height, [{ ...nextPropose, pos: pos as number }]));
   unchanged("domain", () => ctx.advance(nextPropose.height, [{ ...nextPropose, id: { a: 1 } as unknown as string }]));
   unchanged("domain", () => ctx.advance(nextPropose.height, [{ ...nextPropose, kind: "attest", txid: 7 } as unknown as ChainEvent]));
@@ -120,14 +120,14 @@ ok(reorgs === 8, "a context rebuilt after a reorg equals resolve() on the new br
   // against 0.2.8 by sweep.test.ts)
   const y = sweepStreams(R).find((x) => x.key === "Y")!, cy = R.newReplayContext();
   let code: unknown;
-  try { cy.advance(90_001, [...y.events]); } catch (e) { code = (e as R.ReplayContextRefusal).code; }
+  try { cy.advance(90_001, [...y.events]); } catch (e) { code = (e as ReplayContextRefusal).code; }
   ok(code === "domain" && cy.height === -1, "a stream with a string height is refused before any write");
   ok(R.stateHash(R.resolve(y.events, y.tipHeight)).slice(2, 18) === "39077cf82797df0b", "and the caller's resolve() over the same events gives the full replay's answer");
   // a negative height is a safe integer, but a new context stands at -1, below the chain's first block: "order". The
   // caller's resolve() skips it below activation, so the fallback gives the context's answer without it.
   const neg = { ...s.events[0]!, height: -5 }, cn = R.newReplayContext();
   let negCode: unknown;
-  try { cn.advance(Number(s.tipHeight), [neg, ...s.events]); } catch (e) { negCode = (e as R.ReplayContextRefusal).code; }
+  try { cn.advance(Number(s.tipHeight), [neg, ...s.events]); } catch (e) { negCode = (e as ReplayContextRefusal).code; }
   ok(negCode === "order" && cn.height === -1, "a negative event height is refused (order) by a new context before any write");
   cn.advance(Number(s.tipHeight), [...s.events]);
   ok(stringifyNumbers(R.resolve([neg, ...s.events], s.tipHeight)) === stringifyNumbers(cn.stateAt(Number(s.tipHeight))), "and the caller's resolve() with it equals the context's answer without it");
@@ -207,7 +207,7 @@ const cancelAtTip = () => {
 {
   // a name's profile in an answer is shared with the replay and frozen: the answer at the corpus's first height with a
   // profile, written over, leaves the next block's answer equal to resolve()
-  const withProfile = (st: R.CairnXState) => Object.values(st.names).some((n) => n.profile !== undefined);
+  const withProfile = (st: CairnXState) => Object.values(st.names).some((n) => n.profile !== undefined);
   const hp = heightsOf(corpus.events).find((x) => corpus.events.some((e) => e.height === x && e.kind === "propose" && e.uri.includes('"t":"nprofile"')) && withProfile(R.resolve(upTo(corpus.events, x), x)))!;
   const ctx = R.newReplayContext();
   ctx.advance(hp, upTo(corpus.events, hp));
@@ -239,7 +239,7 @@ const cancelAtTip = () => {
   const values: unknown[] = [0, 1, -5, 2 ** 53 - 1, Number.NaN, Infinity, -Infinity, 0.5, 2 ** 53, "90000", "x9", "", null, undefined, true, [90000], {}, 90000n];
   for (const v of values) {
     let code: unknown = "answered";
-    try { R.newReplayContext().advance(v as number, []); } catch (e) { code = (e as R.ReplayContextRefusal).code; }
+    try { R.newReplayContext().advance(v as number, []); } catch (e) { code = (e as ReplayContextRefusal).code; }
     assert.equal(code === "domain", !R.isChainHeight(v), `the context refuses ${String(v)} exactly when isChainHeight does`);
     assert.equal(R.isChainHeight(v), Number.isSafeInteger(v), `isChainHeight(${String(v)}) is Number.isSafeInteger`);
   }

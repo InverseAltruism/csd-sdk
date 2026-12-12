@@ -22,7 +22,7 @@ console.log("ci workflow:");
 ok("the workflow token is read-only", /^permissions:\n  contents: read\n/m.test(ci) && !/:\s*write\b/.test(ci));
 const checkouts = lines.flatMap((l, i) => (/uses: actions\/checkout@/.test(l) ? [i] : []));
 const leaky = checkouts.filter((i) => !/persist-credentials: false/.test(stepAt(i)));
-ok("every checkout sets persist-credentials: false", checkouts.length === 3 && leaky.length === 0,
+ok("every checkout sets persist-credentials: false", checkouts.length === 4 && leaky.length === 0,
   `${checkouts.length} checkouts; without it at line(s) ${leaky.map((i) => i + 1).join(", ")}`);
 const uses = [...ci.matchAll(/uses:\s*(\S+)/g)].map((m) => m[1]!);
 const unpinned = uses.filter((u) => !/@[0-9a-f]{40}$/.test(u));

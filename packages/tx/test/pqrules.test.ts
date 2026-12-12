@@ -3,7 +3,7 @@
 // src/state/utxo.rs:803-809, the fee floor 1117-1128, the reward wait 965-970, a node's default price
 // src/net/mempool.rs:40-41.
 import { selectInputs, buildSend, buildSendVerified, buildPropose, buildAttest, buildProposeVerified, buildAttestVerified, buildKeyRecordVerified, curveSigner, LEAST_CHANGE, type Utxo, type BuildResult, type TxSigner } from "../src/index.js";
-import { serialize, MIN_FEE_PROPOSE, MIN_FEE_ATTEST, MIN_OUTPUT_VALUE, MIN_FEE_TX, COINBASE_MATURITY, DEFAULT_MIN_FEE_TX, MAX_TX_BYTES, rulesFeeFloor, nodeFeeFloor } from "@inversealtruism/csd-codec";
+import { serialize, MIN_FEE_PROPOSE, MIN_FEE_ATTEST, MIN_OUTPUT_VALUE, MIN_FEE_TX, COINBASE_MATURITY, DEFAULT_MIN_FEE_TX, MAX_TX_BYTES, rulesFeeFloor, nodeFeeFloor, PQ_HEIGHT } from "@inversealtruism/csd-codec";
 import { KEY_RECORD_BINDING_TX, KEY_RECORD_KEY_A } from "@inversealtruism/csd-vectors";
 import { addrFromPriv } from "@inversealtruism/csd-crypto";
 
@@ -39,9 +39,16 @@ console.log("which rules: H named needs the block's height; H null reads none:")
   ok("H named and no height: refused, nothing signed", r.ok === false && r.tx === undefined && /height, the height of the block/.test(r.error ?? ""));
   ok("H named and a height that is not one: refused", [-1, 1.5, Number.NaN].every((height) => buildSend({ outputs: [{ to: RCPT, value: 50_000 }], fee: 20_000, utxos: big, priv: PRIV, pqHeight: H, height }).ok === false));
   ok("an H of 0, -1 or 1.5: refused", [0, -1, 1.5].every((pqHeight) => /pqHeight must be/.test(buildSend({ outputs: [{ to: RCPT, value: 50_000 }], fee: 20_000, utxos: big, priv: PRIV, pqHeight, height: H }).error ?? "")));
-  const plain = buildSend({ outputs: [{ to: RCPT, value: 50_000 }], fee: 20_000, utxos: big, priv: PRIV });
+  const plain = buildSend({ pqHeight: null, outputs: [{ to: RCPT, value: 50_000 }], fee: 20_000, utxos: big, priv: PRIV });
   const nulled = buildSend({ outputs: [{ to: RCPT, value: 50_000 }], fee: 20_000, utxos: big, priv: PRIV, pqHeight: null, height: "x" as unknown as number });
-  ok("paired: H null builds the same bytes as no H at all, whatever height says", plain.ok && nulled.ok && plain.txid === nulled.txid);
+  ok("paired: H null builds the same bytes with no height as with one that is not a height", plain.ok && nulled.ok && plain.txid === nulled.txid);
+  // A caller that names no H gets the build's own, csd-codec PQ_HEIGHT: null reads no height, a named one requires it.
+  const bare = buildSend({ outputs: [{ to: RCPT, value: 50_000 }], fee: 20_000, utxos: big, priv: PRIV });
+  let bareSelect: unknown;
+  try { bareSelect = selectInputs(big, 1)?.total; } catch (e) { bareSelect = e; }
+  ok(`no H given: the build's H is the one read (PQ_HEIGHT ${PQ_HEIGHT})`, PQ_HEIGHT === null
+    ? bare.ok === true && bare.txid === plain.txid && bareSelect === 100_000_000
+    : bare.ok === false && /height, the height of the block/.test(bare.error ?? "") && bareSelect instanceof RangeError);
   ok("paired: H named with the height given builds", buildSend({ outputs: [{ to: RCPT, value: 50_000 }], fee: 20_000, utxos: big, priv: PRIV, ...AT }).ok === true);
   let threw: unknown = null;
   try { selectInputs(big, 1, undefined, undefined, H); } catch (e) { threw = e; }
@@ -179,7 +186,7 @@ console.log("\nblock rewards from H: COINBASE_MATURITY confirmations:");
   ok("from H a reward with 99 confirmations is not selected", selectInputs(reward(COINBASE_MATURITY - 1), 1, undefined, H, H) === null);
   ok("paired: from H a reward with 100 confirmations is selected", selectInputs(reward(COINBASE_MATURITY), 1, undefined, H, H)?.total === 1_000_000);
   ok("below H, and with H null, a reward with 1 confirmation is selected",
-    selectInputs(reward(1), 1, undefined, H - 1, H)?.total === 1_000_000 && selectInputs(reward(1), 1)?.total === 1_000_000);
+    selectInputs(reward(1), 1, undefined, H - 1, H)?.total === 1_000_000 && selectInputs(reward(1), 1, undefined, undefined, null)?.total === 1_000_000);
   ok("from H a coin that is not a reward needs 1 confirmation as before", selectInputs([coin(1_000_000, 0, 1)], 1, undefined, H, H)?.total === 1_000_000);
   const young = reward(5);
   const sv = await buildSendVerified({ outputs: [{ to: RCPT, value: 50_000 }], fee: DEFAULT_MIN_FEE_TX, utxos: young, verify: verifierOf(young), priv: PRIV, ...AT });
@@ -276,25 +283,25 @@ console.log("\nthe fee a Verified send or key record computes from H when none i
 
   const b = KEY_RECORD_BINDING_TX;
   const kc = { txid: b.coin.txid, vout: b.coin.vout, value: b.coin.value, confirmations: 6 };
-  const key = (height: number, fee?: number) => buildKeyRecordVerified({ pub32: KEY_RECORD_KEY_A.pub32, next: { height, keyRecordsFrom: H }, pqHeight: H,
+  const key = (height: number, fee?: number) => buildKeyRecordVerified({ keyRecordsFrom: null, pub32: KEY_RECORD_KEY_A.pub32, next: { height, keyRecordsFrom: H }, pqHeight: H,
     utxos: [kc], verify: async () => ({ ok: true, total: b.coin.value }), priv: b.oldPriv, ...(fee === undefined ? {} : { fee }) });
   const kAt = await key(H + 1);
   ok("a key record from H with no fee pays the default price of its bytes, its change the one output", kAt.ok === true && kAt.fee === DEFAULT_MIN_FEE_TX &&
     kAt.tx?.outputs.length === 1 && kAt.change === b.coin.value - DEFAULT_MIN_FEE_TX && within(kAt));
   const KBELOW = H - 300;
-  const kOwn = await buildKeyRecordVerified({ pub32: KEY_RECORD_KEY_A.pub32, next: { height: H + 1, keyRecordsFrom: KBELOW }, pqHeight: H,
+  const kOwn = await buildKeyRecordVerified({ keyRecordsFrom: null, pub32: KEY_RECORD_KEY_A.pub32, next: { height: H + 1, keyRecordsFrom: KBELOW }, pqHeight: H,
     utxos: [kc], verify: async () => ({ ok: true, total: b.coin.value }), priv: b.oldPriv });
   ok("a key record from H with no fee, K below H: the signed transaction and its submission JSON carry K", kOwn.ok === true && kOwn.fee === DEFAULT_MIN_FEE_TX &&
     kOwn.tx?.locktime === KBELOW && kOwn.nodeJson?.locktime === KBELOW && within(kOwn));
   const kAtLow = await key(H + 1, MIN_FEE_TX);
   ok("a key record from H at the rules' floor builds with a warning", kAtLow.ok === true && kAtLow.fee === MIN_FEE_TX && /default price/.test(kAtLow.warning ?? ""));
-  const thin = await buildKeyRecordVerified({ pub32: KEY_RECORD_KEY_A.pub32, next: { height: H + 1, keyRecordsFrom: H }, pqHeight: H,
+  const thin = await buildKeyRecordVerified({ keyRecordsFrom: null, pub32: KEY_RECORD_KEY_A.pub32, next: { height: H + 1, keyRecordsFrom: H }, pqHeight: H,
     utxos: [{ ...kc, value: DEFAULT_MIN_FEE_TX + MIN_OUTPUT_VALUE - 1 }], verify: async () => ({ ok: true, total: DEFAULT_MIN_FEE_TX + MIN_OUTPUT_VALUE - 1 }), priv: b.oldPriv });
-  const just = await buildKeyRecordVerified({ pub32: KEY_RECORD_KEY_A.pub32, next: { height: H + 1, keyRecordsFrom: H }, pqHeight: H,
+  const just = await buildKeyRecordVerified({ keyRecordsFrom: null, pub32: KEY_RECORD_KEY_A.pub32, next: { height: H + 1, keyRecordsFrom: H }, pqHeight: H,
     utxos: [{ ...kc, value: DEFAULT_MIN_FEE_TX + MIN_OUTPUT_VALUE }], verify: async () => ({ ok: true, total: DEFAULT_MIN_FEE_TX + MIN_OUTPUT_VALUE }), priv: b.oldPriv });
   ok("a key record's one output holds the floor: a coin of price + floor - 1 is refused, price + floor builds", thin.ok === false && just.ok === true && just.change === MIN_OUTPUT_VALUE);
   const pair = [{ ...kc, value: DEFAULT_MIN_FEE_TX + MIN_OUTPUT_VALUE - 1 }, { txid: "0x" + "34".repeat(32), vout: 0, value: 50_000, confirmations: 6 }];
-  const both = await buildKeyRecordVerified({ pub32: KEY_RECORD_KEY_A.pub32, next: { height: H + 1, keyRecordsFrom: H }, pqHeight: H,
+  const both = await buildKeyRecordVerified({ keyRecordsFrom: null, pub32: KEY_RECORD_KEY_A.pub32, next: { height: H + 1, keyRecordsFrom: H }, pqHeight: H,
     utxos: pair, verify: async (ins) => ({ ok: true, total: ins.reduce((t, i) => t + pair.find((c) => c.txid === i.txid)!.value, 0) }), priv: b.oldPriv });
   ok("with a second coin that key record takes both, its one output above the floor", both.ok === true && both.tx?.inputs.length === 2 && within(both));
 }

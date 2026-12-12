@@ -200,7 +200,7 @@ async function stepsOf(node, cfg, log, state) {
   const r1 = await until(`the tip to reach K ${K}`, async () => { const r = await rules(); return r.next_height > K ? r : null; });
   must(r1.next_height < H, `the next block ${r1.next_height} is at or past H ${H}: start the network with a higher H`);
   const id1 = await send(await buildKeyRecordVerified({ pub32: hx(k.gen0.publicKey), ...expiry,
-    next: { height: r1.next_height, keyRecordsFrom: K }, pqHeight: H, utxos: [coin], priv: cfg.priv, verify }), "the key record", beforeH);
+    next: { height: r1.next_height, keyRecordsFrom: K }, pqHeight: H, keyRecordsFrom: K, utxos: [coin], priv: cfg.priv, verify }), "the key record", beforeH);
   const m1 = await readBack(id1);
   // A record mined at K or above binds A whatever else this step finds.
   if (m1.height >= K) state.bound = `A ${k.a} may now be bound by the record ${id1}: a new run takes a fresh test address and phrase`;
@@ -272,7 +272,7 @@ async function stepsOf(node, cfg, log, state) {
   const r6 = await rules();
   const coinsA6 = await until("a confirmed coin of A", async () => { const c = await coinsOf(k.a); return c.length ? c : null; });
   const id6 = await send(await priced((fee) => buildKeyRecordVerified({ pub32: hx(k.gen1.publicKey), ...expiry,
-    next: { height: r6.next_height, keyRecordsFrom: K }, pqHeight: H, fee, utxos: coinsA6, verify, signer: signerA }), r6, MIN_FEE_PROPOSE), "the change of key", fromH);
+    next: { height: r6.next_height, keyRecordsFrom: K }, pqHeight: H, keyRecordsFrom: K, fee, utxos: coinsA6, verify, signer: signerA }), r6, MIN_FEE_PROPOSE), "the change of key", fromH);
   const m6 = await readBack(id6);
   must(newFormBy(m6.tx, k.gen0.publicKey) && m6.tx.app.type === "Propose" && m6.tx.app.payloadHash === commit1, "the change of key is not generation 1's record signed by generation 0");
   await until("/key/A to name generation 1", async () => {

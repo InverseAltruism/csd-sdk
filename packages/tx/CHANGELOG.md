@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.31 (unreleased)
+
+- `keyRecordTiming(next, keyRecordsFrom?)` and `buildKeyRecordVerified`'s new `keyRecordsFrom` option take K as the
+  build names it, csd-codec `KEY_RECORDS_FROM` when omitted. Named, a `next.keyRecordsFrom` that differs from it is
+  refused and nothing is signed; a build's K that is neither null nor a height from 1 to 2^32 - 1 is refused. While
+  `KEY_RECORDS_FROM` is null and no K is given, nothing changes.
+
 ## 0.1.30 (unreleased)
 
 - `buildKeyRecordVerified` writes K (`next.keyRecordsFrom`) into the transaction's locktime, which makes it a key

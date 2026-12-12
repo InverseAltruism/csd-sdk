@@ -36,7 +36,7 @@ console.log("settleChange: change under LEAST_CHANGE goes to the fee from H, wit
   ok("with no asked output the change is the one output: as given",
     JSON.stringify(settleChange({ change: 5_000, fee: 100_000, cap, outputs: 0 }, AT)) === JSON.stringify({ change: 5_000, fee: 100_000 }));
   ok("below H and with H null, change of 5,000 stays an output",
-    [BELOW, {}, { pqHeight: null }].every((at) => JSON.stringify(settleChange({ change: 5_000, fee: 1_000_000, cap, outputs: 1 }, at)) === JSON.stringify({ change: 5_000, fee: 1_000_000 })));
+    [BELOW, { pqHeight: null, height: H }, { pqHeight: null }].every((at) => JSON.stringify(settleChange({ change: 5_000, fee: 1_000_000, cap, outputs: 1 }, at)) === JSON.stringify({ change: 5_000, fee: 1_000_000 })));
   ok("H named and no height: a RangeError", throwsRange(() => settleChange({ change: 5_000, fee: 1, cap, outputs: 1 }, { pqHeight: H })));
   ok("an amount that is not a non-negative safe integer: a RangeError",
     [{ change: -1 }, { fee: 1.5 }, { cap: 2 ** 53 }, { outputs: Number.NaN }].every((bad) => throwsRange(() => settleChange({ change: 5_000, fee: 1, cap, outputs: 1, ...bad }, AT))));
@@ -54,7 +54,7 @@ console.log("settleChange: change under LEAST_CHANGE goes to the fee from H, wit
 
 console.log("\nsoleOutputFloor: the least the one output of a transaction with no other output holds:");
 {
-  ok("1 with H null and below H", soleOutputFloor({}) === 1 && soleOutputFloor({ pqHeight: null }) === 1 && soleOutputFloor(BELOW) === 1);
+  ok("1 with H null and below H", soleOutputFloor({ pqHeight: null, height: H }) === 1 && soleOutputFloor({ pqHeight: null }) === 1 && soleOutputFloor(BELOW) === 1);
   ok("MIN_OUTPUT_VALUE from H", soleOutputFloor(AT) === MIN_OUTPUT_VALUE && soleOutputFloor({ height: H + 7, pqHeight: H }) === MIN_OUTPUT_VALUE);
   ok("H named and no height: a RangeError", throwsRange(() => soleOutputFloor({ pqHeight: H })));
   // The builders select for it: a record with no output whose coin leaves less than the floor over the fee takes another.

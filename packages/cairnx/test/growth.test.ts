@@ -9,9 +9,8 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { growthStreams, resolverAt, type GrowthStream } from "../../../conformance/growth-streams.mjs";
 import { checkMoves } from "../../../conformance/moves-check.mjs";
-import * as R from "../src/index.js";
 import type { CairnXState } from "../src/index.js";
-import { replay } from "../src/resolve.js";
+import { R, replay } from "./before-h.js";
 
 const PINS: Record<string, [string, string]> = {
   "500 registrations": ["6321fc7c6419f169", "4f80cb47966cc9c7"],

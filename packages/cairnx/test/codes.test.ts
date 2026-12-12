@@ -2,7 +2,8 @@
 // src, and the file's reach; over every pinned input, every entry carries a code whose outcome is its `ok`.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { CAP_CODES, REASON_CODES, REASON_CODE_OUTCOME, resolve, type AppliedEvent, type ChainEvent } from "../src/index.js";
+import { CAP_CODES, REASON_CODES, REASON_CODE_OUTCOME, type AppliedEvent, type ChainEvent } from "../src/index.js";
+import { resolve } from "./before-h.js";
 
 let pass = 0;
 const ok = (name: string, cond: boolean) => { assert.ok(cond, name); pass++; };

@@ -4,9 +4,10 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import {
-  EVENTS_HASH_START, blockEvents, blockMembers, canonicalJson, eventsHash, eventsHashStep, resolve, stateHash,
+  EVENTS_HASH_START, blockEvents, blockMembers, canonicalJson, eventsHash, eventsHashStep, stateHash,
   type ChainEvent, type EventRuleTx, type HashedEvent,
 } from "../src/index.js";
+import { resolve } from "./before-h.js";
 
 let pass = 0;
 const ok = (name: string, cond: boolean) => { assert.ok(cond, name); pass++; };
