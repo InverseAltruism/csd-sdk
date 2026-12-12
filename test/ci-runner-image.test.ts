@@ -17,7 +17,7 @@ const fixed = (t: string) => images(t).every((img) => img !== "" && !/latest/.te
 console.log("ci runner image:");
 ok("the workflows under .github/workflows are exactly ci.yml and anchors-check.yml", files.join(",") === "anchors-check.yml,ci.yml", files.join(","));
 const ci = text("ci.yml");
-ok("ci.yml has its three jobs' runners", images(ci).length === 3, `${images(ci).length} runs-on lines`);
+ok("ci.yml has its four jobs' runners", images(ci).length === 4, `${images(ci).length} runs-on lines`);
 ok("every ci.yml job names a fixed image", fixed(ci), images(ci).join(", "));
 const anchors = text("anchors-check.yml");
 ok("anchors-check.yml names its one job's runner, a fixed image", images(anchors).length === 1 && fixed(anchors), images(anchors).join(", "));

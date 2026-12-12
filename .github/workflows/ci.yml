@@ -59,6 +59,29 @@ jobs:
       - run: pnpm exec tsx test/dep-pins.test.ts   # every dependency exact or workspace:*, equal to what the lockfile resolves
       - run: pnpm exec tsx test/check-consensus-citations.test.ts   # the citation check covers the ledger and every docs/gates/ file
       - run: pnpm exec tsx test/profile-budget.test.ts   # CONVENTION.md section 36.4's byte budget equals the builder's records
+      - run: pnpm exec tsx test/named-run.test.ts   # scripts/named-run.mjs: the naming of H and K, the one red it accepts, its jobs
+
+  named:
+    # The suite with H and K named at test heights (scripts/named-run.mjs): a copy of the tree whose csd-codec names
+    # PQ_HEIGHT and KEY_RECORDS_FROM, built, then every package test part, the root test files of the job above and every
+    # step of test:crosslang. Red on any failure but the pin that both are null, which the release that names them changes.
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "22"
+          cache: pnpm
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.12"
+      - run: pnpm install --frozen-lockfile   # fills the store the copy installs from offline
+      - run: node scripts/named-run.mjs --dir "$RUNNER_TEMP"
+        env:
+          CHROME_PATH: /usr/bin/google-chrome
 
   secrets:
     runs-on: ubuntu-24.04
