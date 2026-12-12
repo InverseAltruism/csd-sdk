@@ -10,7 +10,8 @@
 - A block fixture's transaction carries, from H, its `fee` beside its `author` (`FixtureTx.fee`), and `fixtureSource`
   gives it to its event, so `derivePin` writes a log whose events from H carry their fees, as the block reads give
   them, and `pinned` resolves that log with them. A fixture without fees gives the events and the pin of before.
-- Peers on `@inversealtruism/cairnx-core` 0.2.18 exactly.
+- Pins `@inversealtruism/csd-client` 0.1.27 and `@inversealtruism/csd-light` 0.1.34, and peers on
+  `@inversealtruism/cairnx-core` 0.2.18 exactly.
 
 ## 0.2.9 (unreleased)
 
