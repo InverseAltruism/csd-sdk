@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.1.30 (unreleased)
+
+- `buildKeyRecordVerified` writes K (`next.keyRecordsFrom`) into the transaction's locktime, which makes it a key
+  record; it wrote 0. Every other builder writes 0 there, and no builder takes a locktime from its arguments.
+- `keyRecordTiming`, and with it `buildKeyRecordVerified`, signs only once the tip has reached K: the next block must
+  be above K (it was at or above K). It also refuses a K past 2^32 - 1, and on success returns `{ ok: true,
+  keyRecordsFrom }`, the K the record carries.
+- `signTx`'s contract says that it signs the caller's whole transaction as given, its locktime included.
+- Pins `@inversealtruism/csd-codec` 0.1.23 and `@inversealtruism/csd-crypto` 0.1.26.
+
 ## 0.1.29 (unreleased)
 
 - The fee and change rules from the fork height H are exported for a caller that selects and assembles its own

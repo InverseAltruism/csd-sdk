@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.1.20 (unreleased)
+
+- New `KEY_RECORD_BINDING_TX_700`: section 3's binding transaction where K is 700, with 700 in its locktime (txid
+  `0x9a69f459...a80f`, sighash `0xafcdf3fa...110e`, 279 bytes), from the node's maintainer. `KEY_RECORD_BINDING_TX`
+  (locktime 0) is marked as a network's where K is 0: where K is named it is no key record.
+- `KEY_RECORD_FOLD_CASES` (50) write K into each key record's locktime and add: section 3 with locktime 0, 699, 700
+  and 701, each first mined at 699, 700, 800 and 1,005 where K is 700 and H 1,000 (only 700 binds, from 700); a
+  locktime-0 record at 700 then the locktime-700 record at 701; locktimes 0, K - 1, K + 1 and 2^32 - 1 mined below K,
+  at K, above K and from H; and a record whose inputs spend coins of two addresses, which binds the owner of the coin
+  input 0 spends (its entries carry `sources`, each input's source transaction). `KEY_RECORD_REFUSED_FOLDS` (21) add a
+  K past 2^32 - 1.
+
 ## 0.1.19
 
 - New `KEY_DERIVATION_*`: the SLH-DSA key derivation's vectors, frozen on 2026-12-07 (`KEY_DERIVATION_PHRASES`, 30

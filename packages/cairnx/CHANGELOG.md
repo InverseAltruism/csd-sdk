@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.17 (unreleased)
+
+- Pins `@inversealtruism/csd-codec` 0.1.23, and `CAIRNX_CORE_VERSION` is 0.2.17. No change to `resolve()` or any rule.
+
 ## 0.2.16 (unreleased)
 
 - `myProvenFillClosedOffer(fill, fclaim, offerEv, me, grantHeight, opts?)` takes H (`opts.pqHeight`, csd-codec

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.9 (unreleased)
+
+- Pins `@inversealtruism/csd-codec` 0.1.23, `@inversealtruism/csd-crypto` 0.1.26, `@inversealtruism/csd-client` 0.1.26
+  and `@inversealtruism/csd-light` 0.1.33, and peers on `@inversealtruism/cairnx-core` 0.2.17 exactly. No other change.
+
 ## 0.2.8 (unreleased)
 
 - Peers on `@inversealtruism/cairnx-core` 0.2.16 exactly. No other change.

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.2 (unreleased)
+
+- `VerifyTxContext` gains `keyRecordsFrom`, K, the height key records count from: null while unnamed, and named, at
+  most H and at most 2^32 - 1 whenever `pqHeight` is named (a malformed pair throws). From H a record in `csd.key`
+  whose transaction's locktime is not K is refused with `key-topic-not-key-record`. A caller that builds the context
+  without it does not compile.
+- Pins `@inversealtruism/csd-codec` 0.1.23 and `@inversealtruism/csd-crypto` 0.1.26.
+
 ## 0.1.1 (unreleased)
 
 - `slhTxSigner`'s signer names its areas' lengths as `areaBytes`, `[SCRIPTSIG_NEW_BYTES, SCRIPTSIG_SAME_BYTES]` (7,889

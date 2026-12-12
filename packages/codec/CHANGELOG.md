@@ -2,6 +2,16 @@
 
 Releases up to 0.1.21 are described in the repository's `CONSENSUS_CHANGES.md` and in the commit history.
 
+## 0.1.23 (unreleased)
+
+- `keyRecordCommitment(tx, keyRecordsFrom)` takes K, the height key records count from, as a required second argument:
+  a transaction is a key record only when its locktime is K. It returns null for every transaction while K is null,
+  and throws a RangeError on a K no node names (0, or past 2^32 - 1, which no locktime holds). A caller of the
+  one-argument form does not compile; pass the K the node names (`key_records_from` in its `/rules`) or null.
+- New `keyRecordShapeCommitment(app)`: the commitment a payload names when it has a key record's shape, read from the
+  payload alone. It says nothing about whether a transaction carrying it binds anybody.
+- New `isKeyRecordsFrom(k)`: null, or a height from 1 to 2^32 - 1. `KEY_RECORDS_FROM`, once named, is such a height.
+
 ## 0.1.22 (unreleased)
 
 - `rulesFeeFloor(bytes)`: from the fork height H the least fee the rules take for a transaction of `bytes`
