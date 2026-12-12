@@ -10,8 +10,8 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import * as core from "@inversealtruism/cairnx-core";
-import { V29_HEIGHT, resolve, type CairnXState, type ChainEvent } from "@inversealtruism/cairnx-core";
+import * as cairnxCore from "@inversealtruism/cairnx-core";
+import { V29_HEIGHT, type CairnXState, type ChainEvent } from "@inversealtruism/cairnx-core";
 import { growthStreams, resolverAt } from "../../../conformance/growth-streams.mjs";
 import { deepFreeze } from "../src/freeze.js";
 import { answer, prepareView, type View } from "../src/handlers/index.js";
@@ -19,6 +19,9 @@ import type { EventRow, Page } from "../src/index.js";
 import { done, ok, show } from "./check.js";
 import { eventRow as row, events, feedOrder as ordered, state, stateAt, tipHeight } from "./corpus.js";
 
+// The corpus, the fuzzer's sequences and the growth streams carry no fee: they are resolved under the rules before H.
+const resolve: typeof cairnxCore.resolve = (events, tipHeight, opts) => cairnxCore.resolve(events, tipHeight, { pqHeight: null, ...opts });
+const core = { ...cairnxCore, resolve };
 const H = `0x${"ab".repeat(32)}`;
 const viewOf = (s: CairnXState, input = "feed") => prepareView(deepFreeze(structuredClone(s)), { height: s.tipHeight, hash: H, input, core: "0.2.7" });
 /** A pinned walk of `events` at `limit`: its pages' rows. */

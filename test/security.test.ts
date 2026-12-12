@@ -14,27 +14,27 @@ const RCPT = "0x" + "cc".repeat(20);
 const utxo = (value: number, conf = 6, coinbase = false, i = 0) => ({ txid: "0x" + (i + 1).toString(16).padStart(64, "0"), vout: 0, value, confirmations: conf, coinbase });
 
 console.log("-- hostile RPC: coin selection cannot be poisoned --");
-ok("negative value dropped", selectInputs([{ ...utxo(0, 6, false, 1), value: -100 }, utxo(500, 6, false, 2)], 100)?.total === 500);
-ok("NaN value dropped", selectInputs([{ ...utxo(0, 6, false, 1), value: NaN }], 1) === null);
-ok("Infinity value dropped", selectInputs([{ ...utxo(0, 6, false, 1), value: Infinity }], 1) === null);
-ok("value > 2^53 dropped (no precision slip)", selectInputs([{ ...utxo(0, 6, false, 1), value: Number.MAX_SAFE_INTEGER + 10 }], 1) === null);
-ok("unconfirmed dropped", selectInputs([utxo(1000, 0, false, 1)], 1) === null);
-ok("missing confirmations treated as 0 (dropped)", selectInputs([{ txid: "0x" + "ab".repeat(32), vout: 0, value: 1000 } as any], 1) === null);
-ok("duplicate outpoint (mixed case) deduped", selectInputs([{ txid: "0x" + "AB".repeat(32), vout: 0, value: 100, confirmations: 6 }, { txid: "0x" + "ab".repeat(32), vout: 0, value: 100, confirmations: 6 }], 150) === null);
+ok("negative value dropped", selectInputs([{ ...utxo(0, 6, false, 1), value: -100 }, utxo(500, 6, false, 2)], 100, undefined, undefined, null)?.total === 500);
+ok("NaN value dropped", selectInputs([{ ...utxo(0, 6, false, 1), value: NaN }], 1, undefined, undefined, null) === null);
+ok("Infinity value dropped", selectInputs([{ ...utxo(0, 6, false, 1), value: Infinity }], 1, undefined, undefined, null) === null);
+ok("value > 2^53 dropped (no precision slip)", selectInputs([{ ...utxo(0, 6, false, 1), value: Number.MAX_SAFE_INTEGER + 10 }], 1, undefined, undefined, null) === null);
+ok("unconfirmed dropped", selectInputs([utxo(1000, 0, false, 1)], 1, undefined, undefined, null) === null);
+ok("missing confirmations treated as 0 (dropped)", selectInputs([{ txid: "0x" + "ab".repeat(32), vout: 0, value: 1000 } as any], 1, undefined, undefined, null) === null);
+ok("duplicate outpoint (mixed case) deduped", selectInputs([{ txid: "0x" + "AB".repeat(32), vout: 0, value: 100, confirmations: 6 }, { txid: "0x" + "ab".repeat(32), vout: 0, value: 100, confirmations: 6 }], 150, undefined, undefined, null) === null);
 // >512 inputs cap: 600 tiny coins, need exceeds any single → would require >512 → null
-ok("refuses to exceed the 512-input consensus cap", selectInputs(Array.from({ length: 600 }, (_, i) => utxo(1, 6, false, i + 1)), 600) === null);
+ok("refuses to exceed the 512-input consensus cap", selectInputs(Array.from({ length: 600 }, (_, i) => utxo(1, 6, false, i + 1)), 600, undefined, undefined, null) === null);
 
 console.log("\n-- buildSend: change always to self, never redirected --");
-const s = buildSend({ outputs: [{ to: RCPT, value: 100 }], fee: 10, utxos: [utxo(1000)], priv: PRIV });
+const s = buildSend({ pqHeight: null, outputs: [{ to: RCPT, value: 100 }], fee: 10, utxos: [utxo(1000)], priv: PRIV });
 ok("change output address == sender (not recipient)", s.tx!.outputs.filter((o) => Number(o.value) === 890).every((o) => o.scriptPubkey === ME));
 ok("no extra output to any non-recipient/non-self address", s.tx!.outputs.every((o) => o.scriptPubkey === RCPT || o.scriptPubkey === ME));
-ok("rejects negative fee", buildSend({ outputs: [{ to: RCPT, value: 1 }], fee: -1, utxos: [utxo(1000)], priv: PRIV }).ok === false);
-ok("rejects zero amount", buildSend({ outputs: [{ to: RCPT, value: 0 }], fee: 1, utxos: [utxo(1000)], priv: PRIV }).ok === false);
-ok("rejects non-hex recipient", buildSend({ outputs: [{ to: "0xzz", value: 1 }], fee: 1, utxos: [utxo(1000)], priv: PRIV }).ok === false);
+ok("rejects negative fee", buildSend({ pqHeight: null, outputs: [{ to: RCPT, value: 1 }], fee: -1, utxos: [utxo(1000)], priv: PRIV }).ok === false);
+ok("rejects zero amount", buildSend({ pqHeight: null, outputs: [{ to: RCPT, value: 0 }], fee: 1, utxos: [utxo(1000)], priv: PRIV }).ok === false);
+ok("rejects non-hex recipient", buildSend({ pqHeight: null, outputs: [{ to: "0xzz", value: 1 }], fee: 1, utxos: [utxo(1000)], priv: PRIV }).ok === false);
 
 console.log("\n-- signing integrity --");
 // a signature is over the EXACT tx; mutating any field invalidates it against the new sighash
-const built = buildSend({ outputs: [{ to: RCPT, value: 100 }], fee: 10, utxos: [utxo(1000)], priv: PRIV });
+const built = buildSend({ pqHeight: null, outputs: [{ to: RCPT, value: 100 }], fee: 10, utxos: [utxo(1000)], priv: PRIV });
 const ss = built.tx!.inputs[0]!.scriptSig.slice(2);
 const sig = "0x" + ss.slice(2, 2 + 128), pub = "0x" + ss.slice(2 + 128 + 2);
 const strip = (t: Tx): Tx => ({ ...t, inputs: t.inputs.map((i) => ({ ...i, scriptSig: "0x" })) });

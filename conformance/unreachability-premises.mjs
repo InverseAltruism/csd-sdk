@@ -13,10 +13,13 @@
 // This script PINS each premise executably (deny leg + positive control, all read back from resolve()'s
 // own events log / state - never from generation-side math). Test-only: no shipping source, no re-vendor.
 import {
-  resolve, offer, nameCommit, nameCommitRecord, nameClaim, nameFinalize, nameRegFee,
+  resolve as resolveAt, offer, nameCommit, nameCommitRecord, nameClaim, nameFinalize, nameRegFee,
   REG_COMMIT_MAX_BLOCKS, NAME_TERM_EPOCHS, NAME_GRACE_EPOCHS,
   TREASURY_ADDR, V28_HEIGHT, EPOCH_LEN, epochOf,
 } from "../packages/cairnx/dist/index.js";
+
+// The premises' events carry no fee: they are read under the rules before H.
+const resolve = (events, tip) => resolveAt(events, tip, { pqHeight: null });
 
 const A = "0x" + "a1".repeat(20), B = "0x" + "b2".repeat(20);
 let n = 1; const nid = () => "0x" + (n++).toString(16).padStart(64, "0");

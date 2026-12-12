@@ -14,7 +14,7 @@ import { appliedIds, nameHistory, recordOf } from "../src/namehist.js";
 import {
   COMMIT_MAX_BLOCKS, CONF_TOKEN_FILL, EPOCH_LEN, NAME_GRACE_EPOCHS, NAME_TERM_EPOCHS, REG_COMMIT_MAX_BLOCKS, SCORE_CANCEL, SCORE_CLAIM, SCORE_FILL,
   TREASURY_ADDR, DEPLOY_FEE, FEE_BPS_V16, V15_HEIGHT, V17_HEIGHT, V19_HEIGHT, V25_HEIGHT, V28_HEIGHT, epochOf, expiredClaimFee, makerRebate, nameRegFee, tradeFee,
-  type CairnXRecord, type ChainEvent, type ProposeEvent,
+  CONVENTION_MIN_FEE_ATTEST, CONVENTION_MIN_FEE_PROPOSE, type AttestEvent, type CairnXRecord, type ChainEvent, type ProposeEvent,
 } from "@inversealtruism/cairnx-core";
 import { fixtures } from "../src/factories.js";
 import { supersededHints } from "./namehist-oracle.js";
@@ -27,7 +27,11 @@ const feeTo = (addr: string, v: bigint): Record<string, string> => ({ [addr]: v.
 
 // namehist deltas (explicit, scanner-shape parity with the live feed): proposer/attester lowercased,
 // expiresEpoch = epoch + 4 (a live anchor's short expiry), attests carry confidence 100.
-const { prop, att } = fixtures({ expiryEpochs: 4, lower: true, attConfidence: 100 });
+// Each event carries the convention's minimum fee, so it is decided the same below and from H: nameHistory resolves
+// with the H of the build, and these heights lie above any H a release names.
+const made = fixtures({ expiryEpochs: 4, lower: true, attConfidence: 100 });
+const prop = (...a: Parameters<typeof made.prop>): ProposeEvent => ({ ...made.prop(...a), fee: CONVENTION_MIN_FEE_PROPOSE.toString() });
+const att = (...a: Parameters<typeof made.att>): AttestEvent => ({ ...made.att(...a), fee: CONVENTION_MIN_FEE_ATTEST.toString() });
 
 // the subset of `full` that nameHistory says matters for `name` (selected by consensus txid)
 function pick(full: ChainEvent[], name: string): ChainEvent[] {
