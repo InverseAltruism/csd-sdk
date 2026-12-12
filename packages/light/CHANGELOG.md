@@ -2,6 +2,10 @@
 
 Releases before 0.1.27 are recorded in the repo's `CONSENSUS_CHANGES.md`.
 
+## 0.1.34 (unreleased)
+
+- Pins `@inversealtruism/csd-client` 0.1.27. No other change.
+
 ## 0.1.33 (unreleased)
 
 - `applyKeyRecords` counts a key record only when its transaction's locktime is `rules.keyRecordsFrom` (K), through

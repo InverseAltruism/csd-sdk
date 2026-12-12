@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.2.18 (unreleased)
+
+- `verifyFillSpv(offerId, fclaimTxid, me, io, opts)` takes H as `opts.pqHeight` (csd-codec `PQ_HEIGHT` when omitted,
+  null while no release names it) and passes it to resolve() over the proven events, which judges each event's fee
+  against it (§42), as `myProvenFillClosedOffer` does from 0.2.16: from H an event without a fee leaves the hold undecided and the verdict
+  is not safe. A `pqHeight` resolve() refuses is not safe, never thrown. `replayLiveHold` takes the same option. A call
+  without `pqHeight` gives the verdict it gave before, and so does one with H null or above every proven event.
+- `CAIRNX_CORE_VERSION` is 0.2.18; cairnx-api 1.0.8 and cairnx-replica 0.2.10 peer on it exactly.
+
 ## 0.2.17 (unreleased)
 
 - Pins `@inversealtruism/csd-codec` 0.1.23, and `CAIRNX_CORE_VERSION` is 0.2.17. No change to `resolve()` or any rule.

@@ -1,7 +1,7 @@
 // The Scanner's fee (CONVENTION section 42): from H (ScanOptions.pqHeight), each record's fee is the value of the coin
 // every input spends, read with rawTxAt from its source tx once that recomputes to its txid, less the outputs, on the
-// full pull and the feed rows alike, with verifyInclusion on or off (off, only for a record whose /tx height is its row's,
-// the height its event takes). Below H, and while H is null, no fee is read and
+// full pull and the feed rows alike, with verifyInclusion on or off (off, a record from H whose /tx height is not its
+// row's, the height its event takes, fails the scan, and the next scan reads it again). Below H, and while H is null, no fee is read and
 // the events are those of before. A Scanner without rawTxAt gives no fee, and from H resolve() decides nothing on such
 // a record; a source rawTxAt cannot give fails the scan, and the next scan reads it again.
 import assert from "node:assert/strict";
@@ -128,14 +128,30 @@ await at("verifyInclusion off: a row below H whose /tx answer says H carries no 
   assert.equal(resolve(events, TIP, { pqHeight: H }).tokens.FEE?.minted, "100", "below H the fee-less record is taken");
 });
 
-await at("verifyInclusion off: a row at H whose /tx answer says H - 1 carries no fee, and from H resolve() decides nothing on it", async () => {
-  const { n, s } = skewed({ [M]: H + 1 }, H + 1), { events } = await s.scan();
-  const m = events.find((e) => e.kind === "propose" && e.id === M)!;
-  assert.equal(m.height, H + 1);
-  assert.equal(m.fee, undefined);
+await at("verifyInclusion off: a row at H whose /tx answer says H - 1 fails the scan, and no source of it is read", async () => {
+  const { n, s } = skewed({ [M]: H + 1 }, H + 1);
+  await assert.rejects(s.scan(), /its row is at \d+ and \/tx places it at \d+, so its fee from H is not read/);
   assert.ok(!sourcesOf(1).some((id) => n.log.includes(id)), "no source of it is read");
-  assert.equal(feeOf(events, T), "4999498", "paired: a record whose two heights agree carries its fee");
-  assert.throws(() => resolve(events, TIP, { pqHeight: H + 1 }), (e: unknown) => e instanceof FeeUnknownError && e.reason === "absent" && e.height === H + 1);
+});
+
+await at("verifyInclusion off: one /tx answer a block low for a record from H fails that scan alone; the same Scanner's next scans carry its fee and resolve() decides", async () => {
+  // The row keeps the record's height; /tx answers one block low once, then agrees again.
+  let lag = true;
+  const base = chain.indexer({ tip: TIP }), path = `/tx/${T}`;
+  const fetch = (async (url: string) => {
+    const r = await base(url);
+    if (!lag || new URL(url).pathname !== path) return r;
+    const j = (await r.json()) as { height: number };
+    return { ok: true, status: 200, json: async () => ({ ...j, height: j.height - 1 }) } as unknown as Response;
+  }) as unknown as typeof globalThis.fetch;
+  const s = new Scanner({ indexerUrl: "http://idx", fetch, rawTxAt: nodeOf().rawTxAt, pqHeight: H });
+  await assert.rejects(s.scan(), /its row is at \d+ and \/tx places it at \d+, so its fee from H is not read/);
+  lag = false;
+  for (const k of [1, 2]) {
+    const { events } = await s.scan();
+    assert.deepEqual(fees(events), HONEST, `scan ${k} after the refused one: every fee from H`);
+    assert.ok(resolve(events, TIP, { pqHeight: H }).events.some((e) => e.id === T && e.code === "FEE_BELOW_MINIMUM"), `scan ${k}: resolve() decides the record`);
+  }
 });
 
 await at("verifyInclusion off: a row height written as a decimal string still carries the fee when /tx agrees", async () => {

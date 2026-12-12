@@ -19,7 +19,7 @@ import {
   fclaimHoldEnd, isTokenWant,
   type OfferState, type ChainEvent, type ProposeEvent, type AttestEvent, type CairnXState, type CairnXRecord, type OfferRecord,
 } from "./types.js";
-import { FeeUnknownError, resolve } from "./resolve.js";
+import { FeeUnknownError, pqHeightOf, resolve, type ResolveOptions } from "./resolve.js";
 import { requiredClaimDepth } from "./client.js";
 import { hasLiveClaim, previewFill, requiredFillOutputs } from "./preflight.js";
 import { parseRecord } from "./records.js";
@@ -96,10 +96,10 @@ export interface FillSpvIo {
   // yields only the merkle-proven record body bound to its on-chain payload_hash. `proposer` and `attester` are
   // the prevout-bound author (csd-crypto authorOf over the proven body and the coin its input 0 spends), never the
   // signer read from the scriptSig, which the txid does not commit; an event whose author cannot be bound is null.
-  // From H (csd-codec PQ_HEIGHT) its `fee` is required (CONVENTION section 42) and is the fee proved from the
-  // transactions its inputs spend, not a figure a server states: an event that paid the minimum, given one unit low,
-  // is void in the replay, and on another buyer's earlier fclaim that can turn a denied fill safe. A fee the seam
-  // cannot prove is left out, and the verdict refuses.
+  // From H (verifyFillSpv's `opts.pqHeight`, csd-codec PQ_HEIGHT when omitted) its `fee` is required (CONVENTION
+  // section 42) and is the fee proved from the transactions its inputs spend, not a figure a server states: an event
+  // that paid the minimum, given one unit low, is void in the replay, and on another buyer's earlier fclaim that can
+  // turn a denied fill safe. A fee the seam cannot prove is left out, and the verdict refuses.
   provenEvent(id: string): Promise<ProvenEvent | null>;
 }
 
@@ -121,7 +121,7 @@ function bindRecord(ev: ProvenPropose): CairnXRecord | null {
 // Running resolve() over the proven set IS the strongest mirror of the ladder (zero drift), and NONE of it
 // trusts a served "granted" flag. `granted` = the fclaim is materialized in state.fclaims (GRANTED, not
 // DENIED); `routed` = the offer's live routing target IS this fclaim (last-write-wins); `heldByMe` = the
-// offer is open AND the live hold is mine at `evalHeight`.
+// offer is open AND the live hold is mine at `evalHeight`. `opts.pqHeight` is H as resolve() takes it.
 export interface HoldReplay {
   state: CairnXState;
   offer?: OfferState;
@@ -135,9 +135,10 @@ export function replayLiveHold(
   fclaimTxid: string,
   me: string,
   evalHeight: number,
+  opts: ResolveOptions = {},
 ): HoldReplay {
   const events: ChainEvent[] = proven.map(({ depth: _depth, ...e }) => e as ChainEvent);
-  const state = resolve(events, evalHeight);
+  const state = resolve(events, evalHeight, opts);
   const offer = state.offers[offerId.toLowerCase()] ?? state.offers[offerId];
   const granted = state.fclaims[fclaimTxid.toLowerCase()] !== undefined || state.fclaims[fclaimTxid] !== undefined;
   const routed = !!offer && offer.claimTxid !== undefined && offer.claimTxid.toLowerCase() === fclaimTxid.toLowerCase();
@@ -168,6 +169,10 @@ export interface FillVerdict { safe: boolean; reason: string }
  * replay cannot see the buyer's other-offer holds, and MAX_ACTIVE_CLAIMS is the one grant clause counted
  * across offers, so without this the surface would false-accept a cap-denied fclaim. `opts.pay` overrides the
  * payment (base units to want.payto) for a PARTIAL tail-fill; defaults to the offer's full want.value.
+ *
+ * `opts.pqHeight` is H as resolve() takes it (csd-codec PQ_HEIGHT when omitted, null while no release names it): step 5
+ * judges each proven event's fee at its own height against it (CONVENTION section 42), so a caller that keeps an H
+ * ahead of its release passes it here and to myProvenFillClosedOffer alike. A value resolve() refuses is refused.
  *
  * `opts.sums` is caller data (the per-address outputs the caller is about to build), so it cannot default on:
  * without it there is nothing to bind. A caller that omits it keeps the overpay exposure described next.
@@ -211,9 +216,11 @@ export async function verifyFillSpv(
   fclaimTxid: string,
   me: string,
   io: FillSpvIo,
-  opts: { myLiveHoldsAtGrant: number; pay?: bigint | string | number; sums?: Record<string, bigint | string | number> },
+  opts: { myLiveHoldsAtGrant: number; pay?: bigint | string | number; sums?: Record<string, bigint | string | number> } & ResolveOptions,
 ): Promise<FillVerdict> {
   const no = (reason: string): FillVerdict => ({ safe: false, reason });
+  let pqHeight: number | null;
+  try { pqHeight = pqHeightOf(opts); } catch { return no("invalid pqHeight: a height above 0, or null while H is unnamed"); }
 
   // 1. the PoW-VERIFIED tip (never a resolver-asserted tip: a forged tip would inflate burial depth).
   let tip: number;
@@ -279,7 +286,7 @@ export async function verifyFillSpv(
   // 5. MANDATORY GRANT REPLAY over the merkle-proven events (NOT the served status / D2 "granted" alias).
   // A proven event whose fee the replay cannot take (CONVENTION §42) leaves the hold undecided: refuse, never throw.
   let r: HoldReplay;
-  try { r = replayLiveHold(proven, offerId, fclaimTxid, me, tip); } catch (e) {
+  try { r = replayLiveHold(proven, offerId, fclaimTxid, me, tip, { pqHeight }); } catch (e) {
     if (e instanceof FeeUnknownError) return no(`the fee of a proven event is unknown (${e.reason}), so the hold is not decided - refusing`);
     throw e;
   }

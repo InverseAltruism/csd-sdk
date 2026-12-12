@@ -4,8 +4,10 @@
 // timer, so a caller drives advance() or reads. No value is computed from a source's tip(): depth is counted from the
 // tip the loop's last step reported.
 import {
-  CAIRNX_EVENT_RULE, FINAL_DEPTH, NAME_RE, TICKER_RE, canonicalJson, eventOfTx, resolve, type CairnXState, type ChainEvent, type EventRule, type EventRuleTx,
+  CAIRNX_EVENT_RULE, FINAL_DEPTH, FeeUnknownError, NAME_RE, TICKER_RE, canonicalJson, eventOfTx, resolve, type CairnXState, type ChainEvent, type EventRule,
+  type EventRuleTx,
 } from "@inversealtruism/cairnx-core";
+import { PQ_HEIGHT } from "@inversealtruism/csd-codec";
 import type { Answer, AnswerMeta, At, BalanceValue, BoundCursor, NameValue, Page, ReadOptions, ReplicaStatus, Snapshot, Transfer, Witness } from "./answer.js";
 import { basisKey, checkBasis, floorBreak, levelOf, proofOf } from "./basis.js";
 import type { NoteCode, NotVerifiedCode } from "./codes.js";
@@ -60,16 +62,22 @@ export interface Reader extends EventLog {
   primary(address: string, o?: ReadOptions): Promise<Answer<{ readonly address: string; readonly name: string | null }>>;
   /** The deep view, a copy. */
   state(o?: ReadOptions): Promise<Answer<CairnXState>>;
-  /** What cairnx-core's resolve() does with `tx`, a Propose or an Attest by `author`, in the block above the cursor
-   *  after every event held: whether it applies, with the reason code and note of the applied log. It reads the tip
-   *  view; its `at` is the cursor it was tried above, which is the tip at depth 0 when the replica is synced. */
-  dryRun(tx: DryRunTx, author: string, o?: Omit<ReadOptions, "minDepth">): Promise<Answer<{ readonly applied: boolean; readonly code: string | null; readonly note: string | null }>>;
+  /** What cairnx-core's resolve() does with `tx`, a Propose or an Attest by `author` whose transaction pays `o.fee`, in
+   *  the block above the cursor after every event held: whether it applies, with the reason code and note of the
+   *  applied log. It reads the tip view; its `at` is the cursor it was tried above, which is the tip at depth 0 when the
+   *  replica is synced. From H (csd-codec PQ_HEIGHT) resolve() decides nothing on a try without a fee: INPUT_INVALID. */
+  dryRun(tx: DryRunTx, author: string, o?: DryRunOptions): Promise<Answer<DryRunValue>>;
   /** The tip view (depth 0, the lower of the cursor and the tip) and every event held up to it, from one commit, frozen:
    *  what a server answers the CairnX resolver's reads from (handlers.ts, read-routes.ts). `at` names the view's block. */
   snapshot(o?: Omit<ReadOptions, "minDepth">): Promise<Answer<Snapshot>>;
 }
 /** A transaction to try: its app payload and outputs as cairnx-core's event rule reads them. */
 export type DryRunTx = EventRuleTx["tx"];
+/** `fee`: what the tried transaction pays (CONVENTION section 42), a decimal u64, its inputs' coins less its outputs
+ *  (cairnx-core feeOfTx or feeFromSources); the tried event carries it at any height, as resolve() then judges it. */
+export type DryRunOptions = Omit<ReadOptions, "minDepth"> & { readonly fee?: string };
+/** A try's entry in the applied log. */
+export type DryRunValue = { readonly applied: boolean; readonly code: string | null; readonly note: string | null };
 /** Internal. The detail of STORE_UNAVAILABLE for each reason a load gives (loop.ts StoreReason). */
 export const STORE_DETAILS: Readonly<Record<StoreReason, string>> = Object.freeze({
   held: "another process or context holds the store",
@@ -84,6 +92,20 @@ export const STORE_DETAILS: Readonly<Record<StoreReason, string>> = Object.freez
 // The id a tried transaction takes. Its entry in the applied log is found by this id at the height above the cursor,
 // where no held event lies.
 const TRY_TXID = `0x${"f".repeat(64)}`;
+
+/** Internal: dryRun's answer for `ev` tried in the block above `height` after `held`, by resolve() with H `pqHeight`:
+ *  the try's entry, or INPUT_INVALID where resolve() decides nothing on the try (FeeUnknownError on it: from H without
+ *  a fee). An unknown fee of a held event is thrown. */
+export function tryAbove(held: readonly ChainEvent[], ev: ChainEvent, height: number, pqHeight: number | null = PQ_HEIGHT): Out<DryRunValue> {
+  const h = height + 1;
+  let entry;
+  try { entry = resolve([...held, { ...ev, height: h }], h, { pqHeight }).events.find((e) => e.id === TRY_TXID && e.height === h); } catch (e) {
+    if (e instanceof FeeUnknownError && e.id === TRY_TXID) return { value: null, shown: null, why: ["INPUT_INVALID"] };
+    throw e;
+  }
+  const value = { applied: entry?.ok === true, code: entry?.code ?? null, note: entry?.note ?? null };
+  return { value, shown: value };
+}
 
 type Views = { deep: CairnXState | null; top: CairnXState | null; deepHeight: number };
 type Out<T> = { value: T | null; shown: T | null; why?: NotVerifiedCode[]; notes?: NoteCode[] };
@@ -389,19 +411,16 @@ export async function openWith(o: OpenOptions, recount: Source | null): Promise<
     state(ro) {
       return read(ro, true, (v) => { const s = v.deep === null ? null : structuredClone(v.deep); return { value: s, shown: s }; });
     },
-    async dryRun(tx, author, ro) {
-      const a = addressOf(author);
+    async dryRun(tx, author, ro = {}) {
+      const { fee, ...o } = ro, a = addressOf(author);
       let ev: ChainEvent | null = null;
-      try { ev = a === null ? null : eventOfTx({ pos: 1, txid: TRY_TXID, tx }, Number.MAX_SAFE_INTEGER - 1, a); } catch { ev = null; }   // refused by the rule
+      try { ev = a === null ? null : eventOfTx({ pos: 1, txid: TRY_TXID, tx }, Number.MAX_SAFE_INTEGER - 1, a, CAIRNX_EVENT_RULE, fee); } catch { ev = null; }   // refused by the rule, or a fee out of form
       const tried: { c: Cursor | null } = { c: null };
-      const answer = await read({ ...ro, minDepth: 0 }, ev !== null, () => {
+      const answer = await read<DryRunValue>({ ...o, minDepth: 0 }, ev !== null, () => {
         const c = log.status().cursor;
         if (c === null) return { value: null, shown: null };
         tried.c = c;
-        const h = c.height + 1, events = [...loop.rows(0).flatMap((r) => r.events), { ...ev!, height: h }];
-        const entry = resolve(events, h).events.find((e) => e.id === TRY_TXID && e.height === h);
-        const value = { applied: entry?.ok === true, code: entry?.code ?? null, note: entry?.note ?? null };
-        return { value, shown: value };
+        return tryAbove(loop.rows(0).flatMap((r) => r.events), ev!, c.height);
       });
       return tried.c === null ? answer : atHeight(answer, tried.c.height, tried.c.hash);
     },

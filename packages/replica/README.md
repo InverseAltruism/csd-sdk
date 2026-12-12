@@ -197,7 +197,8 @@ the same read as one command.
   `/api/headers/:h/1`. A witness vouches for no record, so any http or https address without credentials, query or
   fragment is accepted. Neither reports a gate table.
 - `./testing`: `fixtureSource(fixture)`, a level 1 source over a recorded block fixture such as cairnx-core's
-  `test/fixtures/events-blocks.json` in this repository, and the event factories `fixtures()`.
+  `test/fixtures/events-blocks.json` in this repository, and the event factories `fixtures()`. A fixture transaction
+  carries its bound `author` and, from H, its `fee` (CONVENTION section 42, a decimal u64), which its event carries.
 
 The interfaces documented as internal (`Source`, `Step`, `StepContext`, `Store`, `Commit`, `Materializer`, the store
 records) and the loop (`replicaLoop`, `fullReplay`, `heldReplay`) are unstable and outside semver.
@@ -232,7 +233,7 @@ corpus every state the loop asks, and over the recorded capture every boundary's
 
 `open({ source, store?, witnesses?, core?, clock? })` returns a `Reader` over one source and one store (default
 `memoryStore()`): `name(name)`, `balance(ticker, address)`, `primary(address)`, `state()` (a copy of the deep view), `events(after)`,
-`transfers(address, since)` ("Transfers" below), `dryRun(tx, author)`,
+`transfers(address, since)` ("Transfers" below), `dryRun(tx, author, { fee? })`,
 `status()`, `subscribe(fn)`, `advance({ budgetMs?, signal? })` and `close()`. `openLog({ rule, ... })` is the same loop
 for another rule's events (CONVENTION section 35.2) and gives `events` and the status only, with no resolved state.
 `advance()` runs the loop until it is caught up and asks every witness for its tip meanwhile. A read starts an advance
@@ -346,10 +347,14 @@ above it, or above the pin under one); and a witness on the header source's orig
 anchor root, the caller's `origin` under a caller root). A store that opens refused for its format, rule, basis or
 rows is reset and filled again, except a store filled under an older pin that a newer one keeps ("Pins" below).
 
-`dryRun({ app, outputs }, author)` replays every event held with `tx` (a Propose or an Attest, its outputs as
-cairnx-core's event rule reads them, so a fee or a payment can be tried) in the block above the cursor, and answers
+`dryRun({ app, outputs }, author, { fee? })` replays every event held with `tx` (a Propose or an Attest, its outputs
+as cairnx-core's event rule reads them, so a fee or a payment can be tried) in the block above the cursor, and answers
 whether it applies, with the code and note of the applied log; a transaction the event rule does not take (another
-domain, an author out of form) is `INPUT_INVALID`. It changes nothing the replica holds. It reads the tip view and takes
+domain, an author out of form) is `INPUT_INVALID`. `fee` is what the transaction pays (CONVENTION section 42, a decimal
+u64: its inputs' coins less its outputs, as cairnx-core `feeOfTx` or `feeFromSources` gives it); the tried event
+carries it at any height, so a fee under the convention's minimum answers `FEE_BELOW_MINIMUM`. From H (csd-codec
+`PQ_HEIGHT`) resolve() decides nothing on a try without a fee, and the answer is `INPUT_INVALID`; a fee out of form is
+`INPUT_INVALID` at any height. It changes nothing the replica holds. It reads the tip view and takes
 no `minDepth`; its `at` is the cursor it was tried above, which is the tip at depth 0 when the replica is synced (behind
 the tip, or with the tip below the cursor, `at` still names the cursor). `snapshot()` is the tip view at depth 0, the
 lower of the cursor and the tip, with every event held up to it, both from one commit and frozen; `at` names the
@@ -449,7 +454,10 @@ above it. Below the pin the trust is the release. A `Pin` carries `format` 1, th
 table cut at the height (`gates`), the cairnx-core version that cut it (`core`, information only) and `log()`, the
 log's bytes: the UTF-8 canonical JSON of the event list in the order of CONVENTION section 33.3. `checkPin` checks the
 form; `derivePin(fixture)` in `./server` derives a pin and its log from a recorded block fixture (cairnx-core's
-`test/fixtures/events-blocks.json` format) through `fixtureSource` and the loop, reading nothing else.
+`test/fixtures/events-blocks.json` format) through `fixtureSource` and the loop, reading nothing else. From H each
+event of the log carries its fee, as a block read's does, from the fee the fixture records for its transaction; the
+log's sha256 binds it, and a log without a fee for an event from H does not resolve there, so its pin is
+`PIN_MISMATCH`.
 
 `pinned({ pin, then })`, in `.`, is a source of the log and then of `then`, a block source, above the pin; its basis is
 `pinned` over `then`'s, level 3, proof `pinned`. `open` and `openLog` throw `ReplicaConfigError` with code
@@ -614,8 +622,9 @@ or off: the record's raw transaction recomputed to its txid and the source trans
 cairnx-core `feeFromSources` (each source under its recomputed txid, the coin at the input's output index; a coinbase
 input or an outpoint two inputs spend is refused). A source `rawTxAt` cannot give, or one that does not recompute to
 its txid, fails the scan, and nothing short of it is kept; the next scan reads it again. With `verifyInclusion` off
-the event takes the row's height, so a fee is read only when the indexer's `/tx` answer gives the same height; when
-the two differ the record carries none. Without `rawTxAt` a record from H carries no fee, and resolve() decides
+the event takes the row's height, and the fee is read where the indexer's `/tx` answer places the transaction: a
+record from H whose two heights differ fails the scan in the same way, before anything of it is cached, so a scan
+after the indexer agrees again reads it with its fee. Without `rawTxAt` a record from H carries no fee, and resolve() decides
 nothing on it (`FeeUnknownError`, "absent"), so a feed that replays from H needs `rawTxAt`. Below H no fee is read
 (`test/scan/scan-fee.test.ts`).
 

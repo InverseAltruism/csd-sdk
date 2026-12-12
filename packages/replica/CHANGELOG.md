@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.2.10 (unreleased)
+
+- `dryRun(tx, author, { fee })` takes the fee the tried transaction pays (CONVENTION §42, a decimal u64, as cairnx-core
+  `feeOfTx` or `feeFromSources` gives it) and the tried event carries it, so from H resolve() decides on it; a fee
+  under the minimum answers `FEE_BELOW_MINIMUM`, at any height. From H a try without a fee is `INPUT_INVALID` (resolve()
+  decides nothing on it), and a fee that is not a decimal u64 is `INPUT_INVALID` at any height. A call without `fee`
+  below H, and while H is null, answers as before.
+- A block fixture's transaction carries, from H, its `fee` beside its `author` (`FixtureTx.fee`), and `fixtureSource`
+  gives it to its event, so `derivePin` writes a log whose events from H carry their fees, as the block reads give
+  them, and `pinned` resolves that log with them. A fixture without fees gives the events and the pin of before.
+- With `verifyInclusion` off and `rawTxAt` given, a record from H whose indexer row and `/tx` answer give two heights
+  fails the scan before anything of it is cached, where it gave an event without a fee that the scan cached and kept:
+  after one such answer every later scan of the same Scanner carried the record without its fee, and from H resolve()
+  decided nothing on it until a new Scanner. The next scan after the indexer agrees again reads it with its fee.
+- Pins `@inversealtruism/csd-client` 0.1.27 and `@inversealtruism/csd-light` 0.1.34, and peers on
+  `@inversealtruism/cairnx-core` 0.2.18 exactly.
+
 ## 0.2.9 (unreleased)
 
 - Pins `@inversealtruism/csd-codec` 0.1.23, `@inversealtruism/csd-crypto` 0.1.26, `@inversealtruism/csd-client` 0.1.26
