@@ -280,14 +280,23 @@ ok("a pin at 30,330, where an event lies: the pin's row holds that event and the
 await l330.close();
 
 console.log("a pin's log carries each event's fee from H (CONVENTION section 42), recorded in the fixture as its author is:");
-// H inside the pin's range: the fixture records each transaction's fee from H (the corpus's), none below it.
-const fxP = upTo(P), HF = fxP.blocks[Math.floor(fxP.blocks.length / 2)]!.height;
-const fxFees: BlockFixture = { ...fxP, blocks: fxP.blocks.map((b) => (b.height < HF ? b
-  : { ...b, txs: b.txs.map((t) => (corpusFees[t.txid] === undefined ? t : { ...t, fee: corpusFees[t.txid] })) })) };
+// H inside the pin's range, at the first block after the first that holds two events: the fixture records each
+// transaction's fee from H, none below it, each fee distinct (the corpus's plus the transaction's index in the
+// fixture, so at least the minimum), so a fee given to another event of its block shows.
+const fxP = upTo(P), recorded = new Map<string, string>();
+const HF = fxP.blocks.find((b, i) => i > 0 && b.txs.filter((t) => corpusFees[t.txid] !== undefined).length >= 2)!.height;
+let nth = 0;
+const fxFees: BlockFixture = { ...fxP, blocks: fxP.blocks.map((b) => (b.height < HF ? b : { ...b, txs: b.txs.map((t) => {
+  if (corpusFees[t.txid] === undefined) return t;
+  const fee = String(BigInt(corpusFees[t.txid]!) + BigInt(nth++));
+  recorded.set(t.txid, fee);
+  return { ...t, fee };
+}) })) };
 const df = await derivePin(fxFees), logged = JSON.parse(new TextDecoder().decode(df.log)) as ChainEvent[];
 const idOf = (e: ChainEvent): string => (e.kind === "propose" ? e.id : e.txid), fromH = logged.filter((e) => e.height >= HF);
-ok("derivePin: every event of the log from H carries the fee its fixture recorded, none below H",
-  fromH.length > 0 && fromH.length < logged.length && fromH.every((e) => e.fee !== undefined && e.fee === corpusFees[idOf(e)]) &&
+const twoInABlock = fromH.some((e, i) => fromH.findIndex((x) => x.height === e.height) !== i);
+ok("derivePin: every event of the log from H carries the fee its fixture recorded for its own transaction, none below H",
+  twoInABlock && fromH.length < logged.length && fromH.every((e) => e.fee !== undefined && e.fee === recorded.get(idOf(e))) &&
   logged.every((e) => e.height >= HF || e.fee === undefined), `H ${HF}, ${fromH.length} of ${logged.length} from H`);
 ok("its events hash and state hash are the fee-less pin's (each fee at least the minimum), its log's sha256 is not",
   df.pin.eventsHash === d.pin.eventsHash && df.pin.stateHash === d.pin.stateHash && df.pin.logSha256 !== d.pin.logSha256);

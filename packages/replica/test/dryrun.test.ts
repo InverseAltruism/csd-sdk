@@ -1,7 +1,7 @@
 // local() and dryRun() over the recorded node (node-harness.ts). local() must give a verified replica of one's own
 // node in memory; dryRun() must answer what cairnx-core's resolve() answers for the same transaction in the block above
 // the cursor, change nothing the replica holds, and refuse a transaction the event rule does not take.
-import { applyOrder, buildRecord, nameRegFee, resolve, stateHash, TREASURY_ADDR, eventOfTx, CAIRNX_EVENT_RULE, type CairnXState } from "@inversealtruism/cairnx-core";
+import { applyOrder, buildRecord, nameRegFee, resolve, stateHash, TREASURY_ADDR, eventOfTx, CAIRNX_EVENT_RULE, FeeUnknownError, type CairnXState } from "@inversealtruism/cairnx-core";
 import { local } from "../src/browser.js";
 import { local as serverLocal } from "../src/server.js";
 import { open, ReplicaConfigError, type DryRunTx } from "../src/index.js";
@@ -64,13 +64,19 @@ const badFee = await r.dryRun(send(1n), HOLDER, { fee: "025000000" });
 ok("a fee that is not a decimal u64: INPUT_INVALID alone", badFee.why.map((w) => w.code).join() === "INPUT_INVALID" && !badFee.verified);
 // From H, which the reader takes from csd-codec PQ_HEIGHT: the try as dryRun builds it, against the events held.
 const tried = (fee?: string) => eventOfTx({ pos: 1, txid: `0x${"f".repeat(64)}`, tx: send(1n) }, Number.MAX_SAFE_INTEGER - 1, HOLDER, CAIRNX_EVENT_RULE, fee)!;
-ok("from H a try without a fee is not decided (null, which dryRun answers INPUT_INVALID)", tryAbove(held, tried(), TIP, TIP + 1) === null);
+const undecided = tryAbove(held, tried(), TIP, TIP + 1);
+ok("from H a try without a fee is not decided: INPUT_INVALID, nothing shown", JSON.stringify(undecided) === JSON.stringify({ value: null, shown: null, why: ["INPUT_INVALID"] }),
+  JSON.stringify(undecided));
 ok("from H a try with its fee is decided as resolve() decides it at H: applied at the minimum, void one unit under",
-  JSON.stringify(tryAbove(held, tried(MIN_P), TIP, TIP + 1)) === JSON.stringify(direct(send(1n), HOLDER, MIN_P, TIP + 1)) && tryAbove(held, tried(MIN_P), TIP, TIP + 1)?.applied === true &&
-  tryAbove(held, tried("24999999"), TIP, TIP + 1)?.code === "FEE_BELOW_MINIMUM");
+  JSON.stringify(tryAbove(held, tried(MIN_P), TIP, TIP + 1).value) === JSON.stringify(direct(send(1n), HOLDER, MIN_P, TIP + 1)) &&
+  tryAbove(held, tried(MIN_P), TIP, TIP + 1).value?.applied === true && tryAbove(held, tried("24999999"), TIP, TIP + 1).value?.code === "FEE_BELOW_MINIMUM");
 for (const pqHeight of [null, TIP + 2]) {
-  ok(`with H ${pqHeight} a try without a fee answers what the reader answers`, JSON.stringify(tryAbove(held, tried(), TIP, pqHeight)) === JSON.stringify(noFee.value));
+  ok(`with H ${pqHeight} a try without a fee answers what the reader answers`, JSON.stringify(tryAbove(held, tried(), TIP, pqHeight).value) === JSON.stringify(noFee.value));
 }
+// H at or below a held event without a fee: that event's unknown fee is the replica's, thrown, never the caller's INPUT_INVALID.
+const heldUnknown = thrown(() => tryAbove(held, tried(MIN_P), TIP, held.at(-1)!.height));
+ok("an unknown fee of a held event is thrown (FeeUnknownError naming that event), not answered", heldUnknown instanceof FeeUnknownError &&
+  heldUnknown.id !== `0x${"f".repeat(64)}` && heldUnknown.reason === "absent", String(heldUnknown));
 const fresh = await open({ ...local({ node: NODE, fetch: node({ answers: cap.answers }).f }), clock }), early = await fresh.dryRun(send(1n), HOLDER);
 ok("before any step: NOT_SYNCED, nothing shown", early.why.map((w) => w.code).join() === "NOT_SYNCED" && !early.verified && early.shown === null);
 

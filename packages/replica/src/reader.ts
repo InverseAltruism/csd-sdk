@@ -93,16 +93,18 @@ export const STORE_DETAILS: Readonly<Record<StoreReason, string>> = Object.freez
 // where no held event lies.
 const TRY_TXID = `0x${"f".repeat(64)}`;
 
-/** Internal: the entry of `ev` tried in the block above `height` after `held`, by resolve() with H `pqHeight`, or null
- *  where resolve() decides nothing on the try (FeeUnknownError on it: from H without a fee). */
-export function tryAbove(held: readonly ChainEvent[], ev: ChainEvent, height: number, pqHeight: number | null = PQ_HEIGHT): DryRunValue | null {
+/** Internal: dryRun's answer for `ev` tried in the block above `height` after `held`, by resolve() with H `pqHeight`:
+ *  the try's entry, or INPUT_INVALID where resolve() decides nothing on the try (FeeUnknownError on it: from H without
+ *  a fee). An unknown fee of a held event is thrown. */
+export function tryAbove(held: readonly ChainEvent[], ev: ChainEvent, height: number, pqHeight: number | null = PQ_HEIGHT): Out<DryRunValue> {
   const h = height + 1;
   let entry;
   try { entry = resolve([...held, { ...ev, height: h }], h, { pqHeight }).events.find((e) => e.id === TRY_TXID && e.height === h); } catch (e) {
-    if (e instanceof FeeUnknownError && e.id === TRY_TXID) return null;
+    if (e instanceof FeeUnknownError && e.id === TRY_TXID) return { value: null, shown: null, why: ["INPUT_INVALID"] };
     throw e;
   }
-  return { applied: entry?.ok === true, code: entry?.code ?? null, note: entry?.note ?? null };
+  const value = { applied: entry?.ok === true, code: entry?.code ?? null, note: entry?.note ?? null };
+  return { value, shown: value };
 }
 
 type Views = { deep: CairnXState | null; top: CairnXState | null; deepHeight: number };
@@ -418,8 +420,7 @@ export async function openWith(o: OpenOptions, recount: Source | null): Promise<
         const c = log.status().cursor;
         if (c === null) return { value: null, shown: null };
         tried.c = c;
-        const value = tryAbove(loop.rows(0).flatMap((r) => r.events), ev!, c.height);
-        return value === null ? { value: null, shown: null, why: ["INPUT_INVALID"] } : { value, shown: value };
+        return tryAbove(loop.rows(0).flatMap((r) => r.events), ev!, c.height);
       });
       return tried.c === null ? answer : atHeight(answer, tried.c.height, tried.c.hash);
     },

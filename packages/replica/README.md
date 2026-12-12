@@ -233,7 +233,7 @@ corpus every state the loop asks, and over the recorded capture every boundary's
 
 `open({ source, store?, witnesses?, core?, clock? })` returns a `Reader` over one source and one store (default
 `memoryStore()`): `name(name)`, `balance(ticker, address)`, `primary(address)`, `state()` (a copy of the deep view), `events(after)`,
-`transfers(address, since)` ("Transfers" below), `dryRun(tx, author)`,
+`transfers(address, since)` ("Transfers" below), `dryRun(tx, author, { fee? })`,
 `status()`, `subscribe(fn)`, `advance({ budgetMs?, signal? })` and `close()`. `openLog({ rule, ... })` is the same loop
 for another rule's events (CONVENTION section 35.2) and gives `events` and the status only, with no resolved state.
 `advance()` runs the loop until it is caught up and asks every witness for its tip meanwhile. A read starts an advance
