@@ -11,9 +11,9 @@ import { type BuildResult, MAX_FEE_BACKSTOP, validateOuts, selectAndAssemble, ve
 // pass a check are the values signed, whatever a getter answers later. A signer object and the `verify` callback stay
 // the caller's: each is read once from the options, and signerOf reads the signer's fields once.
 type ValueOut = { to: string; value: number };
+// An `outputs` or `utxos` that is not an array is passed on as given, so it is refused or fails where it was before.
 const outsOf = (outputs: ValueOut[] | undefined): ValueOut[] | undefined =>
-  outputs?.map((o) => { const { to, value } = o; return { to, value }; });
-// A `utxos` that is not an array is passed on as given, so it fails where it did before.
+  !Array.isArray(outputs) ? outputs : outputs.map((o) => { const { to, value } = o; return { to, value }; });
 const coinsOf = (utxos: Utxo[]): Utxo[] => !Array.isArray(utxos) ? utxos : utxos.map((u) => {
   const { txid, vout, value, confirmations, coinbase } = u;
   return { txid, vout, value, confirmations, coinbase };

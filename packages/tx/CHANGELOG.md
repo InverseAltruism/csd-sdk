@@ -17,7 +17,7 @@
   and `value`, each coin's fields, `height`, `pqHeight` and the key record's `next`. Its checks, caps and assembly read
   only the snapshot, so options whose getters answer otherwise after the first read are signed as the first answers
   (a `domain` read as `csd.keys` and then `csd.key` signs `csd.keys`). A `signer` object and the `verify` callback are
-  read once from the options and stay the caller's.
+  read once from the options and stay the caller's. An `outputs` or `utxos` that is not an array is answered as before.
 - `signTx`'s contract says that it signs the caller's whole transaction as given, its locktime included.
 - Pins `@inversealtruism/csd-codec` 0.1.23 and `@inversealtruism/csd-crypto` 0.1.26.
 

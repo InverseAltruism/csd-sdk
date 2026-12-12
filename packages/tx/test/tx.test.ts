@@ -535,6 +535,13 @@ console.log("\nthe signer callback:");
     const hShift = await kr({ get height() { return hReads++ === 0 ? 701 : 10; }, keyRecordsFrom: 700 });
     ok("next.height 701 on the first read and 10 after: the expiry is the one of block 701", hShift.ok === true && hShift.tx?.locktime === 700 &&
       hShift.tx.app.type === "Propose" && hShift.tx.app.expiresEpoch === keyRecordExpiry(701));
+    // The rules are those of the height checked: H 1000, next.height 1005 on the first read and 705 after, no fee: the
+    // fee is computed under the rules from H.
+    let pReads = 0;
+    const pShift = await buildKeyRecordVerified({ pub32: KEY_RECORD_KEY_A.pub32, next: { get height() { return pReads++ === 0 ? 1_005 : 705; }, keyRecordsFrom: 700 },
+      pqHeight: 1_000, utxos: [{ txid: b.coin.txid, vout: b.coin.vout, value: b.coin.value, confirmations: 6 }], priv: b.oldPriv, verify: async () => ({ ok: true, total: b.coin.value }) });
+    ok(`H 1000, next.height 1005 on the first read and 705 after, no fee: the fee is the one from H, 100000 (${pShift.fee})`,
+      pShift.ok === true && pShift.fee === 100_000 && pShift.tx?.locktime === 700);
   }
 
   // The signer's method runs with the signer as `this`: a signer that keeps its state on the instance signs.
@@ -675,6 +682,29 @@ console.log("\nevery builder reads its options once:");
     ok(`${name}: options that answer otherwise after the first read sign the first answers (${bytes(drifted) === bytes(plain) ? "the same bytes" : bytes(drifted).slice(0, 100)})`,
       plain.ok === true && bytes(drifted) === bytes(plain));
   }
+}
+
+// An `outputs` that is not an array gets the answer it got before the builders took a snapshot: a refusal, a build, or
+// for an object that is not iterable, a TypeError from buildPropose.
+console.log("\nan outputs that is not an array:");
+{
+  const coins = [{ txid: "0x" + "71".repeat(32), vout: 0, value: 1_000_000_000, confirmations: 6 }];
+  const answer = (f: () => { ok: boolean; txid?: string; error?: string }) => {
+    try { const r = f(); return r.ok ? `ok ${r.txid}` : `refused: ${r.error}`; } catch (e) { return `threw ${(e as Error).constructor.name}: ${(e as Error).message}`; }
+  };
+  const send = (outputs: unknown) => answer(() => buildSend({ outputs: outputs as never, fee: 1_000, utxos: coins, priv: PRIV }));
+  const propose = (outputs: unknown) => answer(() => buildPropose({ domain: "app:topic", payloadHash: "0x" + "ab".repeat(32), uri: "u", expiresEpoch: 9999,
+    fee: MIN_FEE_PROPOSE, utxos: coins, priv: PRIV, ...(outputs === undefined ? {} : { outputs: outputs as never }) }));
+  const asBefore: [string, string, string][] = [
+    ["buildSend {}", send({}), "refused: at least one output required"],
+    ["buildSend \"abc\"", send("abc"), "refused: each send amount must be positive"],
+    ["buildSend \"\"", send(""), "refused: at least one output required"],
+    ["buildPropose {}", propose({}).replace(/^(threw TypeError): .* (is not iterable)$/, "$1 $2"), "threw TypeError is not iterable"],
+    ["buildPropose \"abc\"", propose("abc"), "refused: each value output must be positive"],
+    ["buildPropose \"\"", propose(""), propose(undefined)],
+  ];
+  for (const [name, got, want] of asBefore) ok(`${name}: ${want}`, got === want);
+  ok("paired: buildPropose with no outputs builds", propose(undefined).startsWith("ok "));
 }
 
 // signTx signs the transaction it is handed, locktime included: a caller's own whole transaction.
