@@ -1,5 +1,5 @@
 // csd-slh's transaction signer through csd-tx's builders: the frozen known answer of the key record set (section 3's
-// transaction, a K = 0 network's, signed in the new form by key A, section 4), the key record csd-tx builds where K is
+// transaction, the historical locktime-0 fixture, signed in the new form by key A, section 4), the key record csd-tx builds where K is
 // 700 (section 3 with 700 in its locktime) signed by key A, one signature then the single byte 2, hedged signatures
 // verified before they are returned, and the key record of a change of key signed by the current key.
 import { SCRIPTSIG_NEW_BYTES, SCRIPTSIG_SAME_BYTES, hb, hexToBytes, hx, nodeFeeFloor, serialize, sighash, strippedTx, bytesToHex, type Tx } from "@inversealtruism/csd-codec";
@@ -37,7 +37,7 @@ function forms(tx: Tx): { forms: string; pub: string | null; verifies: boolean }
   return { forms: f.join(","), pub, verifies };
 }
 
-console.log("the known answer: section 3's body (a K = 0 network's) signed in the new form by key A (section 4):");
+console.log("the known answer: section 3's body (the historical locktime-0 fixture) signed in the new form by key A (section 4):");
 {
   const r = signTx(strippedTx(b.tx as Tx), txSignerWith(keyA, b.author, signTxDigestDeterministic));
   ok("the body is section 3's: the same stripped bytes, txid and digest", hx(serialize(strippedTx(r.tx))) === b.strippedBytes && r.txid === b.txid &&

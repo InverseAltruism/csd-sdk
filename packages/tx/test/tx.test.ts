@@ -1,6 +1,6 @@
 // @inversealtruism/csd-tx: builder + coin-selection conformance + adversarial guards.
 import { selectInputs, buildSend, buildSendVerified, buildPropose, buildAttest, buildProposeVerified, buildAttestVerified, buildKeyRecordVerified, curveSigner, keyRecordTiming, keyRecordExpiry, KEY_RECORD_EXPIRY_EPOCHS, signTx, txToNodeJson, type SignWith, type TxSigner, type Utxo } from "../src/index.js";
-import { txid, sighash, serialize, sha256d, hx, strippedTx, keyRecordCommitment, MIN_FEE_PROPOSE, type Tx } from "@inversealtruism/csd-codec";
+import { txid, sighash, serialize, sha256d, hx, strippedTx, keyRecordCommitment, MIN_FEE_PROPOSE, KEY_RECORD_DOMAIN, KEY_RECORD_URI, type Tx } from "@inversealtruism/csd-codec";
 import { KEY_RECORD_BINDING_TX, KEY_RECORD_BINDING_TX_700, KEY_RECORD_KEY_A } from "@inversealtruism/csd-vectors";
 import { addrFromPriv, parseScriptSig, verifyDigest } from "@inversealtruism/csd-crypto";
 import * as csdTx from "../src/index.js";
@@ -236,9 +236,28 @@ console.log("\n- B8-sdklow (REBIND): node-enforced caps the builders must refuse
   ok("buildProposeVerified inherits the domain cap", pvOver.ok === false && /MAX_DOMAIN_BYTES/.test(String(pvOver.error)));
 }
 
+// A record in the key topic is built only by buildKeyRecordVerified: the generic Propose builders refuse KEY_RECORD_DOMAIN
+// at every height. The bytes they sign for every other topic are pinned by the fingerprints of "the signer callback".
+console.log("\nbuildPropose and buildProposeVerified refuse the key topic:");
+{
+  const coins = [utxo(MIN_FEE_PROPOSE * 4)];
+  const verify = async () => ({ ok: true, total: MIN_FEE_PROPOSE * 4 });
+  const args = (domain: string) => ({ domain, payloadHash: KEY_RECORD_KEY_A.commitment, uri: KEY_RECORD_URI, expiresEpoch: 9999, fee: MIN_FEE_PROPOSE, utxos: coins, priv: PRIV });
+  const ats = [{}, { pqHeight: 1_000, height: 999 }, { pqHeight: 1_000, height: 1_005 }];
+  const refused = (r: { ok: boolean; tx?: Tx; error?: string }) => r.ok === false && r.tx === undefined && /key topic csd\.key is built only by buildKeyRecordVerified/.test(r.error ?? "");
+  const keyPure = ats.map((at) => buildPropose({ ...args(KEY_RECORD_DOMAIN), ...at }));
+  const keyVerified = await Promise.all(ats.map((at) => buildProposeVerified({ ...args(KEY_RECORD_DOMAIN), verify, ...at })));
+  ok("a Propose in csd.key: refused by both, nothing signed, with no H, below H and from H", keyPure.every(refused) && keyVerified.every(refused));
+  const other = ["csd.keys", "app:topic"].flatMap((d) => ats.map((at) => buildPropose({ ...args(d), ...at })));
+  const otherVerified = await Promise.all(["csd.keys", "app:topic"].flatMap((d) => ats.map((at) => buildProposeVerified({ ...args(d), verify, ...at }))));
+  ok("paired: the same Propose in csd.keys or app:topic signs at each of those heights, locktime 0",
+    [...other, ...otherVerified].every((r) => r.ok === true && r.tx?.locktime === 0));
+}
+
 // The key record of the node's post-quantum rule: from the frozen set's coin and key A, where K is 700, the builder
 // signs section 3 with 700 in its locktime (the node's maintainer's WHOLE_TX_700) byte for byte (a Propose in csd.key,
-// change to the signer's own address, fee 0.25 CSD). The frozen section 3, locktime 0, is a K = 0 network's.
+// change to the signer's own address, fee 0.25 CSD). The frozen section 3, locktime 0, is the historical fixture of a
+// network where key records counted from block 0.
 console.log("\nbuildKeyRecordVerified:");
 {
   const b = KEY_RECORD_BINDING_TX, b7 = KEY_RECORD_BINDING_TX_700, K7 = b7.keyRecordsFrom, K = 160_000;
@@ -488,6 +507,21 @@ console.log("\nthe signer callback:");
       each.every((x) => x === "true:111"));
   }
 
+  // A key record's next block is read once: the K and the height keyRecordTiming checked are the ones signed, whatever
+  // a getter answers later.
+  {
+    const b = KEY_RECORD_BINDING_TX;
+    const kr = (next: object) => buildKeyRecordVerified({ pub32: KEY_RECORD_KEY_A.pub32, next: next as { height: number; keyRecordsFrom: number },
+      utxos: [{ txid: b.coin.txid, vout: b.coin.vout, value: b.coin.value, confirmations: 6 }], priv: b.oldPriv, verify: async () => ({ ok: true, total: b.coin.value }) });
+    let kReads = 0;
+    const kShift = await kr({ height: 701, get keyRecordsFrom() { return kReads++ < 6 ? 700 : 999; } });
+    ok("next.keyRecordsFrom 700 for six reads and 999 after, next block 701: signs locktime 700", kShift.ok === true && kShift.tx?.locktime === 700);
+    let hReads = 0;
+    const hShift = await kr({ get height() { return hReads++ === 0 ? 701 : 10; }, keyRecordsFrom: 700 });
+    ok("next.height 701 on the first read and 10 after: the expiry is the one of block 701", hShift.ok === true && hShift.tx?.locktime === 700 &&
+      hShift.tx.app.type === "Propose" && hShift.tx.app.expiresEpoch === keyRecordExpiry(701));
+  }
+
   // The signer's method runs with the signer as `this`: a signer that keeps its state on the instance signs.
   {
     class Held implements TxSigner {
@@ -549,13 +583,14 @@ console.log("\nthe locktime of every builder's transaction:");
   const coins = [{ txid: "0x" + "71".repeat(32), vout: 0, value: 1_000_000_000, confirmations: 6 }];
   const verify = async () => ({ ok: true, total: 1_000_000_000 });
   const keyTopic = { domain: "csd.key", payloadHash: KEY_RECORD_KEY_A.commitment, uri: "slh-dsa-sha2-128s", expiresEpoch: 10_000_000, fee: MIN_FEE_PROPOSE };
+  const otherTopic = { ...keyTopic, domain: "csd.test" };
   const extra = { locktime: K7 };
   const any = (f: (p: never) => unknown) => (p: object) => f(p as never) as Promise<{ ok: boolean; tx?: Tx; error?: string }> | { ok: boolean; tx?: Tx; error?: string };
   const cases: Record<string, [() => unknown, number]> = {
     buildSend: [() => any(csdTx.buildSend)({ outputs: [{ to: RCPT, value: 1_000 }], fee: 1_000, utxos: coins, priv: b.oldPriv, ...extra }), 0],
     buildSendVerified: [() => any(csdTx.buildSendVerified)({ outputs: [{ to: RCPT, value: 1_000 }], fee: 1_000, utxos: coins, verify, priv: b.oldPriv, ...extra }), 0],
-    buildPropose: [() => any(csdTx.buildPropose)({ ...keyTopic, utxos: coins, priv: b.oldPriv, ...extra }), 0],
-    buildProposeVerified: [() => any(csdTx.buildProposeVerified)({ ...keyTopic, utxos: coins, verify, priv: b.oldPriv, ...extra }), 0],
+    buildPropose: [() => any(csdTx.buildPropose)({ ...otherTopic, utxos: coins, priv: b.oldPriv, ...extra }), 0],
+    buildProposeVerified: [() => any(csdTx.buildProposeVerified)({ ...otherTopic, utxos: coins, verify, priv: b.oldPriv, ...extra }), 0],
     buildAttest: [() => any(csdTx.buildAttest)({ proposalId: "0x" + "cd".repeat(32), score: 1, confidence: 1, fee: 5_000_000, utxos: coins, priv: b.oldPriv, ...extra }), 0],
     buildAttestVerified: [() => any(csdTx.buildAttestVerified)({ proposalId: "0x" + "cd".repeat(32), score: 1, confidence: 1, fee: 5_000_000, utxos: coins, verify, priv: b.oldPriv, ...extra }), 0],
     buildKeyRecordVerified: [() => any(csdTx.buildKeyRecordVerified)({ pub32: KEY_RECORD_KEY_A.pub32, next: { height: K7 + 1, keyRecordsFrom: K7 }, utxos: coins, verify, priv: b.oldPriv, locktime: 0 }), K7],
@@ -567,8 +602,8 @@ console.log("\nthe locktime of every builder's transaction:");
     ok(`${name}: builds with an extra locktime field passed, and signs locktime ${want}`, r.ok === true && r.tx?.locktime === want);
   }
   const keyTopicByPropose = await csdTx.buildProposeVerified({ ...keyTopic, utxos: coins, verify, priv: b.oldPriv, ...extra } as never) as { tx?: Tx };
-  ok("a record in the key topic made with buildProposeVerified and a locktime field is no key record where K is 700",
-    !!keyTopicByPropose.tx && keyRecordCommitment(keyTopicByPropose.tx, K7) === null);
+  ok("a record in the key topic made with buildProposeVerified and a locktime field: refused, nothing signed",
+    keyTopicByPropose.tx === undefined && /built only by buildKeyRecordVerified/.test((keyTopicByPropose as { error?: string }).error ?? ""));
   ok("paired: buildKeyRecordVerified's record from the same coin is one", ME7 === addrFromPriv(b.oldPriv) &&
     keyRecordCommitment((await csdTx.buildKeyRecordVerified({ pub32: KEY_RECORD_KEY_A.pub32, next: { height: K7 + 1, keyRecordsFrom: K7 }, utxos: coins, verify, priv: b.oldPriv })).tx!, K7) === KEY_RECORD_KEY_A.commitment);
 }

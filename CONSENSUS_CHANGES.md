@@ -78,12 +78,16 @@ only). The same in csd-sdk:
   `key-topic-not-key-record`.
 - csd-tx: `buildKeyRecordVerified` writes K into the locktime and every other builder 0; none takes a locktime from
   its arguments (a test lists every exported builder). `keyRecordTiming` signs only once the tip has reached K (the
-  next block above K); a record mined below K binds nobody and is used up.
+  next block above K); a record mined below K binds nobody and is used up. It reads K and the next height once, and
+  the record carries the values it checked. `buildPropose` and `buildProposeVerified` refuse the key topic at every
+  height: a record in it is built only by `buildKeyRecordVerified`.
 - csd-vectors: `KEY_RECORD_BINDING_TX_700`, the maintainer's section 3 where K is 700 (txid `0x9a69f459...a80f`),
-  which `buildKeyRecordVerified` and the codec make byte for byte; `KEY_RECORD_BINDING_TX` is a K = 0 network's. The
-  fold cases carry K in each record's locktime, the locktimes 0, K - 1, K + 1 and 2^32 - 1, and two records whose
-  inputs spend two addresses' coins, which bind the owner of the coin input 0 spends; `keyrecord_ref.py` keeps the
-  same rule and derives that author from the inputs' sources.
+  which `buildKeyRecordVerified` and the codec make byte for byte; `KEY_RECORD_BINDING_TX` is the historical
+  locktime-0 fixture of a network where key records counted from block 0, a key record under no supported rules (they
+  refuse K = 0). The fold cases carry K in each record's locktime, the locktimes 0, K - 1, K + 1 and 2^32 - 1, and
+  four records whose inputs spend two addresses' coins (one paying a third address, one paying the other owner), which
+  bind the owner of the coin input 0 spends; `keyrecord_ref.py` keeps the same rule and derives that author from the
+  inputs' sources alone.
 
 Consumers: every caller of `keyRecordCommitment` passes K, every builder of a `VerifyTxContext` passes
 `keyRecordsFrom`, and a reader that folds a record's payload without its transaction (an index that stores no

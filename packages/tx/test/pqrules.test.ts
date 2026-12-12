@@ -281,6 +281,11 @@ console.log("\nthe fee a Verified send or key record computes from H when none i
   const kAt = await key(H + 1);
   ok("a key record from H with no fee pays the default price of its bytes, its change the one output", kAt.ok === true && kAt.fee === DEFAULT_MIN_FEE_TX &&
     kAt.tx?.outputs.length === 1 && kAt.change === b.coin.value - DEFAULT_MIN_FEE_TX && within(kAt));
+  const KBELOW = H - 300;
+  const kOwn = await buildKeyRecordVerified({ pub32: KEY_RECORD_KEY_A.pub32, next: { height: H + 1, keyRecordsFrom: KBELOW }, pqHeight: H,
+    utxos: [kc], verify: async () => ({ ok: true, total: b.coin.value }), priv: b.oldPriv });
+  ok("a key record from H with no fee, K below H: the signed transaction and its submission JSON carry K", kOwn.ok === true && kOwn.fee === DEFAULT_MIN_FEE_TX &&
+    kOwn.tx?.locktime === KBELOW && kOwn.nodeJson?.locktime === KBELOW && within(kOwn));
   const kAtLow = await key(H + 1, MIN_FEE_TX);
   ok("a key record from H at the rules' floor builds with a warning", kAtLow.ok === true && kAtLow.fee === MIN_FEE_TX && /default price/.test(kAtLow.warning ?? ""));
   const thin = await buildKeyRecordVerified({ pub32: KEY_RECORD_KEY_A.pub32, next: { height: H + 1, keyRecordsFrom: H }, pqHeight: H,

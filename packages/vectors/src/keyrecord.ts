@@ -50,8 +50,9 @@ export const KEY_RECORD_KEY_B: KeyRecordKeyVector = {
 
 export const KEY_RECORD_KEYS: readonly KeyRecordKeyVector[] = [KEY_RECORD_KEY_A, KEY_RECORD_KEY_B];
 
-/** Section 3 as frozen on 2026-12-04, the binding transaction of a network where key records count from block 0: its
- *  locktime is 0, so where K is named (above 0) it is no key record. An old address binds itself to key A before the
+/** Section 3 as frozen on 2026-12-04: the historical locktime-0 fixture, the binding transaction of a network where key
+ *  records counted from block 0. Supported rules refuse K = 0 (csd-codec isKeyRecordsFrom), and where K is named (above
+ *  0) a locktime of 0 is no key record, so it binds under no supported rules. An old address binds itself to key A before the
  *  height. One input signed in the 99-byte form (an invented coin of 1 CSD), one output of change, so the fee is
  *  0.25 CSD. KEY_RECORD_BINDING_TX_700 is the same record where K is 700. */
 export const KEY_RECORD_BINDING_TX = {

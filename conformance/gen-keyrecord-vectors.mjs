@@ -17,7 +17,7 @@ const OUT = new URL("../packages/vectors/src/keyrecord-fold.ts", import.meta.url
 const CA = KEY_RECORD_KEY_A.commitment, CB = KEY_RECORD_KEY_B.commitment;
 const X = KEY_RECORD_BINDING_TX.author;
 const PRIV_X = KEY_RECORD_BINDING_TX.oldPriv, PRIV_Y = "0x" + "00".repeat(31) + "02";
-const Y = addrFromPriv(PRIV_Y);
+const Y = addrFromPriv(PRIV_Y), Z = "0x" + "5a".repeat(20);
 const K = 1000, H = 2000, RULES = { keyRecordsFrom: K, pqHeight: H };
 const EXPIRY = 10_000_000;
 
@@ -54,21 +54,23 @@ const CARRIED = { address: X, commitment: CA, txid: "0x" + "ab".repeat(32), heig
 // Records that appear twice in the cases below. BELOW first appears below K; SEEN appears before a carried state's position.
 const BELOW = rec(X, K - 1, CA), AT_K = rec(X, K, CA), AT_H = rec(X, H, CA), SEEN = rec(X, K - 1, CA);
 // Section 3's body where K is 700 and H 1,000, with each locktime first mined at each height: only locktime 700 binds, and
-// only from 700. Locktime 0 is the frozen section 3 (a network where K is 0), 700 the maintainer's WHOLE_TX_700.
+// only from 700. Locktime 0 is the frozen section 3 (the historical fixture of a network where key records counted from
+// block 0), 700 the maintainer's WHOLE_TX_700.
 const K7 = KEY_RECORD_BINDING_TX_700.keyRecordsFrom, RULES_700 = { keyRecordsFrom: K7, pqHeight: 1_000 };
 const section3 = (locktime) => locktime === 0 ? KEY_RECORD_BINDING_TX.tx : locktime === K7 ? KEY_RECORD_BINDING_TX_700.tx
   : { ...KEY_RECORD_BINDING_TX.tx, inputs: [{ ...KEY_RECORD_BINDING_TX.tx.inputs[0], scriptSig: "0x" }], locktime };
 const SECTION_3_GRID = [0, K7 - 1, K7, K7 + 1].flatMap((lt) => [K7 - 1, K7, 800, 1_005].map((height) =>
   [`section 3 with locktime ${lt} first mined at ${height} where K is ${K7} and H 1000 ${lt === K7 && height >= K7 ? "binds" : "binds nothing"}`,
     RULES_700, EMPTY, [{ author: X, height, tx: section3(lt) }], lt === K7 && height >= K7 ? [[X, 0]] : []]));
-// A key record whose inputs spend coins of two addresses, each signed in the old form by its owner: it binds the owner
-// of the coin input 0 spends, and nobody else. `sources` are the inputs' source transactions, in input order.
+// A key record whose inputs spend coins of two addresses, each signed in the old form by its owner, its one output paying
+// `payTo`: it binds the owner of the coin input 0 spends, and nobody else, whoever the output pays. `sources` are the
+// inputs' source transactions, in input order.
 const OWNER = { [X]: PRIV_X, [Y]: PRIV_Y };
 const sourceOf = (owner, n) => ({ version: 1, locktime: 0, app: { type: "None" },
   inputs: [{ prevTxid: "0x" + (0xf000 + n).toString(16).padStart(64, "0"), vout: 0, scriptSig: "0x" }], outputs: [{ value: 50_000_000, scriptPubkey: owner }] });
-function twoOwners(first, second, height) {
+function twoOwners(first, second, height, payTo = first) {
   const srcs = [sourceOf(first, 1), sourceOf(second, 2)];
-  const body = { version: 1, locktime: K, app: propose(CA), outputs: [{ value: 75_000_000, scriptPubkey: first }],
+  const body = { version: 1, locktime: K, app: propose(CA), outputs: [{ value: 75_000_000, scriptPubkey: payTo }],
     inputs: srcs.map((src) => ({ prevTxid: txid(src), vout: 0, scriptSig: "0x" })) };
   const digest = sighash(body);
   const areas = [first, second].map((o) => { const s = signDigest(digest, OWNER[o]); return buildScriptSig(s.sig64, s.pub33); });
@@ -88,6 +90,8 @@ const CASES = [
     [rec(X, K, CA), ...wrongLocktimes(H)], [[X, 0]]],
   ["inputs of two addresses, X's coin first: the record binds X and not Y", RULES, EMPTY, [twoOwners(X, Y, K + 1)], [[X, 0]]],
   ["inputs of two addresses, Y's coin first: the record binds Y and not X", RULES, EMPTY, [twoOwners(Y, X, K + 1)], [[Y, 0]]],
+  ["inputs of two addresses, Y's coin first, the output paying a third address: the record binds Y", RULES, EMPTY, [twoOwners(Y, X, K + 1, Z)], [[Y, 0]]],
+  ["inputs of two addresses, X's coin first, the output paying Y: the record binds X and not Y", RULES, EMPTY, [twoOwners(X, Y, K + 1, Y)], [[X, 0]]],
   ["the frozen section 3 (locktime 0) binds nothing where K is named", RULES, EMPTY, [{ author: X, height: K, tx: KEY_RECORD_BINDING_TX.tx }], []],
   ["a record below K binds nothing", RULES, EMPTY, [rec(X, K - 1, CA)], []],
   ["a record below K uses no first place: a record at K binds", RULES, EMPTY, [rec(X, K - 1, CB), rec(X, K, CA)], [[X, 1]]],

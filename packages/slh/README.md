@@ -154,7 +154,7 @@ verify (a module hook, Node 22.15 or later): `signTxDigest`, `signSignInDigest`,
 the same result as this realm's, and refuses what only looks like bytes (another typed array or a DataView of the same
 length, one whose `constructor` was changed or removed, a plain object) with a refusal, a null or a false, never a
 throw from a verifier or the parser.
-`test/txsigner.test.ts` runs `slhTxSigner` through csd-tx: section 3's body (a K = 0 network's) signed in the new form
+`test/txsigner.test.ts` runs `slhTxSigner` through csd-tx: section 3's body (the historical locktime-0 fixture) signed in the new form
 by key A against section 4's area and signature, the key record `buildKeyRecordVerified` makes where K is 700 (section
 3 with 700 in its locktime) signed by key A, one signature then the byte 2 on three coins, hedged signatures that
 differ and verify, a signature that does not verify (a changed bit, another key's) refused with nothing signed, a

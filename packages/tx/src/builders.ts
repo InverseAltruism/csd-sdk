@@ -76,11 +76,17 @@ const proposeCapError = (domain: string, uri: string): string | null => {
   return null;
 };
 
+// The generic Propose builders write locktime 0; a record in the key topic is built only by buildKeyRecordVerified.
+const keyTopicError = (domain: string): string | null =>
+  domain === KEY_RECORD_DOMAIN ? `a record in the key topic ${KEY_RECORD_DOMAIN} is built only by buildKeyRecordVerified. Nothing was signed.` : null;
+
 /** Build + sign a Propose. Optional `outputs` ride in the SAME tx (atomic payment + record). `maxFee` overrides the backstop.
  *  The record builders take the caller's fee at every height: at least MIN_FEE_PROPOSE (MIN_FEE_ATTEST) below H, at
  *  least the rules' floor from H (csd-codec rulesFeeFloor). A `cairnx:v1` record pays the convention's minimum,
  *  cairnx-core CONVENTION_MIN_FEE_PROPOSE (CONVENTION_MIN_FEE_ATTEST), which these builders do not check. */
 export function buildPropose(p: { domain: string; payloadHash: string; uri: string; expiresEpoch: number; fee: number; utxos: Utxo[]; priv: string; outputs?: { to: string; value: number }[]; maxFee?: number } & BuildAt): BuildResult {
+  const keyErr = keyTopicError(p.domain);
+  if (keyErr) return { ok: false, error: keyErr };
   const rules = rulesAt(p);
   if ("error" in rules) return { ok: false, error: rules.error };
   if (!rules.pq && p.fee < MIN_FEE_PROPOSE) return { ok: false, error: `propose fee must be ≥ ${MIN_FEE_PROPOSE} (0.25 CSD)` };
@@ -125,6 +131,8 @@ export function buildAttest(p: { proposalId: string; score: number; confidence: 
  * as the pure `buildPropose`. RPC-facing callers (the cairn server-post + treasury paths) should prefer this.
  */
 export async function buildProposeVerified(p: ProposeArgs<number>): Promise<BuildResult> {
+  const keyErr = keyTopicError(p.domain);
+  if (keyErr) return { ok: false, error: keyErr };
   return proposeVerified(p, null);
 }
 
@@ -175,24 +183,26 @@ export interface KeyRecordNext { height: number; keyRecordsFrom: number | null }
 
 /**
  * Whether a key record made now can bind: only when K is named, fits the 32-bit locktime, and the tip has reached K,
- * so the next block is above K; passed, it gives K, the record's locktime. A record signs only once the tip has reached
+ * so the next block is above K; passed, it gives K, the record's locktime, and the next block's height it checked. A record signs only once the tip has reached
  * K: one signed while the next block is K can still be mined in a competing block below K, where it binds nobody and
  * its transaction can bind nobody later. A named K is above 0: the node's /rules gives null while K is unnamed, so a 0
  * is a null read as a number. buildKeyRecordVerified makes this check before it selects a coin; a caller that
  * assembles and signs a key record itself makes it before signing.
  */
-export function keyRecordTiming(next: KeyRecordNext): { ok: true; keyRecordsFrom: number } | { ok: false; error: string } {
-  if (!next || !isHeight(next.height) || !(next.keyRecordsFrom === null || isHeight(next.keyRecordsFrom)))
+export function keyRecordTiming(next: KeyRecordNext): { ok: true; keyRecordsFrom: number; height: number } | { ok: false; error: string } {
+  // Each field is read once: the values checked are the values returned and signed, whatever a getter answers later.
+  const height = next?.height, k = next?.keyRecordsFrom;
+  if (!next || !isHeight(height) || !(k === null || isHeight(k)))
     return { ok: false, error: "key record: next.height must be the next block's height and next.keyRecordsFrom a height or null" };
-  if (next.keyRecordsFrom === 0)
+  if (k === 0)
     return { ok: false, error: "next.keyRecordsFrom is 0, which no node names (an unnamed height reads as null): a record made now may bind nothing. Nothing was signed." };
-  if (next.keyRecordsFrom === null)
+  if (k === null)
     return { ok: false, error: "no height that key records count from is named, so a record made now may bind nothing. Nothing was signed." };
-  if (!isKeyRecordsFrom(next.keyRecordsFrom))
-    return { ok: false, error: `next.keyRecordsFrom ${next.keyRecordsFrom} does not fit a transaction's 32-bit locktime, which a key record carries it in. Nothing was signed.` };
-  if (next.height <= next.keyRecordsFrom)
-    return { ok: false, error: `key records count from block ${next.keyRecordsFrom} and the next block is ${next.height}: a key record signs only once the tip has reached block ${next.keyRecordsFrom}. Nothing was signed.` };
-  return { ok: true, keyRecordsFrom: next.keyRecordsFrom };
+  if (!isKeyRecordsFrom(k))
+    return { ok: false, error: `next.keyRecordsFrom ${k} does not fit a transaction's 32-bit locktime, which a key record carries it in. Nothing was signed.` };
+  if (height <= k)
+    return { ok: false, error: `key records count from block ${k} and the next block is ${height}: a key record signs only once the tip has reached block ${k}. Nothing was signed.` };
+  return { ok: true, keyRecordsFrom: k, height };
 }
 
 // A key record should not stay valid long after it was signed: one not mined within this many epochs of its next block
@@ -226,11 +236,11 @@ export async function buildKeyRecordVerified(p: {
 } & SignWith): Promise<BuildResult> {
   const timing = keyRecordTiming(p.next);
   if (!timing.ok) return timing;
-  const at: BuildAt = { height: p.next.height, ...(p.pqHeight === undefined ? {} : { pqHeight: p.pqHeight }) };
+  const at: BuildAt = { height: timing.height, ...(p.pqHeight === undefined ? {} : { pqHeight: p.pqHeight }) };
   const rules = rulesAt(at);
   if ("error" in rules) return { ok: false, error: rules.error };
-  const expiresEpoch = p.expiresEpoch === undefined ? keyRecordExpiry(p.next.height) : p.expiresEpoch;
-  const from = epochOf(p.next.height);
+  const expiresEpoch = p.expiresEpoch === undefined ? keyRecordExpiry(timing.height) : p.expiresEpoch;
+  const from = epochOf(timing.height);
   if (!Number.isSafeInteger(expiresEpoch) || expiresEpoch < from || expiresEpoch > KEY_RECORD_EXPIRY_MAX)
     return { ok: false, error: `key record expiry ${expiresEpoch} must be an integer from the next block's epoch ${from} to ${KEY_RECORD_EXPIRY_MAX}` };
   let payloadHash: string;

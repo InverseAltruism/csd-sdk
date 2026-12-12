@@ -127,6 +127,8 @@ console.log("key records on both sides of H:");
   const other = signedOld(txOf(1, [1_000_000_000n - BigInt(MIN_FEE_PROPOSE)], propose({ domain: KEY_RECORD_DOMAIN, uri: "slh-dsa-sha2-128" })), PRIV_A);
   expect("before H, another text in the key topic is an ordinary record", run(wire(other), BEFORE, [coin(A, 1_000_000_000n)]), BigInt(MIN_FEE_PROPOSE));
   expect("from H, the same record", run(wire(other), FROM_H, [coin(A, 1_000_000_000n)]), "key-topic-not-key-record");
+  const otherAtK = signedOld({ ...txOf(1, [90_000n], propose({ domain: KEY_RECORD_DOMAIN, uri: "slh-dsa-sha2-128", payloadHash: C1 })), locktime: FROM_H.keyRecordsFrom }, PRIV_B);
+  expect("from H, another text in the key topic with locktime K (beside the record above that K admits)", run(wire(otherAtK), FROM_H, [coin(B, 100_000n)]), "key-topic-not-key-record");
   const late = signedOld(txOf(1, [90_000n], record(2n ** 32n)), PRIV_B);
   expect("from H, a key record expiring past 2^32 - 1 (refused for the expiry, the earlier rule)", run(wire(late), FROM_H, [coin(B, 100_000n)]), "expiry-too-large");
 }

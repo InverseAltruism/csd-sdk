@@ -7,6 +7,12 @@
 - `keyRecordTiming`, and with it `buildKeyRecordVerified`, signs only once the tip has reached K: the next block must
   be above K (it was at or above K). It also refuses a K past 2^32 - 1, and on success returns `{ ok: true,
   keyRecordsFrom }`, the K the record carries.
+- `keyRecordTiming` reads `next.height` and `next.keyRecordsFrom` once each and returns both, `{ ok: true,
+  keyRecordsFrom, height }`; `buildKeyRecordVerified` signs the K and takes the rules and the default expiry of the
+  height it checked.
+- `buildPropose` and `buildProposeVerified` refuse a Propose in the key topic (`KEY_RECORD_DOMAIN`, `csd.key`) at
+  every height, nothing signed: a record in the key topic is built only by `buildKeyRecordVerified`. Every other topic
+  signs the same bytes as before.
 - `signTx`'s contract says that it signs the caller's whole transaction as given, its locktime included.
 - Pins `@inversealtruism/csd-codec` 0.1.23 and `@inversealtruism/csd-crypto` 0.1.26.
 

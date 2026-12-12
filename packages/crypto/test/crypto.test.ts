@@ -247,7 +247,7 @@ for (const k of KEY_RECORD_KEYS) {
   // The shared fold cases whose entries give each input's source: a key record spending coins of two addresses. Its
   // author is the owner of the coin input 0 spends, at every height; the other input's owner is no author.
   const twoOwners = KEY_RECORD_FOLD_CASES.flatMap((c) => c.entries.filter((e) => e.sources).map((e) => ({ e, pqHeight: c.rules.pqHeight })));
-  ok(`recordAuthor: each key record spending two addresses' coins is input 0's coin owner's (${twoOwners.length} entries)`, twoOwners.length === 2 &&
+  ok(`recordAuthor: each key record spending two addresses' coins is input 0's coin owner's (${twoOwners.length} entries)`, twoOwners.length === 4 &&
     twoOwners.every(({ e, pqHeight }) => {
       const tx = deserialize(hb(e.txBytes)), [s0, s1] = e.sources!.map((h) => deserialize(hb(h)));
       return [{ height: e.height, pqHeight }, { height: e.height, pqHeight: null }].every((at) => recordAuthor(tx, s0, at) === e.author) &&
