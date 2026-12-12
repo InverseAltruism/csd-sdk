@@ -63,7 +63,8 @@ export function validateOuts(outs: TxOutput[], fee: number | undefined, maxFee: 
 const needOf = (outs: TxOutput[], sumOut: number, fee: number, pq: boolean): number =>
   sumOut + fee + (outs.length === 0 ? soleFloor(pq) : 0);
 
-function assemble(sel: Selection, total: number, outs: TxOutput[], sumOut: number, fee: number, app: App, signer: TxSigner, maxFee: number | undefined, pq: boolean): Built {
+// `locktime` is 0 for every transaction but a key record, whose builder alone passes K; no public argument reaches it.
+function assemble(sel: Selection, total: number, outs: TxOutput[], sumOut: number, fee: number, app: App, locktime: number, signer: TxSigner, maxFee: number | undefined, pq: boolean): Built {
   const need = sumOut + fee;
   if (!Number.isSafeInteger(total)) return { ok: false, error: `input total ${total} is not a safe integer (refusing to build)` };
   if (total < need) return { ok: false, error: `insufficient input value (${total}) for outputs + fee (${need})` };
@@ -85,7 +86,7 @@ function assemble(sel: Selection, total: number, outs: TxOutput[], sumOut: numbe
   // B8-sdklow: the node's mempool boundary rejects > MAX_TX_OUTPUTS (change INCLUDED) - signing such a tx
   // is a silent build-success/broadcast-failure. Reject-more only: everything the node accepts still builds.
   if (outputs.length > MAX_TX_OUTPUTS) return { ok: false, error: `too many outputs (${outputs.length} > MAX_TX_OUTPUTS=${MAX_TX_OUTPUTS}, change included) - the node rejects this tx at the mempool boundary` };
-  const tx: Tx = { version: 1, locktime: 0, app, inputs: sel.inputs.map((i) => ({ prevTxid: i.txid, vout: i.vout, scriptSig: "0x" })), outputs };
+  const tx: Tx = { version: 1, locktime, app, inputs: sel.inputs.map((i) => ({ prevTxid: i.txid, vout: i.vout, scriptSig: "0x" })), outputs };
   let signed: Signed;
   try { signed = signTx(tx, signer); }
   catch (e) { return { ok: false, error: `nothing was signed: ${e instanceof Error ? e.message : String(e)}` }; }
@@ -115,7 +116,7 @@ export function selectAndAssemble(utxos: Utxo[], outs: TxOutput[], fee: number, 
   let sel = select(utxos, need, undefined, pq);
   if (!sel) return { ok: false, error: "insufficient confirmed balance for outputs + fee" };
   if (strandedChange(sel.total, outs, v.sumOut, fee, maxFee, pq)) sel = select(utxos, need + MIN_OUTPUT_VALUE, undefined, pq) ?? sel;
-  return assemble(sel, sel.total, outs, v.sumOut, fee, app, curveSigner(key.priv), maxFee, pq);
+  return assemble(sel, sel.total, outs, v.sumOut, fee, app, 0, curveSigner(key.priv), maxFee, pq);
 }
 
 /** From H, whether `total` leaves change that is under the output floor and cannot go to the fee within the backstop,
@@ -125,12 +126,12 @@ function strandedChange(total: number, outs: TxOutput[], sumOut: number, fee: nu
 }
 
 /** The Verified builders' common path: select by reported values, verify, assemble from the verified total. With
- *  no `fee` (a send or a key record from H) the fee is computedFee's. */
+ *  no `fee` (a send or a key record from H) the fee is computedFee's. `locktime` as assemble's. */
 export async function verifiedBuild(
-  p: { utxos: Utxo[]; verify: InputVerifier }, outs: TxOutput[], sumOut: number, fee: number | undefined, app: App,
+  p: { utxos: Utxo[]; verify: InputVerifier }, outs: TxOutput[], sumOut: number, fee: number | undefined, app: App, locktime: number,
   so: { signer: TxSigner; owner: string | undefined; areaBytes?: unknown }, maxFee: number | undefined, pq: boolean,
 ): Promise<Built> {
-  if (fee === undefined) return computedFee(p, outs, sumOut, app, so, maxFee, pq);
+  if (fee === undefined) return computedFee(p, outs, sumOut, app, locktime, so, maxFee, pq);
   const need = needOf(outs, sumOut, fee, pq);
   let sv = await selectAndVerify((ex) => select(p.utxos, need, ex, pq), p.verify, so.owner);
   if (!sv.ok) return { ok: false, error: sv.error };
@@ -138,7 +139,7 @@ export async function verifiedBuild(
     const more = await selectAndVerify((ex) => select(p.utxos, need + MIN_OUTPUT_VALUE, ex, pq), p.verify, so.owner);
     if (more.ok) sv = more;
   }
-  return assemble(sv.sel, sv.total, outs, sumOut, fee, app, so.signer, maxFee, pq);
+  return assemble(sv.sel, sv.total, outs, sumOut, fee, app, locktime, so.signer, maxFee, pq);
 }
 
 /**
@@ -150,7 +151,7 @@ export async function verifiedBuild(
  * price, no transaction is returned.
  */
 async function computedFee(
-  p: { utxos: Utxo[]; verify: InputVerifier }, outs: TxOutput[], sumOut: number, app: App,
+  p: { utxos: Utxo[]; verify: InputVerifier }, outs: TxOutput[], sumOut: number, app: App, locktime: number,
   so: { signer: TxSigner; owner: string | undefined; areaBytes?: unknown }, maxFee: number | undefined, pq: boolean,
 ): Promise<Built> {
   const areas = areasOf(so);
@@ -177,7 +178,7 @@ async function computedFee(
   const fee = fitShape(shape, sv.sel.inputs.length, sv.total, sumOut, sole, cap(sv.total));
   if (fee === null)
     return { ok: false, error: `the selected coins' verified total ${sv.total} does not pay the outputs and a node's default price of the transaction's bytes. No transaction was signed.` };
-  const r = assemble(sv.sel, sv.total, outs, sumOut, fee, app, so.signer, maxFee, pq);
+  const r = assemble(sv.sel, sv.total, outs, sumOut, fee, app, locktime, so.signer, maxFee, pq);
   if (!r.ok) return r;
   const price = nodeFeeFloor(serialize(r.tx).length);
   if (r.fee < price)

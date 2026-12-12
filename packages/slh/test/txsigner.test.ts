@@ -1,10 +1,11 @@
 // csd-slh's transaction signer through csd-tx's builders: the frozen known answer of the key record set (section 3's
-// transaction signed in the new form by key A, section 4), one signature then the single byte 2, hedged signatures
+// transaction, a K = 0 network's, signed in the new form by key A, section 4), the key record csd-tx builds where K is
+// 700 (section 3 with 700 in its locktime) signed by key A, one signature then the single byte 2, hedged signatures
 // verified before they are returned, and the key record of a change of key signed by the current key.
 import { SCRIPTSIG_NEW_BYTES, SCRIPTSIG_SAME_BYTES, hb, hexToBytes, hx, nodeFeeFloor, serialize, sighash, strippedTx, bytesToHex, type Tx } from "@inversealtruism/csd-codec";
 import { keyCommitment, newAddress } from "@inversealtruism/csd-crypto";
 import { buildKeyRecordVerified, buildSendVerified, signTx, type Utxo } from "@inversealtruism/csd-tx";
-import { KEY_RECORD_BINDING_TX, KEY_RECORD_KEY_A, KEY_RECORD_KEY_B, KEY_RECORD_NEW_FORM_SIG, KEY_DERIVATION_PHRASES } from "@inversealtruism/csd-vectors";
+import { KEY_RECORD_BINDING_TX, KEY_RECORD_BINDING_TX_700, KEY_RECORD_KEY_A, KEY_RECORD_KEY_B, KEY_RECORD_NEW_FORM_SIG, KEY_DERIVATION_PHRASES } from "@inversealtruism/csd-vectors";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { deriveKey, KIND_ADDRESS, KIND_NEW_ADDRESS } from "../src/derive.js";
 import { parseSigArea } from "../src/sigarea.js";
@@ -35,17 +36,26 @@ function forms(tx: Tx): { forms: string; pub: string | null; verifies: boolean }
   return { forms: f.join(","), pub, verifies };
 }
 
-console.log("the known answer: section 3's key record signed in the new form by key A (section 4):");
+console.log("the known answer: section 3's body (a K = 0 network's) signed in the new form by key A (section 4):");
 {
-  const coin = coinOf(b.coin.txid, b.coin.vout, b.coin.value);
-  const r = await buildKeyRecordVerified({ pub32: KEY_RECORD_KEY_A.pub32, expiresEpoch: b.tx.app.expiresEpoch, next: { height: K, keyRecordsFrom: K },
-    utxos: [coin], verify: verifyAll([coin], b.author), signer: txSignerWith(keyA, b.author, signTxDigestDeterministic) });
-  ok("it builds, the change to the signer's address", r.ok === true && r.tx?.outputs.length === 1 && r.tx.outputs[0]!.scriptPubkey === b.author);
-  ok("the body is section 3's: the same stripped bytes, txid and digest", !!r.tx && hx(serialize(strippedTx(r.tx))) === b.strippedBytes && r.txid === b.txid &&
+  const r = signTx(strippedTx(b.tx as Tx), txSignerWith(keyA, b.author, signTxDigestDeterministic));
+  ok("the body is section 3's: the same stripped bytes, txid and digest", hx(serialize(strippedTx(r.tx))) === b.strippedBytes && r.txid === b.txid &&
     r.sighash === b.sighash && r.sighash === KEY_RECORD_NEW_FORM_SIG.digest);
-  const area = r.tx?.inputs[0]!.scriptSig ?? "0x";
+  const area = r.tx.inputs[0]!.scriptSig;
   ok("its signature area is section 4's, by its sha256", hb(area).length === SCRIPTSIG_NEW_BYTES && sha(area) === KEY_RECORD_NEW_FORM_SIG.areaSha256);
   ok("the signature in it is section 4's", hx(hb(area).subarray(33, 49)) === KEY_RECORD_NEW_FORM_SIG.sigFirst16 && sha(hx(hb(area).subarray(33))) === KEY_RECORD_NEW_FORM_SIG.sigSha256);
+}
+
+console.log("the key record csd-tx builds where K is 700, signed in the new form by key A:");
+{
+  const b7 = KEY_RECORD_BINDING_TX_700, K7 = b7.keyRecordsFrom, coin = coinOf(b.coin.txid, b.coin.vout, b.coin.value);
+  const r = await buildKeyRecordVerified({ pub32: KEY_RECORD_KEY_A.pub32, expiresEpoch: b.tx.app.expiresEpoch, next: { height: K7, keyRecordsFrom: K7 },
+    utxos: [coin], verify: verifyAll([coin], b.author), signer: txSignerWith(keyA, b.author, signTxDigestDeterministic) });
+  ok("it builds, the change to the signer's address", r.ok === true && r.tx?.outputs.length === 1 && r.tx.outputs[0]!.scriptPubkey === b.author);
+  ok("the body is section 3's where K is 700: the same stripped bytes, txid and digest, 700 in its locktime", !!r.tx && r.tx.locktime === 700 &&
+    hx(serialize(strippedTx(r.tx))) === b7.strippedBytes && r.txid === b7.txid && r.sighash === b7.sighash);
+  const f = r.tx ? forms(r.tx) : null;
+  ok("its one area is key A's, and the signature verifies over that digest", f?.forms === "new" && f.pub === hx(keyA.publicKey) && f.verifies === true);
 }
 
 console.log("one signature per transaction, hedged, verified:");

@@ -1,5 +1,5 @@
 // The public builders: their arguments checked, then the pure or the Verified path of assemble.ts.
-import { type TxOutput, isWellFormedUtf16, MAX_DOMAIN_BYTES, MAX_URI_BYTES, MIN_FEE_PROPOSE, MIN_FEE_ATTEST, KEY_RECORD_DOMAIN, KEY_RECORD_URI, KEY_RECORD_EXPIRY_MAX, epochOf, isHeight } from "@inversealtruism/csd-codec";
+import { type TxOutput, isWellFormedUtf16, MAX_DOMAIN_BYTES, MAX_URI_BYTES, MIN_FEE_PROPOSE, MIN_FEE_ATTEST, KEY_RECORD_DOMAIN, KEY_RECORD_URI, KEY_RECORD_EXPIRY_MAX, epochOf, isHeight, isKeyRecordsFrom } from "@inversealtruism/csd-codec";
 import { keyCommitment } from "@inversealtruism/csd-crypto";
 import { type BuildAt, rulesAt } from "./at.js";
 import { type Utxo, type InputVerifier } from "./select.js";
@@ -26,7 +26,7 @@ export async function buildSendVerified(p: { outputs: { to: string; value: numbe
   if (!v.ok) return v;
   const so = signerOf(p);
   if ("error" in so) return { ok: false, error: so.error };
-  return verifiedBuild(p, outs, v.sumOut, p.fee, { type: "None" }, so, p.maxFee, rules.pq);
+  return verifiedBuild(p, outs, v.sumOut, p.fee, { type: "None" }, 0, so, p.maxFee, rules.pq);
 }
 
 /**
@@ -125,13 +125,15 @@ export function buildAttest(p: { proposalId: string; score: number; confidence: 
  * as the pure `buildPropose`. RPC-facing callers (the cairn server-post + treasury paths) should prefer this.
  */
 export async function buildProposeVerified(p: ProposeArgs<number>): Promise<BuildResult> {
-  return proposeVerified(p, false);
+  return proposeVerified(p, null);
 }
 
 type ProposeArgs<Fee> = { domain: string; payloadHash: string; uri: string; expiresEpoch: number; fee: Fee; utxos: Utxo[]; verify: InputVerifier; outputs?: { to: string; value: number }[]; maxFee?: number } & BuildAt & SignWith;
 
-/** buildProposeVerified; with `computed` (the key record), from H a fee left undefined is computedFee's. */
-async function proposeVerified(p: ProposeArgs<number | undefined>, computed: boolean): Promise<BuildResult> {
+/** buildProposeVerified (`keyRecordsFrom` null: locktime 0); for a key record, K, written into the locktime, and from
+ *  H a fee left undefined is computedFee's. `p` carries no locktime: callers spread their own objects into it. */
+async function proposeVerified(p: ProposeArgs<number | undefined>, keyRecordsFrom: number | null): Promise<BuildResult> {
+  const computed = keyRecordsFrom !== null;
   const rules = rulesAt(p);
   if ("error" in rules) return { ok: false, error: rules.error };
   if (!rules.pq && (p.fee as number) < MIN_FEE_PROPOSE) return { ok: false, error: `propose fee must be ≥ ${MIN_FEE_PROPOSE} (0.25 CSD)` };
@@ -143,7 +145,7 @@ async function proposeVerified(p: ProposeArgs<number | undefined>, computed: boo
   if (!v.ok) return v;
   const so = signerOf(p);
   if ("error" in so) return { ok: false, error: so.error };
-  return verifiedBuild(p, outs, v.sumOut, p.fee, { type: "Propose", domain: p.domain, payloadHash: p.payloadHash, uri: p.uri, expiresEpoch: p.expiresEpoch }, so, p.maxFee, rules.pq);
+  return verifiedBuild(p, outs, v.sumOut, p.fee, { type: "Propose", domain: p.domain, payloadHash: p.payloadHash, uri: p.uri, expiresEpoch: p.expiresEpoch }, keyRecordsFrom ?? 0, so, p.maxFee, rules.pq);
 }
 
 /**
@@ -165,29 +167,31 @@ export async function buildAttestVerified(p: { proposalId: string; score: number
   if (!v.ok) return v;
   const so = signerOf(p);
   if ("error" in so) return { ok: false, error: so.error };
-  return verifiedBuild(p, outs, v.sumOut, p.fee, { type: "Attest", proposalId: p.proposalId, score: p.score, confidence: p.confidence }, so, maxFee, rules.pq);
+  return verifiedBuild(p, outs, v.sumOut, p.fee, { type: "Attest", proposalId: p.proposalId, score: p.score, confidence: p.confidence }, 0, so, maxFee, rules.pq);
 }
 
 /** The next block's height and K, the height key records count from (null while the node names none). */
 export interface KeyRecordNext { height: number; keyRecordsFrom: number | null }
 
 /**
- * Whether a key record made now can bind: only when K is named and the next block is at or above it. A record mined
- * below K binds nobody and its fee is gone all the same, as the node's own wallet refuses (src/cli/wallet.rs,
- * key_records_count_now). A named K is above 0: the node's /rules gives null while K is unnamed, so a 0 is a null read
- * as a number. buildKeyRecordVerified makes this check before it selects a coin; a caller that assembles and signs a
- * key record itself makes it before signing.
+ * Whether a key record made now can bind: only when K is named, fits the 32-bit locktime, and the next block is at or
+ * above it; passed, it gives K, the record's locktime. A record mined below K binds nobody and its fee is gone all the
+ * same, as the node's own wallet refuses (src/cli/wallet.rs, key_records_count_now). A named K is above 0: the node's
+ * /rules gives null while K is unnamed, so a 0 is a null read as a number. buildKeyRecordVerified makes this check
+ * before it selects a coin; a caller that assembles and signs a key record itself makes it before signing.
  */
-export function keyRecordTiming(next: KeyRecordNext): { ok: true } | { ok: false; error: string } {
+export function keyRecordTiming(next: KeyRecordNext): { ok: true; keyRecordsFrom: number } | { ok: false; error: string } {
   if (!next || !isHeight(next.height) || !(next.keyRecordsFrom === null || isHeight(next.keyRecordsFrom)))
     return { ok: false, error: "key record: next.height must be the next block's height and next.keyRecordsFrom a height or null" };
   if (next.keyRecordsFrom === 0)
     return { ok: false, error: "next.keyRecordsFrom is 0, which no node names (an unnamed height reads as null): a record made now may bind nothing. Nothing was signed." };
   if (next.keyRecordsFrom === null)
     return { ok: false, error: "no height that key records count from is named, so a record made now may bind nothing. Nothing was signed." };
+  if (!isKeyRecordsFrom(next.keyRecordsFrom))
+    return { ok: false, error: `next.keyRecordsFrom ${next.keyRecordsFrom} does not fit a transaction's 32-bit locktime, which a key record carries it in. Nothing was signed.` };
   if (next.height < next.keyRecordsFrom)
     return { ok: false, error: `key records count from block ${next.keyRecordsFrom} and the next block is ${next.height}: a record made now would bind nothing. Nothing was signed.` };
-  return { ok: true };
+  return { ok: true, keyRecordsFrom: next.keyRecordsFrom };
 }
 
 // A key record should not stay valid long after it was signed: one not mined within this many epochs of its next block
@@ -207,7 +211,8 @@ export function keyRecordExpiry(nextHeight: number): number {
  * KEY_RECORD_URI and whose payload_hash is csd-crypto keyCommitment(pub32), with no output but the change to the
  * signer's address. Its author is the owner of the coin input 0 spends, so every selected coin must be the signer's:
  * `priv`'s curve address, or `signer.addr`, whose key signs it in whichever form the next block takes from that address.
- * Signs nothing unless keyRecordTiming(next) passes. The rules are those of the block at `next.height` (BuildAt, with
+ * Signs nothing unless keyRecordTiming(next) passes. Its transaction carries next.keyRecordsFrom (K) in its locktime,
+ * which makes it a key record (csd-codec keyRecordCommitment); every other builder writes 0 there. The rules are those of the block at `next.height` (BuildAt, with
  * `pqHeight`). `fee` defaults to MIN_FEE_PROPOSE, the fee of any Propose, below the fork height, and from it to a node's
  * default price for the record's own bytes (computedFee). `expiresEpoch` defaults to
  * keyRecordExpiry(next.height); a value the caller gives must be from the next block's epoch (the node refuses a record
@@ -234,5 +239,5 @@ export async function buildKeyRecordVerified(p: {
     domain: KEY_RECORD_DOMAIN, payloadHash, uri: KEY_RECORD_URI, expiresEpoch, fee, ...at,
     utxos: p.utxos, verify: p.verify, ...(p.maxFee === undefined ? {} : { maxFee: p.maxFee }),
     ...({ priv: p.priv, signer: p.signer } as SignWith),
-  }, true);
+  }, timing.keyRecordsFrom);
 }

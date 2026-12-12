@@ -1,8 +1,9 @@
 // @inversealtruism/csd-tx: builder + coin-selection conformance + adversarial guards.
 import { selectInputs, buildSend, buildSendVerified, buildPropose, buildAttest, buildProposeVerified, buildAttestVerified, buildKeyRecordVerified, curveSigner, keyRecordTiming, keyRecordExpiry, KEY_RECORD_EXPIRY_EPOCHS, signTx, txToNodeJson, type SignWith, type TxSigner, type Utxo } from "../src/index.js";
-import { txid, sighash, serialize, sha256d, hx, strippedTx, MIN_FEE_PROPOSE, type Tx } from "@inversealtruism/csd-codec";
-import { KEY_RECORD_BINDING_TX, KEY_RECORD_KEY_A } from "@inversealtruism/csd-vectors";
-import { addrFromPriv, verifyDigest } from "@inversealtruism/csd-crypto";
+import { txid, sighash, serialize, sha256d, hx, strippedTx, keyRecordCommitment, MIN_FEE_PROPOSE, type Tx } from "@inversealtruism/csd-codec";
+import { KEY_RECORD_BINDING_TX, KEY_RECORD_BINDING_TX_700, KEY_RECORD_KEY_A } from "@inversealtruism/csd-vectors";
+import { addrFromPriv, parseScriptSig, verifyDigest } from "@inversealtruism/csd-crypto";
+import * as csdTx from "../src/index.js";
 
 let pass = 0, fail = 0;
 const ok = (n: string, c: boolean) => { c ? pass++ : fail++; console.log(`  ${c ? "✅" : "❌"} ${n}`); };
@@ -235,22 +236,30 @@ console.log("\n- B8-sdklow (REBIND): node-enforced caps the builders must refuse
   ok("buildProposeVerified inherits the domain cap", pvOver.ok === false && /MAX_DOMAIN_BYTES/.test(String(pvOver.error)));
 }
 
-// The key record of the node's post-quantum rule: from the frozen set's coin and key A the builder signs the frozen
-// 279-byte binding transaction byte for byte (a Propose in csd.key, change to the signer's own address, fee 0.25 CSD).
+// The key record of the node's post-quantum rule: from the frozen set's coin and key A, where K is 700, the builder
+// signs section 3 with 700 in its locktime (the node's maintainer's WHOLE_TX_700) byte for byte (a Propose in csd.key,
+// change to the signer's own address, fee 0.25 CSD). The frozen section 3, locktime 0, is a K = 0 network's.
 console.log("\nbuildKeyRecordVerified:");
 {
-  const b = KEY_RECORD_BINDING_TX, K = 160_000;
+  const b = KEY_RECORD_BINDING_TX, b7 = KEY_RECORD_BINDING_TX_700, K7 = b7.keyRecordsFrom, K = 160_000;
   const coin = { txid: b.coin.txid, vout: b.coin.vout, value: b.coin.value, confirmations: 6 };
   const verify = async () => ({ ok: true, total: b.coin.value });
   const base = { pub32: KEY_RECORD_KEY_A.pub32, expiresEpoch: b.tx.app.expiresEpoch, next: { height: K, keyRecordsFrom: K }, utxos: [coin], priv: b.oldPriv, verify };
   const build = (p: Partial<Parameters<typeof buildKeyRecordVerified>[0]>) => buildKeyRecordVerified({ ...base, ...p } as Parameters<typeof buildKeyRecordVerified>[0]);
-  const r = await build({});
+  const r = await build({ next: { height: K7, keyRecordsFrom: K7 } });
   ok("with the next block at K it builds", r.ok === true && r.fee === b.fee && r.change === b.coin.value - b.fee);
-  ok("the signed transaction is the frozen 279 bytes", !!r.tx && hx(serialize(r.tx)) === b.bytes && serialize(r.tx).length === 279);
-  ok("its txid, digest, stripped bytes and signature area are the frozen ones", !!r.tx && r.txid === b.txid && r.sighash === b.sighash &&
-    hx(serialize(strippedTx(r.tx))) === b.strippedBytes && r.tx.inputs[0]!.scriptSig === b.scriptSig);
+  ok("where K is 700 the signed transaction is WHOLE_TX_700's 279 bytes", !!r.tx && hx(serialize(r.tx)) === b7.bytes && serialize(r.tx).length === 279);
+  ok("its txid, digest, stripped bytes and signature area are WHOLE_TX_700's", !!r.tx && r.txid === b7.txid && r.sighash === b7.sighash &&
+    hx(serialize(strippedTx(r.tx))) === b7.strippedBytes && r.tx.inputs[0]!.scriptSig === b7.scriptSig);
+  ok("it is a key record where K is 700 and no other K; the frozen section 3 (locktime 0) is none", !!r.tx &&
+    keyRecordCommitment(r.tx, K7) === KEY_RECORD_KEY_A.commitment && keyRecordCommitment(r.tx, K7 + 1) === null && keyRecordCommitment(b.tx as Tx, K7) === null);
   ok("change goes to the signer's own address, the record's author", r.tx?.outputs.length === 1 && r.tx.outputs[0]!.scriptPubkey === b.author);
-  ok("above K it builds the same bytes", hx(serialize((await build({ next: { height: K + 500, keyRecordsFrom: K } })).tx!)) === b.bytes);
+  ok("above K it builds the same bytes: the locktime is K, not the next block's height",
+    hx(serialize((await build({ next: { height: K7 + 500, keyRecordsFrom: K7 } })).tx!)) === b7.bytes);
+  const lockOf = async (next: { height: number; keyRecordsFrom: number | null }) => (await build({ next })).tx?.locktime;
+  ok("the next block at K - 1 is refused; at K and K + 1 the record carries K", (await build({ next: { height: K7 - 1, keyRecordsFrom: K7 } })).ok === false &&
+    (await lockOf({ height: K7, keyRecordsFrom: K7 })) === K7 && (await lockOf({ height: K7 + 1, keyRecordsFrom: K7 })) === K7 &&
+    (await lockOf({ height: K, keyRecordsFrom: K })) === K);
   const signsNothing = async (p: Partial<Parameters<typeof buildKeyRecordVerified>[0]>, re: RegExp) => {
     let signed = false;
     const res = await build({ ...p, verify: async () => { signed = true; return verify(); } });
@@ -262,6 +271,10 @@ console.log("\nbuildKeyRecordVerified:");
   ok("K at 0 (an unnamed K read as a number): refused, nothing signed, at any next height",
     await signsNothing({ next: { height: K, keyRecordsFrom: 0 } }, /keyRecordsFrom is 0/) && await signsNothing({ next: { height: 0, keyRecordsFrom: 0 } }, /keyRecordsFrom is 0/));
   ok("paired: K at 1 with the next block at 1 builds", (await build({ next: { height: 1, keyRecordsFrom: 1 } })).ok === true);
+  ok("K past 2^32 - 1, which no locktime holds: refused, nothing signed",
+    await signsNothing({ next: { height: 2 ** 32, keyRecordsFrom: 2 ** 32 } }, /does not fit a transaction's 32-bit locktime/));
+  ok("paired: K at 2^32 - 1 builds with it in the locktime",
+    (await build({ next: { height: 2 ** 32 - 1, keyRecordsFrom: 2 ** 32 - 1 }, expiresEpoch: undefined })).tx?.locktime === 2 ** 32 - 1);
   ok("no next block, or a height or K that is not one: refused", await signsNothing({ next: undefined as never }, /next.height/) &&
     await signsNothing({ next: { height: -1, keyRecordsFrom: 0 } }, /next.height/) && await signsNothing({ next: { height: K, keyRecordsFrom: 1.5 } }, /next.height/));
   const refused = async (p: Partial<Parameters<typeof buildKeyRecordVerified>[0]>) => (await build(p)).ok === false;
@@ -509,18 +522,62 @@ console.log("\nthe signer callback:");
   try { signTx(unsigned, giving(["0x02"])); } catch { threw = true; }
   ok("signTx throws on a signer's bad answer", threw);
 
-  // The key record through the callback: the curve signer gives the frozen 279 bytes; another signer's address takes
-  // the change.
-  const b = KEY_RECORD_BINDING_TX, K = 160_000;
+  // The key record through the callback: where K is 700 the curve signer gives WHOLE_TX_700's 279 bytes; another
+  // signer's address takes the change.
+  const b = KEY_RECORD_BINDING_TX, K = KEY_RECORD_BINDING_TX_700.keyRecordsFrom;
   const krCoin = { txid: b.coin.txid, vout: b.coin.vout, value: b.coin.value, confirmations: 6 };
   const kr = (k: SignWith, owner: string) => buildKeyRecordVerified({ pub32: KEY_RECORD_KEY_A.pub32, expiresEpoch: b.tx.app.expiresEpoch, next: { height: K, keyRecordsFrom: K },
     utxos: [krCoin], verify: verifyOwned(() => owner, [krCoin]), ...k });
   const viaSigner = await kr({ signer: curveSigner(b.oldPriv) }, b.author);
-  ok("buildKeyRecordVerified with curveSigner: the frozen 279 bytes", viaSigner.ok === true && !!viaSigner.tx && hx(serialize(viaSigner.tx)) === b.bytes);
+  ok("buildKeyRecordVerified with curveSigner: WHOLE_TX_700's 279 bytes", viaSigner.ok === true && !!viaSigner.tx && hx(serialize(viaSigner.tx)) === KEY_RECORD_BINDING_TX_700.bytes);
   const krOther = await kr({ signer: other }, OTHER);
   ok("buildKeyRecordVerified with another signer: its areas, change to its address", krOther.ok === true && krOther.tx?.inputs[0]!.scriptSig === "0x01aabb" &&
     krOther.tx.outputs.length === 1 && krOther.tx.outputs[0]!.scriptPubkey === OTHER);
   ok("buildKeyRecordVerified with priv and signer together: refused", (await kr({ priv: b.oldPriv, signer: other } as unknown as SignWith, OTHER)).ok === false);
+}
+
+// Every builder writes 0 into the locktime but the key record's, which writes K; no builder reads a `locktime` field a
+// caller passes, since callers spread their own objects into the arguments. The list must name every exported
+// build* function, so a new builder without a case here is red.
+console.log("\nthe locktime of every builder's transaction:");
+{
+  const b = KEY_RECORD_BINDING_TX, K7 = KEY_RECORD_BINDING_TX_700.keyRecordsFrom, ME7 = b.author;
+  const coins = [{ txid: "0x" + "71".repeat(32), vout: 0, value: 1_000_000_000, confirmations: 6 }];
+  const verify = async () => ({ ok: true, total: 1_000_000_000 });
+  const keyTopic = { domain: "csd.key", payloadHash: KEY_RECORD_KEY_A.commitment, uri: "slh-dsa-sha2-128s", expiresEpoch: 10_000_000, fee: MIN_FEE_PROPOSE };
+  const extra = { locktime: K7 };
+  const any = (f: (p: never) => unknown) => (p: object) => f(p as never) as Promise<{ ok: boolean; tx?: Tx; error?: string }> | { ok: boolean; tx?: Tx; error?: string };
+  const cases: Record<string, [() => unknown, number]> = {
+    buildSend: [() => any(csdTx.buildSend)({ outputs: [{ to: RCPT, value: 1_000 }], fee: 1_000, utxos: coins, priv: b.oldPriv, ...extra }), 0],
+    buildSendVerified: [() => any(csdTx.buildSendVerified)({ outputs: [{ to: RCPT, value: 1_000 }], fee: 1_000, utxos: coins, verify, priv: b.oldPriv, ...extra }), 0],
+    buildPropose: [() => any(csdTx.buildPropose)({ ...keyTopic, utxos: coins, priv: b.oldPriv, ...extra }), 0],
+    buildProposeVerified: [() => any(csdTx.buildProposeVerified)({ ...keyTopic, utxos: coins, verify, priv: b.oldPriv, ...extra }), 0],
+    buildAttest: [() => any(csdTx.buildAttest)({ proposalId: "0x" + "cd".repeat(32), score: 1, confidence: 1, fee: 5_000_000, utxos: coins, priv: b.oldPriv, ...extra }), 0],
+    buildAttestVerified: [() => any(csdTx.buildAttestVerified)({ proposalId: "0x" + "cd".repeat(32), score: 1, confidence: 1, fee: 5_000_000, utxos: coins, verify, priv: b.oldPriv, ...extra }), 0],
+    buildKeyRecordVerified: [() => any(csdTx.buildKeyRecordVerified)({ pub32: KEY_RECORD_KEY_A.pub32, next: { height: K7 + 1, keyRecordsFrom: K7 }, utxos: coins, verify, priv: b.oldPriv, locktime: 0 }), K7],
+  };
+  const exported = Object.keys(csdTx).filter((n) => n.startsWith("build")).sort();
+  ok(`the cases name every exported builder (${exported.join(", ")})`, JSON.stringify(exported) === JSON.stringify(Object.keys(cases).sort()));
+  for (const [name, [run, want]] of Object.entries(cases)) {
+    const r = await run() as { ok: boolean; tx?: Tx; error?: string };
+    ok(`${name}: builds with an extra locktime field passed, and signs locktime ${want}`, r.ok === true && r.tx?.locktime === want);
+  }
+  const keyTopicByPropose = await csdTx.buildProposeVerified({ ...keyTopic, utxos: coins, verify, priv: b.oldPriv, ...extra } as never) as { tx?: Tx };
+  ok("a record in the key topic made with buildProposeVerified and a locktime field is no key record where K is 700",
+    !!keyTopicByPropose.tx && keyRecordCommitment(keyTopicByPropose.tx, K7) === null);
+  ok("paired: buildKeyRecordVerified's record from the same coin is one", ME7 === addrFromPriv(b.oldPriv) &&
+    keyRecordCommitment((await csdTx.buildKeyRecordVerified({ pub32: KEY_RECORD_KEY_A.pub32, next: { height: K7, keyRecordsFrom: K7 }, utxos: coins, verify, priv: b.oldPriv })).tx!, K7) === KEY_RECORD_KEY_A.commitment);
+}
+
+// signTx signs the transaction it is handed, locktime included: a caller's own whole transaction.
+console.log("\nsignTx over a caller's whole transaction:");
+{
+  const b7 = KEY_RECORD_BINDING_TX_700;
+  const signed = signTx(strippedTx(b7.tx as Tx), b7.oldPriv);
+  ok("raw signTx keeps a locktime of 700: section 3 where K is 700, WHOLE_TX_700 byte for byte", signed.tx.locktime === 700 && hx(serialize(signed.tx)) === b7.bytes);
+  const area = parseScriptSig(signed.tx.inputs[0]!.scriptSig)!;
+  ok("its signature verifies over that transaction's digest", verifyDigest(area.sig64, area.pub33, sighash(signed.tx)));
+  ok("the same signature over the body with locktime 0 does not verify", !verifyDigest(area.sig64, area.pub33, sighash({ ...signed.tx, locktime: 0 })));
 }
 
 console.log(`\n${fail === 0 ? "ALL PASS" : "FAILURES"}: ${pass} passed, ${fail} failed`);
