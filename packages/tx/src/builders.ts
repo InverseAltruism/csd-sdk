@@ -6,6 +6,21 @@ import { type Utxo, type InputVerifier } from "./select.js";
 import { type SignWith, signerOf } from "./signer.js";
 import { type BuildResult, MAX_FEE_BACKSTOP, validateOuts, selectAndAssemble, verifiedBuild } from "./assemble.js";
 
+// Every public builder reads its options once, on entry, into a plain snapshot: each field, each output's and each
+// coin's fields, and the key record's `next`. Its checks, caps and assembly read only the snapshot, so the values that
+// pass a check are the values signed, whatever a getter answers later. A signer object and the `verify` callback stay
+// the caller's: each is read once from the options, and signerOf reads the signer's fields once.
+type ValueOut = { to: string; value: number };
+const outsOf = (outputs: ValueOut[] | undefined): ValueOut[] | undefined =>
+  outputs?.map((o) => { const { to, value } = o; return { to, value }; });
+// A `utxos` that is not an array is passed on as given, so it fails where it did before.
+const coinsOf = (utxos: Utxo[]): Utxo[] => !Array.isArray(utxos) ? utxos : utxos.map((u) => {
+  const { txid, vout, value, confirmations, coinbase } = u;
+  return { txid, vout, value, confirmations, coinbase };
+});
+const atOf = (p: BuildAt): BuildAt => { const { height, pqHeight } = p; return { height, pqHeight }; };
+const keyOf = (p: SignWith): SignWith => { const { priv, signer } = p; return { priv, signer } as SignWith; };
+
 /**
  * H2: the UTXO-VALUE-1-protected send. Selects by reported UTXO values, then VERIFIES the real value
  * of the selected inputs against the chain via `verify` (e.g. `verifyInputValues` from
@@ -16,17 +31,18 @@ import { type BuildResult, MAX_FEE_BACKSTOP, validateOuts, selectAndAssemble, ve
  * RPC-facing callers (wallet, cairn-sdk) should prefer this over the pure `buildSend`. From H a `fee` left out is a
  * node's default price of the transaction's shape (computedFee).
  */
-export async function buildSendVerified(p: { outputs: { to: string; value: number }[]; fee?: number; utxos: Utxo[]; verify: InputVerifier; maxFee?: number } & BuildAt & SignWith): Promise<BuildResult> {
-  const rules = rulesAt(p);
+export async function buildSendVerified(p: { outputs: ValueOut[]; fee?: number; utxos: Utxo[]; verify: InputVerifier; maxFee?: number } & BuildAt & SignWith): Promise<BuildResult> {
+  const { fee, maxFee, verify } = p, outputs = outsOf(p.outputs), utxos = coinsOf(p.utxos), at = atOf(p), key = keyOf(p);
+  const rules = rulesAt(at);
   if ("error" in rules) return { ok: false, error: rules.error };
-  if (!p.outputs?.length) return { ok: false, error: "at least one output required" };
-  for (const o of p.outputs) if (!(Number(o.value) > 0)) return { ok: false, error: "each send amount must be positive" };
-  const outs: TxOutput[] = p.outputs.map((o) => ({ value: Number(o.value), scriptPubkey: String(o.to) }));
-  const v = validateOuts(outs, p.fee, p.maxFee, rules.pq, rules.pq);
+  if (!outputs?.length) return { ok: false, error: "at least one output required" };
+  for (const o of outputs) if (!(Number(o.value) > 0)) return { ok: false, error: "each send amount must be positive" };
+  const outs: TxOutput[] = outputs.map((o) => ({ value: Number(o.value), scriptPubkey: String(o.to) }));
+  const v = validateOuts(outs, fee, maxFee, rules.pq, rules.pq);
   if (!v.ok) return v;
-  const so = signerOf(p);
+  const so = signerOf(key);
   if ("error" in so) return { ok: false, error: so.error };
-  return verifiedBuild(p, outs, v.sumOut, p.fee, { type: "None" }, 0, so, p.maxFee, rules.pq);
+  return verifiedBuild({ utxos, verify }, outs, v.sumOut, fee, { type: "None" }, 0, so, maxFee, rules.pq);
 }
 
 /**
@@ -37,13 +53,14 @@ export async function buildSendVerified(p: { outputs: { to: string; value: numbe
  * `maxFee` (optional) overrides the generous max-fee backstop: pass it only to deliberately
  * authorize a fee above the default cap (default: max(1 CSD, 10% of inputs)).
  */
-export function buildSend(p: { outputs: { to: string; value: number }[]; fee: number; utxos: Utxo[]; priv: string; maxFee?: number } & BuildAt): BuildResult {
-  const rules = rulesAt(p);
+export function buildSend(p: { outputs: ValueOut[]; fee: number; utxos: Utxo[]; priv: string; maxFee?: number } & BuildAt): BuildResult {
+  const { fee, maxFee } = p, outputs = outsOf(p.outputs), utxos = coinsOf(p.utxos), at = atOf(p), key = keyOf(p as SignWith);
+  const rules = rulesAt(at);
   if ("error" in rules) return { ok: false, error: rules.error };
-  if (!p.outputs?.length) return { ok: false, error: "at least one output required" };
-  for (const o of p.outputs) if (!(Number(o.value) > 0)) return { ok: false, error: "each send amount must be positive" };
-  const outs: TxOutput[] = p.outputs.map((o) => ({ value: Number(o.value), scriptPubkey: String(o.to) }));
-  return selectAndAssemble(p.utxos, outs, p.fee, { type: "None" }, p, p.maxFee, rules.pq);
+  if (!outputs?.length) return { ok: false, error: "at least one output required" };
+  for (const o of outputs) if (!(Number(o.value) > 0)) return { ok: false, error: "each send amount must be positive" };
+  const outs: TxOutput[] = outputs.map((o) => ({ value: Number(o.value), scriptPubkey: String(o.to) }));
+  return selectAndAssemble(utxos, outs, fee, { type: "None" }, key as { priv: string }, maxFee, rules.pq);
 }
 
 // Consensus fact F4: a Propose/Attest tx's value outputs are UNRESTRICTED: one tx can carry an
@@ -52,7 +69,7 @@ export function buildSend(p: { outputs: { to: string; value: number }[]; fee: nu
 // Propose whose same tx pays the treasury). `outputs` makes that shape first-class so consumers
 // stop re-implementing the validate→select→change→sign pipeline (and silently losing this
 // file's hardening, e.g. the feerate floor).
-const valueOuts = (outputs?: { to: string; value: number }[]): TxOutput[] | { error: string } => {
+const valueOuts = (outputs?: ValueOut[]): TxOutput[] | { error: string } => {
   const outs: TxOutput[] = [];
   for (const o of outputs ?? []) {
     if (!(Number(o.value) > 0)) return { error: "each value output must be positive" };
@@ -84,17 +101,18 @@ const keyTopicError = (domain: string): string | null =>
  *  The record builders take the caller's fee at every height: at least MIN_FEE_PROPOSE (MIN_FEE_ATTEST) below H, at
  *  least the rules' floor from H (csd-codec rulesFeeFloor). A `cairnx:v1` record pays the convention's minimum,
  *  cairnx-core CONVENTION_MIN_FEE_PROPOSE (CONVENTION_MIN_FEE_ATTEST), which these builders do not check. */
-export function buildPropose(p: { domain: string; payloadHash: string; uri: string; expiresEpoch: number; fee: number; utxos: Utxo[]; priv: string; outputs?: { to: string; value: number }[]; maxFee?: number } & BuildAt): BuildResult {
-  const keyErr = keyTopicError(p.domain);
+export function buildPropose(p: { domain: string; payloadHash: string; uri: string; expiresEpoch: number; fee: number; utxos: Utxo[]; priv: string; outputs?: ValueOut[]; maxFee?: number } & BuildAt): BuildResult {
+  const { domain, payloadHash, uri, expiresEpoch, fee, maxFee } = p, outputs = outsOf(p.outputs), utxos = coinsOf(p.utxos), at = atOf(p), key = keyOf(p as SignWith);
+  const keyErr = keyTopicError(domain);
   if (keyErr) return { ok: false, error: keyErr };
-  const rules = rulesAt(p);
+  const rules = rulesAt(at);
   if ("error" in rules) return { ok: false, error: rules.error };
-  if (!rules.pq && p.fee < MIN_FEE_PROPOSE) return { ok: false, error: `propose fee must be ≥ ${MIN_FEE_PROPOSE} (0.25 CSD)` };
-  const capErr = proposeCapError(p.domain, p.uri);
+  if (!rules.pq && fee < MIN_FEE_PROPOSE) return { ok: false, error: `propose fee must be ≥ ${MIN_FEE_PROPOSE} (0.25 CSD)` };
+  const capErr = proposeCapError(domain, uri);
   if (capErr) return { ok: false, error: capErr };
-  const outs = valueOuts(p.outputs);
+  const outs = valueOuts(outputs);
   if ("error" in outs) return { ok: false, error: outs.error };
-  return selectAndAssemble(p.utxos, outs, p.fee, { type: "Propose", domain: p.domain, payloadHash: p.payloadHash, uri: p.uri, expiresEpoch: p.expiresEpoch }, p, p.maxFee, rules.pq);
+  return selectAndAssemble(utxos, outs, fee, { type: "Propose", domain, payloadHash, uri, expiresEpoch }, key as { priv: string }, maxFee, rules.pq);
 }
 
 /**
@@ -105,21 +123,22 @@ export function buildPropose(p: { domain: string; payloadHash: string; uri: stri
  * honored as intent, and any larger implied burn (e.g. from an under-reporting RPC) is still caught
  * at the RPC-facing layers that compute change from verified values. Pass `maxFee` to tighten/raise.
  */
-export function buildAttest(p: { proposalId: string; score: number; confidence: number; fee: number; utxos: Utxo[]; priv: string; outputs?: { to: string; value: number }[]; maxFee?: number } & BuildAt): BuildResult {
-  const rules = rulesAt(p);
+export function buildAttest(p: { proposalId: string; score: number; confidence: number; fee: number; utxos: Utxo[]; priv: string; outputs?: ValueOut[]; maxFee?: number } & BuildAt): BuildResult {
+  const { proposalId, score, confidence, fee } = p, outputs = outsOf(p.outputs), utxos = coinsOf(p.utxos), at = atOf(p), key = keyOf(p as SignWith);
+  const rules = rulesAt(at);
   if ("error" in rules) return { ok: false, error: rules.error };
-  if (!rules.pq && p.fee < MIN_FEE_ATTEST) return { ok: false, error: `attest fee must be ≥ ${MIN_FEE_ATTEST} (0.05 CSD)` };
+  if (!rules.pq && fee < MIN_FEE_ATTEST) return { ok: false, error: `attest fee must be ≥ ${MIN_FEE_ATTEST} (0.05 CSD)` };
   // REJECT (don't silently `>>>0`-wrap) out-of-range score/confidence: a wrap changes the caller's
   // intent into different signed bytes (e.g. CairnX's CONF_TOKEN_FILL=1_000_000 marker must commit
   // exactly). The codec u32 guard would also catch it now, but failing here gives a clear field name.
-  if (!Number.isSafeInteger(p.score) || p.score < 0 || p.score > 0xffff_ffff) return { ok: false, error: `score ${p.score} out of u32 range` };
-  if (!Number.isSafeInteger(p.confidence) || p.confidence < 0 || p.confidence > 0xffff_ffff) return { ok: false, error: `confidence ${p.confidence} out of u32 range` };
-  const outs = valueOuts(p.outputs);
+  if (!Number.isSafeInteger(score) || score < 0 || score > 0xffff_ffff) return { ok: false, error: `score ${score} out of u32 range` };
+  if (!Number.isSafeInteger(confidence) || confidence < 0 || confidence > 0xffff_ffff) return { ok: false, error: `confidence ${confidence} out of u32 range` };
+  const outs = valueOuts(outputs);
   if ("error" in outs) return { ok: false, error: outs.error };
   // The attest weight is deliberate; default the cap to honor it (never block the user's own stake),
   // while still allowing an explicit override to tighten it.
-  const maxFee = p.maxFee !== undefined ? p.maxFee : Math.max(p.fee, MAX_FEE_BACKSTOP);
-  return selectAndAssemble(p.utxos, outs, p.fee, { type: "Attest", proposalId: p.proposalId, score: p.score, confidence: p.confidence }, p, maxFee, rules.pq);
+  const given = p.maxFee, maxFee = given !== undefined ? given : Math.max(fee, MAX_FEE_BACKSTOP);
+  return selectAndAssemble(utxos, outs, fee, { type: "Attest", proposalId, score, confidence }, key as { priv: string }, maxFee, rules.pq);
 }
 
 /**
@@ -131,15 +150,17 @@ export function buildAttest(p: { proposalId: string; score: number; confidence: 
  * as the pure `buildPropose`. RPC-facing callers (the cairn server-post + treasury paths) should prefer this.
  */
 export async function buildProposeVerified(p: ProposeArgs<number>): Promise<BuildResult> {
-  const keyErr = keyTopicError(p.domain);
+  const { domain, payloadHash, uri, expiresEpoch, fee, maxFee, verify } = p;
+  const s: ProposeArgs<number> = { domain, payloadHash, uri, expiresEpoch, fee, maxFee, verify, outputs: outsOf(p.outputs), utxos: coinsOf(p.utxos), ...atOf(p), ...keyOf(p) };
+  const keyErr = keyTopicError(s.domain);
   if (keyErr) return { ok: false, error: keyErr };
-  return proposeVerified(p, null);
+  return proposeVerified(s, null);
 }
 
-type ProposeArgs<Fee> = { domain: string; payloadHash: string; uri: string; expiresEpoch: number; fee: Fee; utxos: Utxo[]; verify: InputVerifier; outputs?: { to: string; value: number }[]; maxFee?: number } & BuildAt & SignWith;
+type ProposeArgs<Fee> = { domain: string; payloadHash: string; uri: string; expiresEpoch: number; fee: Fee; utxos: Utxo[]; verify: InputVerifier; outputs?: ValueOut[]; maxFee?: number } & BuildAt & SignWith;
 
 /** buildProposeVerified (`keyRecordsFrom` null: locktime 0); for a key record, K, written into the locktime, and from
- *  H a fee left undefined is computedFee's. `p` carries no locktime: callers spread their own objects into it. */
+ *  H a fee left undefined is computedFee's. `p` is a builder's plain snapshot, and carries no locktime. */
 async function proposeVerified(p: ProposeArgs<number | undefined>, keyRecordsFrom: number | null): Promise<BuildResult> {
   const computed = keyRecordsFrom !== null;
   const rules = rulesAt(p);
@@ -162,20 +183,21 @@ async function proposeVerified(p: ProposeArgs<number | undefined>, keyRecordsFro
  * still computed from the RPC-VERIFIED input total so a lying RPC can't burn the surplus. Optional `outputs`
  * ride in the SAME tx (atomic DvP). Same score/confidence + fee-floor checks as the pure `buildAttest`.
  */
-export async function buildAttestVerified(p: { proposalId: string; score: number; confidence: number; fee: number; utxos: Utxo[]; verify: InputVerifier; outputs?: { to: string; value: number }[]; maxFee?: number } & BuildAt & SignWith): Promise<BuildResult> {
-  const rules = rulesAt(p);
+export async function buildAttestVerified(p: { proposalId: string; score: number; confidence: number; fee: number; utxos: Utxo[]; verify: InputVerifier; outputs?: ValueOut[]; maxFee?: number } & BuildAt & SignWith): Promise<BuildResult> {
+  const { proposalId, score, confidence, fee, verify } = p, outputs = outsOf(p.outputs), utxos = coinsOf(p.utxos), at = atOf(p), key = keyOf(p);
+  const rules = rulesAt(at);
   if ("error" in rules) return { ok: false, error: rules.error };
-  if (!rules.pq && p.fee < MIN_FEE_ATTEST) return { ok: false, error: `attest fee must be ≥ ${MIN_FEE_ATTEST} (0.05 CSD)` };
-  if (!Number.isSafeInteger(p.score) || p.score < 0 || p.score > 0xffff_ffff) return { ok: false, error: `score ${p.score} out of u32 range` };
-  if (!Number.isSafeInteger(p.confidence) || p.confidence < 0 || p.confidence > 0xffff_ffff) return { ok: false, error: `confidence ${p.confidence} out of u32 range` };
-  const outs = valueOuts(p.outputs);
+  if (!rules.pq && fee < MIN_FEE_ATTEST) return { ok: false, error: `attest fee must be ≥ ${MIN_FEE_ATTEST} (0.05 CSD)` };
+  if (!Number.isSafeInteger(score) || score < 0 || score > 0xffff_ffff) return { ok: false, error: `score ${score} out of u32 range` };
+  if (!Number.isSafeInteger(confidence) || confidence < 0 || confidence > 0xffff_ffff) return { ok: false, error: `confidence ${confidence} out of u32 range` };
+  const outs = valueOuts(outputs);
   if ("error" in outs) return { ok: false, error: outs.error };
-  const maxFee = p.maxFee !== undefined ? p.maxFee : Math.max(p.fee, MAX_FEE_BACKSTOP);
-  const v = validateOuts(outs, p.fee, maxFee, rules.pq, false);
+  const given = p.maxFee, maxFee = given !== undefined ? given : Math.max(fee, MAX_FEE_BACKSTOP);
+  const v = validateOuts(outs, fee, maxFee, rules.pq, false);
   if (!v.ok) return v;
-  const so = signerOf(p);
+  const so = signerOf(key);
   if ("error" in so) return { ok: false, error: so.error };
-  return verifiedBuild(p, outs, v.sumOut, p.fee, { type: "Attest", proposalId: p.proposalId, score: p.score, confidence: p.confidence }, 0, so, maxFee, rules.pq);
+  return verifiedBuild({ utxos, verify }, outs, v.sumOut, fee, { type: "Attest", proposalId, score, confidence }, 0, so, maxFee, rules.pq);
 }
 
 /** The next block's height and K, the height key records count from (null while the node names none). */
@@ -234,21 +256,18 @@ export async function buildKeyRecordVerified(p: {
   pub32: string; expiresEpoch?: number; next: KeyRecordNext; pqHeight?: number | null;
   fee?: number; utxos: Utxo[]; verify: InputVerifier; maxFee?: number;
 } & SignWith): Promise<BuildResult> {
-  const timing = keyRecordTiming(p.next);
+  const { pub32, expiresEpoch: expiry, next, pqHeight, fee: given, maxFee, verify } = p, utxos = coinsOf(p.utxos), key = keyOf(p);
+  const timing = keyRecordTiming(next);
   if (!timing.ok) return timing;
-  const at: BuildAt = { height: timing.height, ...(p.pqHeight === undefined ? {} : { pqHeight: p.pqHeight }) };
+  const at: BuildAt = { height: timing.height, pqHeight };
   const rules = rulesAt(at);
   if ("error" in rules) return { ok: false, error: rules.error };
-  const expiresEpoch = p.expiresEpoch === undefined ? keyRecordExpiry(timing.height) : p.expiresEpoch;
+  const expiresEpoch = expiry === undefined ? keyRecordExpiry(timing.height) : expiry;
   const from = epochOf(timing.height);
   if (!Number.isSafeInteger(expiresEpoch) || expiresEpoch < from || expiresEpoch > KEY_RECORD_EXPIRY_MAX)
     return { ok: false, error: `key record expiry ${expiresEpoch} must be an integer from the next block's epoch ${from} to ${KEY_RECORD_EXPIRY_MAX}` };
   let payloadHash: string;
-  try { payloadHash = keyCommitment(p.pub32); } catch { return { ok: false, error: "key record: pub32 must be 0x and 64 lower-case hex digits" }; }
-  const fee = p.fee === undefined && !rules.pq ? MIN_FEE_PROPOSE : p.fee;
-  return proposeVerified({
-    domain: KEY_RECORD_DOMAIN, payloadHash, uri: KEY_RECORD_URI, expiresEpoch, fee, ...at,
-    utxos: p.utxos, verify: p.verify, ...(p.maxFee === undefined ? {} : { maxFee: p.maxFee }),
-    ...({ priv: p.priv, signer: p.signer } as SignWith),
-  }, timing.keyRecordsFrom);
+  try { payloadHash = keyCommitment(pub32); } catch { return { ok: false, error: "key record: pub32 must be 0x and 64 lower-case hex digits" }; }
+  const fee = given === undefined && !rules.pq ? MIN_FEE_PROPOSE : given;
+  return proposeVerified({ domain: KEY_RECORD_DOMAIN, payloadHash, uri: KEY_RECORD_URI, expiresEpoch, fee, ...at, utxos, verify, maxFee, ...key }, timing.keyRecordsFrom);
 }

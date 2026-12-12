@@ -1,7 +1,7 @@
 // @inversealtruism/csd-tx: builder + coin-selection conformance + adversarial guards.
 import { selectInputs, buildSend, buildSendVerified, buildPropose, buildAttest, buildProposeVerified, buildAttestVerified, buildKeyRecordVerified, curveSigner, keyRecordTiming, keyRecordExpiry, KEY_RECORD_EXPIRY_EPOCHS, signTx, txToNodeJson, type SignWith, type TxSigner, type Utxo } from "../src/index.js";
 import { txid, sighash, serialize, sha256d, hx, strippedTx, keyRecordCommitment, MIN_FEE_PROPOSE, KEY_RECORD_DOMAIN, KEY_RECORD_URI, type Tx } from "@inversealtruism/csd-codec";
-import { KEY_RECORD_BINDING_TX, KEY_RECORD_BINDING_TX_700, KEY_RECORD_KEY_A } from "@inversealtruism/csd-vectors";
+import { KEY_RECORD_BINDING_TX, KEY_RECORD_BINDING_TX_700, KEY_RECORD_KEY_A, KEY_RECORD_KEY_B } from "@inversealtruism/csd-vectors";
 import { addrFromPriv, parseScriptSig, verifyDigest } from "@inversealtruism/csd-crypto";
 import * as csdTx from "../src/index.js";
 
@@ -252,6 +252,21 @@ console.log("\nbuildPropose and buildProposeVerified refuse the key topic:");
   const otherVerified = await Promise.all(["csd.keys", "app:topic"].flatMap((d) => ats.map((at) => buildProposeVerified({ ...args(d), verify, ...at }))));
   ok("paired: the same Propose in csd.keys or app:topic signs at each of those heights, locktime 0",
     [...other, ...otherVerified].every((r) => r.ok === true && r.tx?.locktime === 0));
+  // The domain is read once: one that answers csd.keys and then csd.key is signed as csd.keys, and one that answers
+  // csd.key first is refused.
+  const turning = <T extends object>(base: T, first: string, later: string): T => {
+    let reads = 0;
+    return Object.defineProperty(base, "domain", { enumerable: true, get: () => (reads++ === 0 ? first : later) });
+  };
+  const turned = (first: string, later: string) => ats.flatMap((at) => [
+    buildPropose(turning({ ...args(""), ...at }, first, later)),
+    buildProposeVerified(turning({ ...args(""), verify, ...at }, first, later)),
+  ]);
+  const intoKey = await Promise.all(turned("csd.keys", KEY_RECORD_DOMAIN));
+  ok("a domain read as csd.keys and then csd.key: both sign csd.keys, locktime 0, with no H, below H and from H",
+    intoKey.every((r) => r.ok === true && r.tx?.app.type === "Propose" && r.tx.app.domain === "csd.keys" && r.tx.locktime === 0));
+  const fromKey = await Promise.all(turned(KEY_RECORD_DOMAIN, "csd.keys"));
+  ok("a domain read as csd.key and then csd.keys: refused by both, nothing signed", fromKey.every(refused));
 }
 
 // The key record of the node's post-quantum rule: from the frozen set's coin and key A, where K is 700, the builder
@@ -606,6 +621,60 @@ console.log("\nthe locktime of every builder's transaction:");
     keyTopicByPropose.tx === undefined && /built only by buildKeyRecordVerified/.test((keyTopicByPropose as { error?: string }).error ?? ""));
   ok("paired: buildKeyRecordVerified's record from the same coin is one", ME7 === addrFromPriv(b.oldPriv) &&
     keyRecordCommitment((await csdTx.buildKeyRecordVerified({ pub32: KEY_RECORD_KEY_A.pub32, next: { height: K7 + 1, keyRecordsFrom: K7 }, utxos: coins, verify, priv: b.oldPriv })).tx!, K7) === KEY_RECORD_KEY_A.commitment);
+}
+
+// Every builder reads its options once: options whose every field (and every field of an output, a coin and the next
+// block) answers one value on its first read and another after are signed as the first answers, byte for byte. The list
+// must name every exported build* function.
+console.log("\nevery builder reads its options once:");
+{
+  const b = KEY_RECORD_BINDING_TX, K7 = KEY_RECORD_BINDING_TX_700.keyRecordsFrom;
+  // `first`'s value on the first read of each field, `later`'s on every read after; arrays and objects in `first` drift
+  // the same way on their first read.
+  const drifting = (first: unknown, later: unknown): unknown => {
+    if (Array.isArray(first)) return first.map((x, i) => drifting(x, (later as unknown[])[i]));
+    if (first === null || typeof first !== "object") return first;
+    const o = {};
+    for (const k of Object.keys(first)) {
+      let reads = 0;
+      const f = drifting((first as Record<string, unknown>)[k], (later as Record<string, unknown>)[k]), l = (later as Record<string, unknown>)[k];
+      Object.defineProperty(o, k, { enumerable: true, get: () => (reads++ === 0 ? f : l) });
+    }
+    return o;
+  };
+  const coin = (n: number, value: number, confirmations: number) => ({ txid: "0x" + String(n).repeat(64), vout: n % 2, value, confirmations, coinbase: false });
+  const money = { utxos: [coin(7, 1_000_000_000, 6)], maxFee: 100_000_000, priv: b.oldPriv };
+  const moneyLater = { utxos: [coin(8, 300_000_000, 0)], maxFee: 1, priv: PRIV };
+  const verify = async () => ({ ok: true, total: 1_000_000_000 }), refuse = async () => ({ ok: false, total: 0 });
+  const pays = { outputs: [{ to: RCPT, value: 1_000 }] }, paysLater = { outputs: [{ to: ME, value: 2_000 }] };
+  const at = { height: 10, pqHeight: null }, atLater = { height: 1_000, pqHeight: 5 };
+  const record = { domain: "csd.keys", payloadHash: KEY_RECORD_KEY_A.commitment, uri: KEY_RECORD_URI, expiresEpoch: 10_000_000, fee: MIN_FEE_PROPOSE };
+  const recordLater = { domain: KEY_RECORD_DOMAIN, payloadHash: KEY_RECORD_KEY_B.commitment, uri: "app:other", expiresEpoch: 9_999, fee: MIN_FEE_PROPOSE + 1 };
+  const vote = { proposalId: "0x" + "cd".repeat(32), score: 1, confidence: 1, fee: 5_000_000 };
+  const voteLater = { proposalId: "0x" + "ce".repeat(32), score: 2, confidence: 2, fee: 6_000_000 };
+  const keyRec = { pub32: KEY_RECORD_KEY_A.pub32, expiresEpoch: keyRecordExpiry(K7 + 1), next: { height: K7 + 1, keyRecordsFrom: K7 }, pqHeight: null, fee: MIN_FEE_PROPOSE };
+  const keyRecLater = { pub32: KEY_RECORD_KEY_B.pub32, expiresEpoch: keyRecordExpiry(K7 + 1) + 1, next: { height: K7 + 41, keyRecordsFrom: K7 + 40 }, pqHeight: K7, fee: MIN_FEE_PROPOSE + 1 };
+  type Run = (p: never) => unknown;
+  const cases: Record<string, [Run, object, object]> = {
+    buildSend: [csdTx.buildSend, { ...pays, fee: 1_000, ...money, ...at }, { ...paysLater, fee: 2_000, ...moneyLater, ...atLater }],
+    buildSendVerified: [csdTx.buildSendVerified, { ...pays, fee: 1_000, ...money, verify, ...at }, { ...paysLater, fee: 2_000, ...moneyLater, verify: refuse, ...atLater }],
+    buildPropose: [csdTx.buildPropose, { ...record, ...pays, ...money, ...at }, { ...recordLater, ...paysLater, ...moneyLater, ...atLater }],
+    buildProposeVerified: [csdTx.buildProposeVerified, { ...record, ...pays, ...money, verify, ...at }, { ...recordLater, ...paysLater, ...moneyLater, verify: refuse, ...atLater }],
+    buildAttest: [csdTx.buildAttest, { ...vote, ...pays, ...money, ...at }, { ...voteLater, ...paysLater, ...moneyLater, ...atLater }],
+    buildAttestVerified: [csdTx.buildAttestVerified, { ...vote, ...pays, ...money, verify, ...at }, { ...voteLater, ...paysLater, ...moneyLater, verify: refuse, ...atLater }],
+    buildKeyRecordVerified: [csdTx.buildKeyRecordVerified, { ...keyRec, ...money, verify }, { ...keyRecLater, ...moneyLater, verify: refuse }],
+  };
+  const exported = Object.keys(csdTx).filter((n) => n.startsWith("build")).sort();
+  ok(`the cases name every exported builder (${exported.join(", ")})`, JSON.stringify(exported) === JSON.stringify(Object.keys(cases).sort()));
+  type Res = { ok: boolean; tx?: Tx; error?: string };
+  const bytes = (r: Res) => (r.ok && r.tx ? hx(serialize(r.tx)) : `refused: ${r.error}`);
+  for (const [name, [run, first, later]] of Object.entries(cases)) {
+    const plain = await (run(first as never) as Res | Promise<Res>);
+    let drifted: Res;
+    try { drifted = await (run(drifting(first, later) as never) as Res | Promise<Res>); } catch (e) { drifted = { ok: false, error: `threw ${String(e)}` }; }
+    ok(`${name}: options that answer otherwise after the first read sign the first answers (${bytes(drifted) === bytes(plain) ? "the same bytes" : bytes(drifted).slice(0, 100)})`,
+      plain.ok === true && bytes(drifted) === bytes(plain));
+  }
 }
 
 // signTx signs the transaction it is handed, locktime included: a caller's own whole transaction.

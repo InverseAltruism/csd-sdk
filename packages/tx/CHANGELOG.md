@@ -13,6 +13,11 @@
 - `buildPropose` and `buildProposeVerified` refuse a Propose in the key topic (`KEY_RECORD_DOMAIN`, `csd.key`) at
   every height, nothing signed: a record in the key topic is built only by `buildKeyRecordVerified`. Every other topic
   signs the same bytes as before.
+- Every `build*` function reads its options once, on entry, into a plain snapshot: each field, each output's `to`
+  and `value`, each coin's fields, `height`, `pqHeight` and the key record's `next`. Its checks, caps and assembly read
+  only the snapshot, so options whose getters answer otherwise after the first read are signed as the first answers
+  (a `domain` read as `csd.keys` and then `csd.key` signs `csd.keys`). A `signer` object and the `verify` callback are
+  read once from the options and stay the caller's.
 - `signTx`'s contract says that it signs the caller's whole transaction as given, its locktime included.
 - Pins `@inversealtruism/csd-codec` 0.1.23 and `@inversealtruism/csd-crypto` 0.1.26.
 
