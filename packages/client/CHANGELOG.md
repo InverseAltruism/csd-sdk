@@ -2,6 +2,12 @@
 
 Releases up to 0.1.23 are described in the repository's `CONSENSUS_CHANGES.md` and in the commit history.
 
+## 0.1.27 (unreleased)
+
+- `RpcSubmit.code`'s description lists `old_key`, the code a node sends for an old-form signature spending a coin of an
+  address bound to a new key, and says a node may send codes not listed, which a caller reads as a refusal without a
+  code. Documentation in the types only; no code change.
+
 ## 0.1.26 (unreleased)
 
 - Pins `@inversealtruism/csd-codec` 0.1.23. No csd-client source change.

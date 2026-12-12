@@ -71,9 +71,10 @@ export interface ScanOptions {
   // verifyInclusion is true. Wire it to an indexer raw-tx endpoint (deserialize), see header note.
   // A u64 past 2^53 (an expires_epoch) must arrive as an exact bigint, or the recompute fails the scan.
   // From H (pqHeight), with the flag on or off, each record's fee is proven with it: the record's raw tx and the source
-  // tx of every input, each recomputed to its txid (CONVENTION section 42); with the flag off, only for a record whose
-  // /tx height is its row's. A source it cannot give fails the scan. Without it, or when the two heights differ, a
-  // record from H carries no fee, and resolve() decides nothing on it (FeeUnknownError "absent").
+  // tx of every input, each recomputed to its txid (CONVENTION section 42). With the flag off the event takes the row's
+  // height, and a record from H whose /tx height is not its row's fails the scan, as a source it cannot give does,
+  // before anything of it is cached. Without rawTxAt a record from H carries no fee, and resolve() decides nothing on
+  // it (FeeUnknownError "absent").
   rawTxAt?: (txid: string) => Promise<Tx>;
   // Merkle proof fetch by txid: { block_height, pos, merkle[], merkle_root }. Defaults to the
   // indexer's /tx/:id/merkle-proof. Override for tests / a second source.
@@ -268,8 +269,12 @@ export class Scanner {
     let info: TxInfo = txAnswerOf(await this.getJson<TxAnswer>(`/tx/${txid}`));
     // When enabled, DON'T trust the indexer's decoded outputs, bind them to consensus.
     if (this.verifyInclusion) info = await verifyTx(this.proofSources(), txid, info.height, info.outputs);
-    // Off, the event takes the row's height (scan-events.ts), so a fee is read only when /tx places the transaction there.
-    else if (this.rawTxAt !== undefined && info.height === Number(height) && feeFromH(info.height, this.pqHeight)) info = { ...info, fee: await feeOfRaw(this.rawTxAt, txid) };
+    // Off, the event takes the row's height (scan-events.ts); from H its fee is read where /tx places the transaction,
+    // so two heights that differ fail the scan before it caches anything, and the next scan reads the record again.
+    else if (this.rawTxAt !== undefined && feeFromH(Number(height), this.pqHeight)) {
+      if (info.height !== Number(height)) throw new Error(`F4: tx ${txid}: its row is at ${String(height)} and /tx places it at ${info.height}, so its fee from H is not read`);
+      info = { ...info, fee: await feeOfRaw(this.rawTxAt, txid) };
+    }
     m?.answers.set(`tx:${key}`, info);
     return this.cached(key, info);
   }
@@ -326,6 +331,8 @@ export class Scanner {
    *  not applied, and one in an epoch past the proposal's expiry, compute-substrate src/state/app_state.rs). Null when
    *  the feed cannot serve the read or serves a row that breaks that (one at or below `k.upTo`, an id kept already, an
    *  unknown proposal, one whose transaction is not at the row's height and position): the scan then pulls in full.
+   *  From H, with `rawTxAt` given, a row whose transaction `/tx` places at another height fails the scan in `tx()`
+   *  instead (test/scan/scan-fee.test.ts).
    *  A row's feed coordinates page the feed and set where the next read starts; its transaction's place is its event's.
    *  When the two disagree a page can skip rows (test/scan/scan-incremental-fallback.test.ts). */
   private async pullNew(k: Kept, tip: Block, deep: Block | null, upTo: number): Promise<Kept | null> {
