@@ -1,6 +1,6 @@
 // @inversealtruism/csd-tx: builder + coin-selection conformance + adversarial guards.
-import { selectInputs, buildSend, buildSendVerified, buildPropose, buildAttest, buildProposeVerified, buildAttestVerified, buildKeyRecordVerified, curveSigner, keyRecordTiming, keyRecordExpiry, KEY_RECORD_EXPIRY_EPOCHS, signTx, txToNodeJson, type SignWith, type TxSigner, type Utxo } from "../src/index.js";
-import { txid, sighash, serialize, sha256d, hx, strippedTx, keyRecordCommitment, MIN_FEE_PROPOSE, KEY_RECORD_DOMAIN, KEY_RECORD_URI, type Tx } from "@inversealtruism/csd-codec";
+import { selectInputs, buildSend, buildSendVerified, buildPropose, buildAttest, buildProposeVerified, buildAttestVerified, buildKeyRecordVerified, curveSigner, keyRecordExpiry, KEY_RECORD_EXPIRY_EPOCHS, signTx, txToNodeJson, type SignWith, type TxSigner, type Utxo } from "../src/index.js";
+import { txid, sighash, serialize, sha256d, hx, strippedTx, keyRecordCommitment, MIN_FEE_PROPOSE, KEY_RECORD_DOMAIN, KEY_RECORD_URI, KEY_RECORDS_FROM, type Tx } from "@inversealtruism/csd-codec";
 import { KEY_RECORD_BINDING_TX, KEY_RECORD_BINDING_TX_700, KEY_RECORD_KEY_A, KEY_RECORD_KEY_B } from "@inversealtruism/csd-vectors";
 import { addrFromPriv, parseScriptSig, verifyDigest } from "@inversealtruism/csd-crypto";
 import * as csdTx from "../src/index.js";
@@ -347,7 +347,9 @@ console.log("\nbuildKeyRecordVerified:");
 
 console.log("\nkeyRecordTiming, the check a wallet that assembles its own record makes before signing:");
 {
+  // A build that names no K (null), as every build does until a release names one; the case of a named K follows.
   const K = 160_000;
+  const keyRecordTiming = (next: Parameters<typeof csdTx.keyRecordTiming>[0]) => csdTx.keyRecordTiming(next, null);
   const refuses = (next: unknown, re: RegExp) => { const t = keyRecordTiming(next as never); return t.ok === false && re.test(t.error); };
   ok("K unnamed (null): refused", refuses({ height: K, keyRecordsFrom: null }, /no height that key records count from is named/));
   ok("K at 0: refused, whatever the next height", refuses({ height: K, keyRecordsFrom: 0 }, /keyRecordsFrom is 0/) && refuses({ height: 0, keyRecordsFrom: 0 }, /keyRecordsFrom is 0/));
@@ -359,10 +361,42 @@ console.log("\nkeyRecordTiming, the check a wallet that assembles its own record
     keyRecordTiming({ height: K + 1, keyRecordsFrom: K }).ok && keyRecordTiming({ height: K + 500, keyRecordsFrom: K }).ok &&
     (keyRecordTiming({ height: 2, keyRecordsFrom: 1 }) as { keyRecordsFrom?: number }).keyRecordsFrom === 1);
   const b = KEY_RECORD_BINDING_TX;
-  const built = await buildKeyRecordVerified({ pub32: KEY_RECORD_KEY_A.pub32, expiresEpoch: b.tx.app.expiresEpoch, next: { height: K - 1, keyRecordsFrom: K },
+  const built = await buildKeyRecordVerified({ pub32: KEY_RECORD_KEY_A.pub32, expiresEpoch: b.tx.app.expiresEpoch, next: { height: K - 1, keyRecordsFrom: K }, keyRecordsFrom: null,
     utxos: [{ txid: b.coin.txid, vout: b.coin.vout, value: b.coin.value, confirmations: 6 }], priv: b.oldPriv, verify: async () => ({ ok: true, total: b.coin.value }) });
   const timing = keyRecordTiming({ height: K - 1, keyRecordsFrom: K });
   ok("the builder refuses with the check's own words", built.ok === false && timing.ok === false && built.error === timing.error);
+}
+
+console.log("\nkeyRecordTiming with K named by the build:");
+{
+  const b = KEY_RECORD_BINDING_TX, b7 = KEY_RECORD_BINDING_TX_700, K7 = b7.keyRecordsFrom;
+  const differs = /next\.keyRecordsFrom is (\d+) and this build counts key records from block 700: .* Nothing was signed\./;
+  const refused = (t: { ok: boolean; error?: string }, k: number) => t.ok === false && differs.exec(t.error ?? "")?.[1] === String(k);
+  ok("a node's K one below, one above or far from the build's: refused, each named",
+    [K7 - 1, K7 + 1, 160_000].every((k) => refused(csdTx.keyRecordTiming({ height: 200_000, keyRecordsFrom: k }, K7), k)));
+  ok("paired: the node's K equal to the build's passes with it", JSON.stringify(csdTx.keyRecordTiming({ height: K7 + 1, keyRecordsFrom: K7 }, K7)) ===
+    JSON.stringify({ ok: true, keyRecordsFrom: K7, height: K7 + 1 }));
+  ok("a node that names no K, or 0, is refused as before, whatever the build names",
+    /no height that key records count from is named/.test((csdTx.keyRecordTiming({ height: K7 + 1, keyRecordsFrom: null }, K7) as { error?: string }).error ?? "") &&
+    /keyRecordsFrom is 0, which no node names/.test((csdTx.keyRecordTiming({ height: K7 + 1, keyRecordsFrom: 0 }, K7) as { error?: string }).error ?? ""));
+  ok("a build's K that is not one (0, 2^32, 1.5): refused",
+    [0, 2 ** 32, 1.5].every((k) => /keyRecordsFrom must be a height from 1 to 2\^32 - 1 or null/.test((csdTx.keyRecordTiming({ height: K7 + 1, keyRecordsFrom: K7 }, k) as { error?: string }).error ?? "")));
+  const coin = { txid: b.coin.txid, vout: b.coin.vout, value: b.coin.value, confirmations: 6 };
+  let asked = 0;
+  const kr = (keyRecordsFrom: number | null, k: number) => buildKeyRecordVerified({ pub32: KEY_RECORD_KEY_A.pub32, expiresEpoch: b.tx.app.expiresEpoch,
+    next: { height: k + 1, keyRecordsFrom: k }, keyRecordsFrom, utxos: [coin], priv: b.oldPriv, verify: async () => { asked++; return { ok: true, total: b.coin.value }; } });
+  const other = await kr(K7, K7 + 1);
+  ok("buildKeyRecordVerified with the build's K 700 and the node's 701: refused with the check's words, no coin asked, nothing signed",
+    other.ok === false && other.tx === undefined && asked === 0 && refused(other, K7 + 1));
+  const same = await kr(K7, K7);
+  ok("paired: the build's K 700 and the node's 700 sign WHOLE_TX_700's 279 bytes", same.ok === true && !!same.tx && hx(serialize(same.tx)) === b7.bytes);
+  ok("paired: a build that names no K signs the node's 701 into the locktime", (await kr(null, K7 + 1)).tx?.locktime === K7 + 1);
+  // The call shape a wallet sends gives no K: the build's own, csd-codec KEY_RECORDS_FROM, is the one checked.
+  const own = KEY_RECORDS_FROM ?? K7;
+  ok(`no K given: the node's K equal to the build's builds, another is refused while the build names one (KEY_RECORDS_FROM ${KEY_RECORDS_FROM})`,
+    csdTx.keyRecordTiming({ height: own + 2, keyRecordsFrom: own + 1 }).ok === (KEY_RECORDS_FROM === null) &&
+    (await buildKeyRecordVerified({ pub32: KEY_RECORD_KEY_A.pub32, expiresEpoch: b.tx.app.expiresEpoch, next: { height: own + 1, keyRecordsFrom: own }, utxos: [coin], priv: b.oldPriv,
+      verify: async () => ({ ok: true, total: b.coin.value }) })).ok === true);
 }
 
 // Every builder signs through a TxSigner. The curve signer of `priv` is the default, and its bytes are the ones the

@@ -1,5 +1,5 @@
 // The public builders: their arguments checked, then the pure or the Verified path of assemble.ts.
-import { type TxOutput, isWellFormedUtf16, MAX_DOMAIN_BYTES, MAX_URI_BYTES, MIN_FEE_PROPOSE, MIN_FEE_ATTEST, KEY_RECORD_DOMAIN, KEY_RECORD_URI, KEY_RECORD_EXPIRY_MAX, epochOf, isHeight, isKeyRecordsFrom } from "@inversealtruism/csd-codec";
+import { type TxOutput, isWellFormedUtf16, MAX_DOMAIN_BYTES, MAX_URI_BYTES, MIN_FEE_PROPOSE, MIN_FEE_ATTEST, KEY_RECORD_DOMAIN, KEY_RECORD_URI, KEY_RECORD_EXPIRY_MAX, epochOf, isHeight, isKeyRecordsFrom, KEY_RECORDS_FROM } from "@inversealtruism/csd-codec";
 import { keyCommitment } from "@inversealtruism/csd-crypto";
 import { type BuildAt, rulesAt } from "./at.js";
 import { type Utxo, type InputVerifier } from "./select.js";
@@ -209,9 +209,10 @@ export interface KeyRecordNext { height: number; keyRecordsFrom: number | null }
  * K: one signed while the next block is K can still be mined in a competing block below K, where it binds nobody and
  * its transaction can bind nobody later. A named K is above 0: the node's /rules gives null while K is unnamed, so a 0
  * is a null read as a number. buildKeyRecordVerified makes this check before it selects a coin; a caller that
- * assembles and signs a key record itself makes it before signing.
+ * assembles and signs a key record itself makes it before signing. `keyRecordsFrom` is K as this build names it
+ * (csd-codec KEY_RECORDS_FROM when omitted); named, a next.keyRecordsFrom that differs from it is refused.
  */
-export function keyRecordTiming(next: KeyRecordNext): { ok: true; keyRecordsFrom: number; height: number } | { ok: false; error: string } {
+export function keyRecordTiming(next: KeyRecordNext, keyRecordsFrom: number | null = KEY_RECORDS_FROM): { ok: true; keyRecordsFrom: number; height: number } | { ok: false; error: string } {
   // Each field is read once: the values checked are the values returned and signed, whatever a getter answers later.
   const height = next?.height, k = next?.keyRecordsFrom;
   if (!next || !isHeight(height) || !(k === null || isHeight(k)))
@@ -220,6 +221,10 @@ export function keyRecordTiming(next: KeyRecordNext): { ok: true; keyRecordsFrom
     return { ok: false, error: "next.keyRecordsFrom is 0, which no node names (an unnamed height reads as null): a record made now may bind nothing. Nothing was signed." };
   if (k === null)
     return { ok: false, error: "no height that key records count from is named, so a record made now may bind nothing. Nothing was signed." };
+  if (!isKeyRecordsFrom(keyRecordsFrom))
+    return { ok: false, error: `key record: keyRecordsFrom must be a height from 1 to 2^32 - 1 or null, not ${String(keyRecordsFrom)}. Nothing was signed.` };
+  if (keyRecordsFrom !== null && k !== keyRecordsFrom)
+    return { ok: false, error: `next.keyRecordsFrom is ${k} and this build counts key records from block ${keyRecordsFrom}: a record carries only the height this build names. Nothing was signed.` };
   if (!isKeyRecordsFrom(k))
     return { ok: false, error: `next.keyRecordsFrom ${k} does not fit a transaction's 32-bit locktime, which a key record carries it in. Nothing was signed.` };
   if (height <= k)
@@ -244,7 +249,8 @@ export function keyRecordExpiry(nextHeight: number): number {
  * KEY_RECORD_URI and whose payload_hash is csd-crypto keyCommitment(pub32), with no output but the change to the
  * signer's address. Its author is the owner of the coin input 0 spends, so every selected coin must be the signer's:
  * `priv`'s curve address, or `signer.addr`, whose key signs it in whichever form the next block takes from that address.
- * Signs nothing unless keyRecordTiming(next) passes. Its transaction carries next.keyRecordsFrom (K) in its locktime,
+ * Signs nothing unless keyRecordTiming(next, keyRecordsFrom) passes (`keyRecordsFrom`: K as this build names it,
+ * csd-codec KEY_RECORDS_FROM when omitted). Its transaction carries next.keyRecordsFrom (K) in its locktime,
  * which makes it a key record (csd-codec keyRecordCommitment); every other builder writes 0 there. The rules are those of the block at `next.height` (BuildAt, with
  * `pqHeight`). `fee` defaults to MIN_FEE_PROPOSE, the fee of any Propose, below the fork height, and from it to a node's
  * default price for the record's own bytes (computedFee). `expiresEpoch` defaults to
@@ -253,11 +259,11 @@ export function keyRecordExpiry(nextHeight: number): number {
  * binds nothing).
  */
 export async function buildKeyRecordVerified(p: {
-  pub32: string; expiresEpoch?: number; next: KeyRecordNext; pqHeight?: number | null;
+  pub32: string; expiresEpoch?: number; next: KeyRecordNext; pqHeight?: number | null; keyRecordsFrom?: number | null;
   fee?: number; utxos: Utxo[]; verify: InputVerifier; maxFee?: number;
 } & SignWith): Promise<BuildResult> {
-  const { pub32, expiresEpoch: expiry, next, pqHeight, fee: given, maxFee, verify } = p, utxos = coinsOf(p.utxos), key = keyOf(p);
-  const timing = keyRecordTiming(next);
+  const { pub32, expiresEpoch: expiry, next, pqHeight, keyRecordsFrom, fee: given, maxFee, verify } = p, utxos = coinsOf(p.utxos), key = keyOf(p);
+  const timing = keyRecordTiming(next, keyRecordsFrom);
   if (!timing.ok) return timing;
   const at: BuildAt = { height: timing.height, pqHeight };
   const rules = rulesAt(at);
