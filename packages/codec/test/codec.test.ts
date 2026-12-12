@@ -15,11 +15,12 @@ import {
   rulesFeeFloor, nodeFeeFloor, DEFAULT_MIN_FEE_TX, DEFAULT_MIN_FEE_PER_BYTE,
   MAX_TX_BYTES, MAX_TX_INPUTS, MAX_TX_OUTPUTS, MAX_DOMAIN_BYTES, MAX_URI_BYTES, MAX_BLOCK_BYTES, MAX_BLOCK_BYTES_PQ,
   MAX_BLOCK_BYTES_WITHOUT_SIGNATURES_PQ, deserializeBlock, blockBytesWithoutSignatures, concatBytes, rustTrim, isBytes, isBytesOf, isNewSigArea,
+  isKeyRecordsFrom, keyRecordCommitment, keyRecordShapeCommitment,
 } from "../src/index.js";
 import { Buffer } from "node:buffer";
 import { runInNewContext } from "node:vm";
 import { sha256 } from "@noble/hashes/sha256";
-import { GOLDEN_HEADER, GOLDEN_TX, GOLDEN_POW, GOLDEN_GENESIS, TX_VECTORS, HEADER_VECTORS, LIVE_BLOCKS, KEY_RECORD_FIXED, KEY_RECORD_BINDING_TX, KEY_RECORD_KEYS, KEY_RECORD_NEW_FORM_SIG, SIG_TREE_RFC9162, PQ_BLOCK_PARAMS } from "@inversealtruism/csd-vectors";
+import { GOLDEN_HEADER, GOLDEN_TX, GOLDEN_POW, GOLDEN_GENESIS, TX_VECTORS, HEADER_VECTORS, LIVE_BLOCKS, KEY_RECORD_FIXED, KEY_RECORD_BINDING_TX, KEY_RECORD_BINDING_TX_700, KEY_RECORD_KEYS, KEY_RECORD_NEW_FORM_SIG, SIG_TREE_RFC9162, PQ_BLOCK_PARAMS } from "@inversealtruism/csd-vectors";
 
 let pass = 0, fail = 0;
 const eq = (n: string, a: unknown, b: unknown) => {
@@ -264,6 +265,26 @@ eq("epochOf(V29 = 88,000) floors to 2,933", epochOf(88_000), 2_933);
   ok("each frozen 84-byte record is the binding transaction's payload with that key's commitment", KEY_RECORD_KEYS.every((k) => {
     const bytes = serialize({ ...b.tx, app: { ...b.tx.app, payloadHash: k.commitment } });
     return hb(k.record).length === 84 && hx(bytes.subarray(bytes.length - 84)) === k.record;
+  }));
+}
+
+// A key record carries K in its transaction's locktime: section 3 where K is 700 (the node's maintainer's WHOLE_TX_700).
+{
+  const ok = (n: string, c: boolean) => eq(n, c, true);
+  const b = KEY_RECORD_BINDING_TX, b7 = KEY_RECORD_BINDING_TX_700, A = KEY_RECORD_KEYS[0]!.commitment;
+  ok("section 3 where K is 700: its 279 bytes, stripped bytes, txid and digest", hx(serialize(b7.tx)) === b7.bytes && hb(b7.bytes).length === 279 &&
+    hx(serialize(strippedTx(b7.tx))) === b7.strippedBytes && txid(b7.tx) === b7.txid && sighash(b7.tx) === b7.sighash && b7.tx.locktime === 700);
+  const s0 = hb(b.strippedBytes), s7 = hb(b7.strippedBytes);
+  ok("its stripped bytes differ from section 3's in bytes 92 and 93 alone: 700 is bc 02 00 00",
+    s0.length === 180 && s7.length === 180 && [...s7].flatMap((x, i) => (x === s0[i] ? [] : [i])).join() === "92,93" && hx(s7.subarray(92, 96)) === "0xbc020000");
+  ok("it is a key record of key A where K is 700, and at no other K", keyRecordCommitment(b7.tx, 700) === A &&
+    [1, 699, 701, 2 ** 32 - 1].every((k) => keyRecordCommitment(b7.tx, k) === null) && keyRecordCommitment(b7.tx, null) === null);
+  ok("the frozen section 3, locktime 0, is a key record at no K, and has a key record's payload",
+    [1, 700, 2 ** 32 - 1, null].every((k) => keyRecordCommitment(b.tx, k) === null) && keyRecordShapeCommitment(b.tx.app) === A);
+  ok("isKeyRecordsFrom: null or a height from 1 to 2^32 - 1", [null, 1, 700, 2 ** 32 - 1].every(isKeyRecordsFrom) &&
+    ![0, -1, 2 ** 32, 700.5, undefined, "700", 700n].some(isKeyRecordsFrom));
+  ok("keyRecordCommitment throws a RangeError on a K isKeyRecordsFrom refuses", [0, 2 ** 32, -1, 700.5, undefined].every((k) => {
+    try { keyRecordCommitment(b7.tx, k as number); return false; } catch (e) { return e instanceof RangeError; }
   }));
 }
 

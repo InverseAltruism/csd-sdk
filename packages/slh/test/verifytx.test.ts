@@ -10,6 +10,7 @@ import {
   SCRIPTSIG_NEW_BYTES, deserialize, hb, hexToBytes, hx, serialize, sighash, type App, type Tx,
 } from "@inversealtruism/csd-codec";
 import { addrFromPriv, buildScriptSig, hash160, keyCommitment, newAddress, signDigest } from "@inversealtruism/csd-crypto";
+import { KEY_RECORD_BINDING_TX, KEY_RECORD_BINDING_TX_700 } from "@inversealtruism/csd-vectors";
 import {
   TX_REFUSALS, newSigArea, sameSigArea, signTxDigest, slhKeygen, verifyTx, type SpentCoin, type TxRefusal, type TxVerdict,
 } from "../src/index.js";
@@ -34,8 +35,10 @@ const A = addrFromPriv(PRIV_A), B = addrFromPriv(PRIV_B), N1 = newAddress(hx(K1.
 const C1 = keyCommitment(hx(K1.publicKey)), C2 = keyCommitment(hx(K2.publicKey));
 const PAYEE = "0x" + "77".repeat(20);
 const NONE: App = { type: "None" };
-const BEFORE = { height: 1_000, pqHeight: null }, BELOW_H = { height: 999, pqHeight: 1_000 }, FROM_H = { height: 1_000, pqHeight: 1_000 };
-type At = { height: number; pqHeight: number | null };
+// K, the height key records count from, is 1,000 wherever H is named (a key record carries it in its locktime).
+const BEFORE = { height: 1_000, pqHeight: null, keyRecordsFrom: null }, BELOW_H = { height: 999, pqHeight: 1_000, keyRecordsFrom: 1_000 };
+const FROM_H = { height: 1_000, pqHeight: 1_000, keyRecordsFrom: 1_000 };
+type At = { height: number; pqHeight: number | null; keyRecordsFrom: number | null };
 
 const txOf = (nIn: number, outs: bigint[], app: App = NONE, version = 1): Tx => ({
   version,
@@ -109,8 +112,18 @@ console.log("key records on both sides of H:");
   const record = (expiresEpoch: number | bigint = 40) => propose({ domain: KEY_RECORD_DOMAIN, uri: KEY_RECORD_URI, payloadHash: C1, expiresEpoch });
   const before = signedOld(txOf(1, [1_000_000_000n - BigInt(MIN_FEE_PROPOSE)], record()), PRIV_A);
   expect("before H, an address's key record in the old form paying MIN_FEE_PROPOSE", run(wire(before), BEFORE, [coin(A, 1_000_000_000n)]), BigInt(MIN_FEE_PROPOSE));
-  const from = signedOld(txOf(1, [90_000n], record()), PRIV_B);
-  expect("from H, an unbound address's first key record in the old form paying MIN_FEE_TX", run(wire(from), FROM_H, [coin(B, 100_000n)]), 10_000n);
+  const withK = (locktime: number): Tx => ({ ...txOf(1, [90_000n], record()), locktime });
+  const from = signedOld(withK(FROM_H.keyRecordsFrom), PRIV_B);
+  expect("from H, an unbound address's first key record (locktime K) in the old form paying MIN_FEE_TX", run(wire(from), FROM_H, [coin(B, 100_000n)]), 10_000n);
+  for (const locktime of [0, FROM_H.keyRecordsFrom - 1, FROM_H.keyRecordsFrom + 1, 2 ** 32 - 1])
+    expect(`from H, the same record with locktime ${locktime}, not K`, run(wire(signedOld(withK(locktime), PRIV_B)), FROM_H, [coin(B, 100_000n)]), "key-topic-not-key-record");
+  expect("before H, the same record with locktime 0 is an ordinary record", run(wire(signedOld(withK(0), PRIV_B)), { ...BELOW_H, height: 999 }, [coin(B, 1_000_000_000n)]), 999_910_000n);
+  // Section 3 where K is 700 and H 1,000, at 1,005: the node's maintainer's WHOLE_TX_700 is admitted, the frozen
+  // locktime-0 body refused.
+  const at1005 = { height: 1_005, pqHeight: 1_000, keyRecordsFrom: KEY_RECORD_BINDING_TX_700.keyRecordsFrom };
+  const s3coin = [coin(KEY_RECORD_BINDING_TX.author, BigInt(KEY_RECORD_BINDING_TX.coin.value))];
+  expect("from H, section 3 with locktime 700 where K is 700", run(deserialize(hb(KEY_RECORD_BINDING_TX_700.bytes)), at1005, s3coin), BigInt(KEY_RECORD_BINDING_TX_700.fee));
+  expect("from H, the frozen section 3 (locktime 0) where K is 700", run(deserialize(hb(KEY_RECORD_BINDING_TX.bytes)), at1005, s3coin), "key-topic-not-key-record");
   const other = signedOld(txOf(1, [1_000_000_000n - BigInt(MIN_FEE_PROPOSE)], propose({ domain: KEY_RECORD_DOMAIN, uri: "slh-dsa-sha2-128" })), PRIV_A);
   expect("before H, another text in the key topic is an ordinary record", run(wire(other), BEFORE, [coin(A, 1_000_000_000n)]), BigInt(MIN_FEE_PROPOSE));
   expect("from H, the same record", run(wire(other), FROM_H, [coin(A, 1_000_000_000n)]), "key-topic-not-key-record");
@@ -366,8 +379,13 @@ console.log("a call no node is asked: refused with a throw");
     ["a value as a number", () => run(t, FROM_H, [{ ...c[0]!, value: 100_000 as unknown as bigint }])],
     ["a value past 2^64 - 1", () => run(t, FROM_H, [coin(A, 2n ** 64n)])],
     ["a coin height of -1", () => run(t, FROM_H, [coin(A, 100_000n, { height: -1 })])],
-    ["an H of 0", () => verifyTx(t, { height: 5, pqHeight: 0, coins: c, keys: new Map() })],
-    ["a fractional height", () => verifyTx(t, { height: 1.5, pqHeight: null, coins: c, keys: new Map() })],
+    ["an H of 0", () => verifyTx(t, { height: 5, pqHeight: 0, keyRecordsFrom: null, coins: c, keys: new Map() })],
+    ["a fractional height", () => verifyTx(t, { height: 1.5, pqHeight: null, keyRecordsFrom: null, coins: c, keys: new Map() })],
+    ["a named H with K null", () => run(t, { ...FROM_H, keyRecordsFrom: null }, c)],
+    ["a K of 0", () => run(t, { ...BEFORE, keyRecordsFrom: 0 }, c)],
+    ["a K above H", () => run(t, { ...FROM_H, keyRecordsFrom: FROM_H.pqHeight + 1 }, c)],
+    ["a K past 2^32 - 1", () => run(t, { height: 2 ** 32, pqHeight: 2 ** 32, keyRecordsFrom: 2 ** 32 }, c)],
+    ["no K given", () => verifyTx(t, { height: 5, pqHeight: null, coins: c, keys: new Map() } as never)],
     ["keys that are no map", () => verifyTx(t, { ...FROM_H, coins: c, keys: {} as ReadonlyMap<string, string> })],
     ["from H, a commitment in upper case for the address read", () => run(t, FROM_H, c, new Map([[A, C1.toUpperCase().replace("0X", "0x")]]))],
     ["a signature area that is not hex", () => run({ ...t, inputs: [{ ...t.inputs[0]!, scriptSig: "0xzz" }] }, FROM_H, c)],

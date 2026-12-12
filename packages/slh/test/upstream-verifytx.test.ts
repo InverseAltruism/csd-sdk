@@ -19,7 +19,7 @@ const ok = (n: string, c: boolean) => { c ? pass++ : fail++; console.log(`  ${c 
 const show = (v: TxVerdict) => (v.ok ? `admitted, fee ${v.fee}` : v.code);
 const lines = (f: string) => readFileSync(join(dir, f), "utf8").split("\n").filter((l) => l !== "" && !l.startsWith("#"));
 const fields = (f: string) => new Map(lines(f).map((l) => { const i = l.indexOf(" "); return [l.slice(0, i), l.slice(i + 1)] as const; }));
-const FROM_H = { height: 1_000, pqHeight: 1_000 }, BEFORE = { height: 1_000, pqHeight: null };
+const FROM_H = { height: 1_000, pqHeight: 1_000, keyRecordsFrom: 1_000 }, BEFORE = { height: 1_000, pqHeight: null, keyRecordsFrom: null };
 const coin = (address: string, value: bigint): SpentCoin => ({ address, value, coinbase: false, height: 1 });
 const outSum = (tx: Tx) => tx.outputs.reduce((s, o) => s + BigInt(o.value), 0n);
 const floorOf = (tx: Tx) => { const n = BigInt(serialize(tx).length); return n > BigInt(MIN_FEE_TX) ? n : BigInt(MIN_FEE_TX); };

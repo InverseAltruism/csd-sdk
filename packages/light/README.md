@@ -67,16 +67,20 @@ through that root the verified header fixes every signature of the block; any ot
 
 ## Key records
 
-`keyRecordCommitment(tx)` is the commitment a transaction names when its payload is exactly a key record of the node's
-post-quantum rule (a Propose in `csd.key` whose text is exactly `slh-dsa-sha2-128s` and whose expiry fits 32 bits), else
-null. `applyKeyRecords(state, entries, rules)` folds mined transactions, each at its position (height and place in the
-block) and with its author (csd-crypto `recordAuthor`), into the commitment each address is bound to: from the height
-`keyRecordsFrom` the first record of an address binds it, from the fork height `pqHeight` a record replaces the one
+`keyRecordCommitment(tx, keyRecordsFrom)` is the commitment a transaction names when it is exactly a key record of the
+node's post-quantum rule where key records count from `keyRecordsFrom` (K): its locktime is K, and its payload is a
+Propose in `csd.key` whose text is exactly `slh-dsa-sha2-128s` and whose expiry fits 32 bits; else null, and null for
+every transaction while K is null. It throws on a K no node names (0, or past 2^32 - 1, which no locktime holds).
+`keyRecordShapeCommitment(app)` reads the payload alone; it says nothing about whether its transaction binds anybody.
+Both are csd-codec's, re-exported. `applyKeyRecords(state, entries, rules)` folds mined transactions, each at its position (height and place in the
+block) and with its author (csd-crypto `recordAuthor`), into the commitment each address is bound to, counting only key
+records with `keyRecordsFrom` in their locktime: from the height `keyRecordsFrom` the first record of an address binds it, from the fork height `pqHeight` a record replaces the one
 before, and while `pqHeight` is null the first record from `keyRecordsFrom` binds for good, as the node gathers them.
 While `keyRecordsFrom` is null no record counts. A key record counts at its first appearance in the chain: an entry
 whose txid the fold has met before, at any height, binds nothing. The state (`emptyKeyRecordState()` to begin)
-carries the bindings, `seen` (the txid of every key record folded, below `keyRecordsFrom` and those that bound nothing
-included) and the position of the last transaction folded, so a fold can go on block by block; a caller that saves
+carries the bindings, `seen` (the txid of every transaction folded whose payload has a key record's shape, whatever its
+locktime, below `keyRecordsFrom` and those that bound nothing included, so a state folded while K was null carries on
+once K is named) and the position of the last transaction folded, so a fold can go on block by block; a caller that saves
 the state saves `seen` with it. The answer is the node's only when the fold starts from `emptyKeyRecordState()` and
 is fed every key record of the addresses it folds from the first block on: a fold started at `keyRecordsFrom` or from
 a page in the middle of the chain cannot tell a first appearance from a later one. When a block is undone, the fold
@@ -85,7 +89,7 @@ a record's payload and not its bytes must give it, since two records with the sa
 a key record with no inputs and no txid is refused. An optional fourth argument, `onBind(entry, binding)`, is called
 for each entry that sets its author's binding, so a reader that shows which records bound folds a run in one call;
 each call copies the state, so a run folded one entry per call costs the square of its length. It is the reader's account, not the node's, and it refuses rules
-a node build cannot have (K at 0, K
+a node build cannot have (K at 0 or past 2^32 - 1, K
 above H, or H named without K), entries that do not come strictly after the one before (or after the state's last
 position), an author or state key that is not an address as the node writes it, a txid that is not one as the node
 writes it, and a state without the seen set or with a binding whose record is not in it.

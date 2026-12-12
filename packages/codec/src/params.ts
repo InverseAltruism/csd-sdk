@@ -70,7 +70,7 @@ export const MAX_U128 = (1n << 128n) - 1n;
  *  value over any server's when it is set. */
 export const PQ_HEIGHT: number | null = null;
 /** K, the height key records count from (the node's KEY_RECORDS_FROM_HEIGHT), null until the release that names it.
- *  Named, it is above 0 and at most H. */
+ *  Named, it is above 0, at most H and at most 2^32 - 1: a key record's transaction carries it in its locktime. */
 export const KEY_RECORDS_FROM: number | null = null;
 
 /** SLH-DSA-SHA2-128s (FIPS 205), the one new signature: public key and signature lengths. */
@@ -100,7 +100,8 @@ export const SCRIPTSIG_SAME_BYTES = 1;
 export const isNewSigArea = (area: Uint8Array): boolean =>
   isBytesOf(area, SCRIPTSIG_NEW_BYTES) && area[0] === SCRIPTSIG_NEW_TAG;
 /** A key record: a Propose in this domain whose uri is exactly KEY_RECORD_URI, whose expiry fits 32 bits and whose
- *  payload_hash is the key's commitment, taggedHash(KEY_COMMIT_TAG, 0x01 || pub32). */
+ *  payload_hash is the key's commitment, taggedHash(KEY_COMMIT_TAG, 0x01 || pub32), in a transaction whose locktime
+ *  is K (keyRecordCommitment). */
 export const KEY_RECORD_DOMAIN = "csd.key";
 export const KEY_RECORD_URI = "slh-dsa-sha2-128s";
 export const KEY_RECORD_EXPIRY_MAX = 0xffff_ffff;
@@ -145,6 +146,9 @@ export const isHeight = (n: unknown): n is number => typeof n === "number" && Nu
 /** H as a node build can have it: null while unnamed, else a height above 0 (K is above 0 and at most H, so a 0 is an
  *  unnamed H read as a number). */
 export const isPqHeight = (h: unknown): h is number | null => h === null || (isHeight(h) && h > 0);
+/** K as a node build can have it: null while unnamed, else a height from 1 to 2^32 - 1, since a key record's
+ *  transaction carries K in its 32-bit locktime (a 0 is an unnamed K read as a number). */
+export const isKeyRecordsFrom = (k: unknown): k is number | null => k === null || (isHeight(k) && k > 0 && k <= 0xffff_ffff);
 
 /** block_reward(height): INITIAL_REWARD halved every HALVING_INTERVAL, 0 after MAX_HALVINGS. */
 export function blockReward(height: number): number {

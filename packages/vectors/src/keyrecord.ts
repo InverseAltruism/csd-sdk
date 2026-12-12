@@ -50,8 +50,10 @@ export const KEY_RECORD_KEY_B: KeyRecordKeyVector = {
 
 export const KEY_RECORD_KEYS: readonly KeyRecordKeyVector[] = [KEY_RECORD_KEY_A, KEY_RECORD_KEY_B];
 
-/** Section 3: an old address binds itself to key A before the height. One input signed in the 99-byte form (an
- *  invented coin of 1 CSD), one output of change, so the fee is 0.25 CSD. */
+/** Section 3 as frozen on 2026-12-04, the binding transaction of a network where key records count from block 0: its
+ *  locktime is 0, so where K is named (above 0) it is no key record. An old address binds itself to key A before the
+ *  height. One input signed in the 99-byte form (an invented coin of 1 CSD), one output of change, so the fee is
+ *  0.25 CSD. KEY_RECORD_BINDING_TX_700 is the same record where K is 700. */
 export const KEY_RECORD_BINDING_TX = {
   oldPriv: "0x" + "00".repeat(31) + "01",
   oldPub33: "0x0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798",
@@ -86,6 +88,31 @@ export const KEY_RECORD_BINDING_TX = {
   scriptSig: "0x40278d0bb62a4361edb7ca8b02e5de07dfc7c43489bba6cab8a8a2c1cbf244ecf51ed17a9a895f803b564c1cd3b0e54d91a59e19a72b62fa2cbd9680ffbdeb3dcc210279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798",
   /** The whole transaction, 279 bytes. */
   bytes: "0x010000000100000000000000111111111111111111111111111111111111111111111111111111111111111100000000630000000000000040278d0bb62a4361edb7ca8b02e5de07dfc7c43489bba6cab8a8a2c1cbf244ecf51ed17a9a895f803b564c1cd3b0e54d91a59e19a72b62fa2cbd9680ffbdeb3dcc210279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f817980100000000000000c068780400000000751e76e8199196d454941c45d1b3a323f1433bd6000000000100000007000000000000006373642e6b65791dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda1100000000000000736c682d6473612d736861322d313238738096980000000000",
+} as const;
+
+/** Section 3 where key records count from block 700 (the node's maintainer's vector of 2026-12-09, his
+ *  WHOLE_TX_700): the same body with 700 in its locktime, which a key record carries where K is 700. Its stripped
+ *  bytes differ from section 3's in bytes 92 and 93 alone (700 is bc 02 00 00). */
+export const KEY_RECORD_BINDING_TX_700 = {
+  keyRecordsFrom: 700,
+  oldPriv: KEY_RECORD_BINDING_TX.oldPriv,
+  author: KEY_RECORD_BINDING_TX.author,
+  coin: KEY_RECORD_BINDING_TX.coin,
+  fee: KEY_RECORD_BINDING_TX.fee,
+  tx: {
+    ...KEY_RECORD_BINDING_TX.tx,
+    inputs: [{
+      prevTxid: "0x" + "11".repeat(32), vout: 0,
+      scriptSig: "0x4042c86fbc75f233f1ddc6c20ac16aa22df257f32a4b7a7ec1714b72579e972f73232f86e5002c99db8c2c8813818760c1c30d264eac1430a562d78b42e11381b6210279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798",
+    }],
+    locktime: 700,
+  } satisfies VTx,
+  strippedBytes: "0x01000000010000000000000011111111111111111111111111111111111111111111111111111111111111110000000000000000000000000100000000000000c068780400000000751e76e8199196d454941c45d1b3a323f1433bd6bc0200000100000007000000000000006373642e6b65791dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda1100000000000000736c682d6473612d736861322d313238738096980000000000",
+  txid: "0x9a69f45948192e780f331d0fb7d3c7264a0b3063c8befdd2ee70a279b688a80f",
+  sighash: "0xafcdf3fa7dadf0bcde1ce900e23e3d607da7346c3d42e59205e8cb4ae727110e",
+  scriptSig: "0x4042c86fbc75f233f1ddc6c20ac16aa22df257f32a4b7a7ec1714b72579e972f73232f86e5002c99db8c2c8813818760c1c30d264eac1430a562d78b42e11381b6210279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798",
+  /** The whole transaction, 279 bytes. */
+  bytes: "0x01000000010000000000000011111111111111111111111111111111111111111111111111111111111111110000000063000000000000004042c86fbc75f233f1ddc6c20ac16aa22df257f32a4b7a7ec1714b72579e972f73232f86e5002c99db8c2c8813818760c1c30d264eac1430a562d78b42e11381b6210279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f817980100000000000000c068780400000000751e76e8199196d454941c45d1b3a323f1433bd6bc0200000100000007000000000000006373642e6b65791dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda1100000000000000736c682d6473612d736861322d313238738096980000000000",
 } as const;
 
 /** Section 4: key A signs the digest of section 3 under `csd/tx/v1` with the deterministic variant of FIPS 205. The
