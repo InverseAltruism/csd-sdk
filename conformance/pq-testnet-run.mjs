@@ -159,7 +159,7 @@ async function stepsOf(node, cfg, log, state) {
     must(why === null, `${what}: ${why}: nothing sent`);
     return r;
   }
-  const beforeH = (next) => (next >= K && next < H ? null : `the next block ${next} is no longer in [K ${K}, H ${H})`);
+  const beforeH = (next) => (next > K && next < H ? null : `the next block ${next} is no longer in (K ${K}, H ${H})`);
   const fromH = (next) => (next >= H ? null : `the next block ${next} is below H ${H}`);
   async function send(built, what, holds) {
     must(built.ok, `${what}: the builder refused: ${built.error}`);
@@ -197,7 +197,7 @@ async function stepsOf(node, cfg, log, state) {
     return mine[0];
   });
   log(`  the coin ${coin.txid}:${coin.vout}, ${coin.value}`);
-  const r1 = await until(`the next block to reach K ${K}`, async () => { const r = await rules(); return r.next_height >= K ? r : null; });
+  const r1 = await until(`the tip to reach K ${K}`, async () => { const r = await rules(); return r.next_height > K ? r : null; });
   must(r1.next_height < H, `the next block ${r1.next_height} is at or past H ${H}: start the network with a higher H`);
   const id1 = await send(await buildKeyRecordVerified({ pub32: hx(k.gen0.publicKey), ...expiry,
     next: { height: r1.next_height, keyRecordsFrom: K }, pqHeight: H, utxos: [coin], priv: cfg.priv, verify }), "the key record", beforeH);

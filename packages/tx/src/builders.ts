@@ -174,11 +174,12 @@ export async function buildAttestVerified(p: { proposalId: string; score: number
 export interface KeyRecordNext { height: number; keyRecordsFrom: number | null }
 
 /**
- * Whether a key record made now can bind: only when K is named, fits the 32-bit locktime, and the next block is at or
- * above it; passed, it gives K, the record's locktime. A record mined below K binds nobody and its fee is gone all the
- * same, as the node's own wallet refuses (src/cli/wallet.rs, key_records_count_now). A named K is above 0: the node's
- * /rules gives null while K is unnamed, so a 0 is a null read as a number. buildKeyRecordVerified makes this check
- * before it selects a coin; a caller that assembles and signs a key record itself makes it before signing.
+ * Whether a key record made now can bind: only when K is named, fits the 32-bit locktime, and the tip has reached K,
+ * so the next block is above K; passed, it gives K, the record's locktime. A record signs only once the tip has reached
+ * K: one signed while the next block is K can still be mined in a competing block below K, where it binds nobody and
+ * its transaction can bind nobody later. A named K is above 0: the node's /rules gives null while K is unnamed, so a 0
+ * is a null read as a number. buildKeyRecordVerified makes this check before it selects a coin; a caller that
+ * assembles and signs a key record itself makes it before signing.
  */
 export function keyRecordTiming(next: KeyRecordNext): { ok: true; keyRecordsFrom: number } | { ok: false; error: string } {
   if (!next || !isHeight(next.height) || !(next.keyRecordsFrom === null || isHeight(next.keyRecordsFrom)))
@@ -189,8 +190,8 @@ export function keyRecordTiming(next: KeyRecordNext): { ok: true; keyRecordsFrom
     return { ok: false, error: "no height that key records count from is named, so a record made now may bind nothing. Nothing was signed." };
   if (!isKeyRecordsFrom(next.keyRecordsFrom))
     return { ok: false, error: `next.keyRecordsFrom ${next.keyRecordsFrom} does not fit a transaction's 32-bit locktime, which a key record carries it in. Nothing was signed.` };
-  if (next.height < next.keyRecordsFrom)
-    return { ok: false, error: `key records count from block ${next.keyRecordsFrom} and the next block is ${next.height}: a record made now would bind nothing. Nothing was signed.` };
+  if (next.height <= next.keyRecordsFrom)
+    return { ok: false, error: `key records count from block ${next.keyRecordsFrom} and the next block is ${next.height}: a key record signs only once the tip has reached block ${next.keyRecordsFrom}, so that no block below it can hold the record. Nothing was signed.` };
   return { ok: true, keyRecordsFrom: next.keyRecordsFrom };
 }
 

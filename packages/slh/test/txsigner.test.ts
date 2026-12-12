@@ -49,7 +49,7 @@ console.log("the known answer: section 3's body (a K = 0 network's) signed in th
 console.log("the key record csd-tx builds where K is 700, signed in the new form by key A:");
 {
   const b7 = KEY_RECORD_BINDING_TX_700, K7 = b7.keyRecordsFrom, coin = coinOf(b.coin.txid, b.coin.vout, b.coin.value);
-  const r = await buildKeyRecordVerified({ pub32: KEY_RECORD_KEY_A.pub32, expiresEpoch: b.tx.app.expiresEpoch, next: { height: K7, keyRecordsFrom: K7 },
+  const r = await buildKeyRecordVerified({ pub32: KEY_RECORD_KEY_A.pub32, expiresEpoch: b.tx.app.expiresEpoch, next: { height: K7 + 1, keyRecordsFrom: K7 },
     utxos: [coin], verify: verifyAll([coin], b.author), signer: txSignerWith(keyA, b.author, signTxDigestDeterministic) });
   ok("it builds, the change to the signer's address", r.ok === true && r.tx?.outputs.length === 1 && r.tx.outputs[0]!.scriptPubkey === b.author);
   ok("the body is section 3's where K is 700: the same stripped bytes, txid and digest, 700 in its locktime", !!r.tx && r.tx.locktime === 700 &&
