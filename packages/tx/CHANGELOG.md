@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.1.30 (unreleased)
+
+- `buildKeyRecordVerified` writes K (`next.keyRecordsFrom`) into the transaction's locktime, which makes it a key
+  record; it wrote 0. Every other builder writes 0 there, and no builder takes a locktime from its arguments.
+- `keyRecordTiming`, and with it `buildKeyRecordVerified`, signs only once the tip has reached K: the next block must
+  be above K (it was at or above K). It also refuses a K past 2^32 - 1, and on success returns `{ ok: true,
+  keyRecordsFrom }`, the K the record carries.
+- `keyRecordTiming` reads `next.height` and `next.keyRecordsFrom` once each and returns both, `{ ok: true,
+  keyRecordsFrom, height }`; `buildKeyRecordVerified` signs the K and takes the rules and the default expiry of the
+  height it checked.
+- `buildPropose` and `buildProposeVerified` refuse a Propose in the key topic (`KEY_RECORD_DOMAIN`, `csd.key`) at
+  every height, nothing signed: a record in the key topic is built only by `buildKeyRecordVerified`. Every other topic
+  signs the same bytes as before.
+- Every `build*` function reads its options once, on entry, into a plain snapshot: each field, each output's `to`
+  and `value`, each coin's fields, `height`, `pqHeight` and the key record's `next`. Its checks, caps and assembly read
+  only the snapshot, so options whose getters answer otherwise after the first read are signed as the first answers
+  (a `domain` read as `csd.keys` and then `csd.key` signs `csd.keys`). A `signer` object and the `verify` callback are
+  read once from the options and stay the caller's. An `outputs` or `utxos` that is not an array is answered as before.
+- `signTx`'s contract says that it signs the caller's whole transaction as given, its locktime included.
+- Pins `@inversealtruism/csd-codec` 0.1.23 and `@inversealtruism/csd-crypto` 0.1.26.
+
 ## 0.1.29 (unreleased)
 
 - The fee and change rules from the fork height H are exported for a caller that selects and assembles its own

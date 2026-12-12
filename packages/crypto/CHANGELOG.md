@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.26 (unreleased)
+
+- Pins `@inversealtruism/csd-codec` 0.1.23. No csd-crypto source change.
+
 ## 0.1.25 (unreleased)
 
 - Pins `@inversealtruism/csd-codec` 0.1.22. No csd-crypto source change.

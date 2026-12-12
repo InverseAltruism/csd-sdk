@@ -6,7 +6,7 @@
 import {
   COINBASE_MATURITY, KEY_RECORD_DOMAIN, MAX_DOMAIN_BYTES, MAX_TX_BYTES, MAX_TX_INPUTS, MAX_TX_OUTPUTS, MAX_URI_BYTES, MIN_FEE_ATTEST,
   MIN_FEE_PROPOSE, MIN_OUTPUT_VALUE, rulesFeeFloor, SCRIPTSIG_NEW_BYTES, SCRIPTSIG_OLD_BYTES, SCRIPTSIG_OLD_TAG,
-  SCRIPTSIG_SAME_BYTES, TX_VERSION, hb, hbFixed, hx, isCoinbaseInput, isHeight, isPqHeight, keyRecordCommitment, rustTrim, serialize,
+  SCRIPTSIG_SAME_BYTES, TX_VERSION, hb, hbFixed, hx, isCoinbaseInput, isHeight, isKeyRecordsFrom, isPqHeight, keyRecordCommitment, rustTrim, serialize,
   sighash, utf8ToBytes, type App, type Tx,
 } from "@inversealtruism/csd-codec";
 import { addrFromPub, keyCommitment, newAddress, parseScriptSig, verifyDigest } from "@inversealtruism/csd-crypto";
@@ -40,13 +40,16 @@ export interface SpentCoin { readonly address: string; readonly value: bigint; r
 
 /**
  * Where a transaction is judged. `height`: the block it is judged for (a waiting transaction: the next block).
- * `pqHeight`: H, null while unnamed (csd-codec isPqHeight). `coins[i]`: the coin input i spends, null when there is
+ * `pqHeight`: H, null while unnamed (csd-codec isPqHeight). `keyRecordsFrom`: K, the height key records count from,
+ * null while unnamed and named whenever H is (csd-codec isKeyRecordsFrom); from H a record in the key topic is refused
+ * unless its transaction's locktime is K. `coins[i]`: the coin input i spends, null when there is
  * none. `keys`: for each address that has a key record at this place in the chain, keyed by the address as a coin
  * writes it, the record's commitment (0x and 64 lower-case hex digits); read from H only.
  */
 export interface VerifyTxContext {
   readonly height: number;
   readonly pqHeight: number | null;
+  readonly keyRecordsFrom: number | null;
   readonly coins: readonly (SpentCoin | null)[];
   readonly keys: ReadonlyMap<string, string>;
 }
@@ -67,6 +70,9 @@ const isCoin = (c: unknown): c is SpentCoin => {
 function checkContext(tx: Tx, ctx: VerifyTxContext): void {
   if (!isHeight(ctx?.height)) throw new Error("verifyTx: ctx.height must be a non-negative safe integer");
   if (!isPqHeight(ctx.pqHeight)) throw new Error("verifyTx: ctx.pqHeight must be null or a height above 0");
+  if (!isKeyRecordsFrom(ctx.keyRecordsFrom)) throw new Error("verifyTx: ctx.keyRecordsFrom must be null or a height from 1 to 2^32 - 1");
+  if (ctx.pqHeight !== null && (ctx.keyRecordsFrom === null || ctx.keyRecordsFrom > ctx.pqHeight))
+    throw new Error("verifyTx: a named ctx.pqHeight needs ctx.keyRecordsFrom named and at most it");
   if (!Array.isArray(ctx.coins) || ctx.coins.length !== tx.inputs.length) throw new Error("verifyTx: ctx.coins must hold one entry per input");
   for (const c of ctx.coins) if (c !== null && !isCoin(c)) throw new Error("verifyTx: a coin is { address: 0x and 40 lower-case hex digits, value: a u64 bigint, coinbase: boolean, height }, or null");
   if (typeof ctx.keys?.get !== "function") throw new Error("verifyTx: ctx.keys must be a map of address to commitment");
@@ -197,7 +203,7 @@ const textOk = (s: string): boolean => {
   return true;
 };
 
-function payloadRefusal(tx: Tx, pq: boolean): TxRefusal | null {
+function payloadRefusal(tx: Tx, pq: boolean, keyRecordsFrom: number | null): TxRefusal | null {
   const app = tx.app;
   if (app.type === "Attest") return isZero(app.proposalId) ? "proposal-id-zero" : null;
   if (app.type !== "Propose") return null;
@@ -209,7 +215,7 @@ function payloadRefusal(tx: Tx, pq: boolean): TxRefusal | null {
   if (pq && !textOk(app.uri)) return "uri-chars";
   if (pq && BigInt(app.expiresEpoch) > U32_MAX) return "expiry-too-large";
   if (isZero(app.payloadHash)) return "payload-hash-zero";
-  if (pq && app.domain === KEY_RECORD_DOMAIN && keyRecordCommitment(tx) === null) return "key-topic-not-key-record";
+  if (pq && app.domain === KEY_RECORD_DOMAIN && keyRecordCommitment(tx, keyRecordsFrom) === null) return "key-topic-not-key-record";
   return null;
 }
 
@@ -236,6 +242,6 @@ export function verifyTx(tx: Tx, ctx: VerifyTxContext): TxVerdict {
   if (!io.ok) return io;
   const feeRefusal = pq ? null : feeRefusalBeforeH(t.app, io.fee);
   if (feeRefusal) return refuse(feeRefusal);
-  const payload = payloadRefusal(t, pq);
+  const payload = payloadRefusal(t, pq, ctx.keyRecordsFrom);
   return payload ? refuse(payload) : io;
 }

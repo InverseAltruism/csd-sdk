@@ -278,18 +278,23 @@ console.log("\nthe fee a Verified send or key record computes from H when none i
   const kc = { txid: b.coin.txid, vout: b.coin.vout, value: b.coin.value, confirmations: 6 };
   const key = (height: number, fee?: number) => buildKeyRecordVerified({ pub32: KEY_RECORD_KEY_A.pub32, next: { height, keyRecordsFrom: H }, pqHeight: H,
     utxos: [kc], verify: async () => ({ ok: true, total: b.coin.value }), priv: b.oldPriv, ...(fee === undefined ? {} : { fee }) });
-  const kAt = await key(H);
+  const kAt = await key(H + 1);
   ok("a key record from H with no fee pays the default price of its bytes, its change the one output", kAt.ok === true && kAt.fee === DEFAULT_MIN_FEE_TX &&
     kAt.tx?.outputs.length === 1 && kAt.change === b.coin.value - DEFAULT_MIN_FEE_TX && within(kAt));
-  const kAtLow = await key(H, MIN_FEE_TX);
+  const KBELOW = H - 300;
+  const kOwn = await buildKeyRecordVerified({ pub32: KEY_RECORD_KEY_A.pub32, next: { height: H + 1, keyRecordsFrom: KBELOW }, pqHeight: H,
+    utxos: [kc], verify: async () => ({ ok: true, total: b.coin.value }), priv: b.oldPriv });
+  ok("a key record from H with no fee, K below H: the signed transaction and its submission JSON carry K", kOwn.ok === true && kOwn.fee === DEFAULT_MIN_FEE_TX &&
+    kOwn.tx?.locktime === KBELOW && kOwn.nodeJson?.locktime === KBELOW && within(kOwn));
+  const kAtLow = await key(H + 1, MIN_FEE_TX);
   ok("a key record from H at the rules' floor builds with a warning", kAtLow.ok === true && kAtLow.fee === MIN_FEE_TX && /default price/.test(kAtLow.warning ?? ""));
-  const thin = await buildKeyRecordVerified({ pub32: KEY_RECORD_KEY_A.pub32, next: { height: H, keyRecordsFrom: H }, pqHeight: H,
+  const thin = await buildKeyRecordVerified({ pub32: KEY_RECORD_KEY_A.pub32, next: { height: H + 1, keyRecordsFrom: H }, pqHeight: H,
     utxos: [{ ...kc, value: DEFAULT_MIN_FEE_TX + MIN_OUTPUT_VALUE - 1 }], verify: async () => ({ ok: true, total: DEFAULT_MIN_FEE_TX + MIN_OUTPUT_VALUE - 1 }), priv: b.oldPriv });
-  const just = await buildKeyRecordVerified({ pub32: KEY_RECORD_KEY_A.pub32, next: { height: H, keyRecordsFrom: H }, pqHeight: H,
+  const just = await buildKeyRecordVerified({ pub32: KEY_RECORD_KEY_A.pub32, next: { height: H + 1, keyRecordsFrom: H }, pqHeight: H,
     utxos: [{ ...kc, value: DEFAULT_MIN_FEE_TX + MIN_OUTPUT_VALUE }], verify: async () => ({ ok: true, total: DEFAULT_MIN_FEE_TX + MIN_OUTPUT_VALUE }), priv: b.oldPriv });
   ok("a key record's one output holds the floor: a coin of price + floor - 1 is refused, price + floor builds", thin.ok === false && just.ok === true && just.change === MIN_OUTPUT_VALUE);
   const pair = [{ ...kc, value: DEFAULT_MIN_FEE_TX + MIN_OUTPUT_VALUE - 1 }, { txid: "0x" + "34".repeat(32), vout: 0, value: 50_000, confirmations: 6 }];
-  const both = await buildKeyRecordVerified({ pub32: KEY_RECORD_KEY_A.pub32, next: { height: H, keyRecordsFrom: H }, pqHeight: H,
+  const both = await buildKeyRecordVerified({ pub32: KEY_RECORD_KEY_A.pub32, next: { height: H + 1, keyRecordsFrom: H }, pqHeight: H,
     utxos: pair, verify: async (ins) => ({ ok: true, total: ins.reduce((t, i) => t + pair.find((c) => c.txid === i.txid)!.value, 0) }), priv: b.oldPriv });
   ok("with a second coin that key record takes both, its one output above the floor", both.ok === true && both.tx?.inputs.length === 2 && within(both));
 }

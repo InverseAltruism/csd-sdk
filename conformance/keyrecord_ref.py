@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 # Independent reference for the key record of the node's post-quantum rule, written from the specification (the frozen
-# key-record vectors of 2026-12-04, sections 1 to 5, and the node's apply_key_record rule), standard library only:
-# the commitment, the new address, a transaction read from its bytes (its txid and its record), and the reader's fold.
+# key-record vectors of 2026-12-04, sections 1 to 5, and the node's apply_key_record rule with the locktime of
+# 2026-12-09), standard library only: the commitment, the new address, a transaction read from its bytes (its txid, its
+# record and its locktime), and the reader's fold.
 # RIPEMD-160 is implemented here so the result does not depend on whether the local OpenSSL offers it.
 # Reads one JSON job on stdin, writes the answers on stdout. Used by keyrecord-crosslang.mjs.
 import sys, json, hashlib, struct, re
@@ -136,8 +137,8 @@ def read_payload(r):
     raise ValueError("unknown payload variant")
 
 def key_record_of(payload):
-    """The commitment a payload names when it is a key record and nothing else: the topic and the text byte for byte, an
-    expiry that a 32-bit number holds."""
+    """The commitment a payload names when it is a key record's payload and nothing else: the topic and the text byte
+    for byte, an expiry that a 32-bit number holds. Whether its transaction is a key record also takes the locktime."""
     kind, fields = payload
     if kind != "propose": return None
     topic, payload_hash, text, expiry = fields
@@ -153,7 +154,8 @@ def record_commitment(app_hex):
 
 def parse_tx(tx_hex):
     """A transaction from its bytes: its txid (sha256d of its encoding with every non-coinbase signature area emptied),
-    its inputs as (prev_txid, vout), its outputs' values and its payload (read_payload)."""
+    its inputs as (prev_txid, vout), its outputs' values, its payload (read_payload), its locktime and its outputs'
+    addresses."""
     r = _Bytes(unhex(tx_hex))
     stripped = [r.take(4)]                                  # version
     n_in = r.u64(); stripped.append(struct.pack("<Q", n_in))
@@ -166,21 +168,31 @@ def parse_tx(tx_hex):
         stripped += [prev, vout, struct.pack("<Q", len(kept)), kept]
         inputs.append(("0x" + prev.hex(), struct.unpack("<I", vout)[0]))
     n_out = r.u64(); stripped.append(struct.pack("<Q", n_out))
-    values = []
+    values, owners = [], []
     for _ in range(n_out):
         out = r.take(8 + 20)
-        stripped.append(out); values.append(struct.unpack("<Q", out[:8])[0])
-    stripped.append(r.take(4))                              # locktime
+        stripped.append(out); values.append(struct.unpack("<Q", out[:8])[0]); owners.append("0x" + out[8:].hex())
+    lock = r.take(4); stripped.append(lock)                 # locktime
     start = r.at
     payload = read_payload(r)
     stripped.append(r.b[start:r.at])
     if r.at != len(r.b): raise ValueError("bytes after the transaction")
-    return "0x" + sha256(sha256(b"".join(stripped))).hex(), inputs, values, payload
+    return "0x" + sha256(sha256(b"".join(stripped))).hex(), inputs, values, payload, struct.unpack("<I", lock)[0], owners
 
 def read_tx(tx_hex):
-    """A transaction's txid and its record."""
-    tid, _, _, payload = parse_tx(tx_hex)
-    return tid, key_record_of(payload)
+    """A transaction's txid, its record and its locktime."""
+    tid, _, _, payload, locktime, _ = parse_tx(tx_hex)
+    return tid, key_record_of(payload), locktime
+
+def first_coin_owner(tx_hex, sources):
+    """The owner of the coin a transaction's first input spends, read from its source among `sources`."""
+    prev, vout = parse_tx(tx_hex)[1][0]
+    for s in sources:
+        tid, _, _, _, _, owners = parse_tx(s)
+        if tid == prev:
+            if vout >= len(owners): raise ValueError("the first input spends an output its source does not hold")
+            return owners[vout]
+    raise ValueError("no source for the first input")
 
 # ---- the rule (the node's keys.rs, in this file's words) ----
 #
@@ -190,6 +202,9 @@ def read_tx(tx_hex):
 # rule has not come, the old curve key signed the record, and that key stops being the address's key once it has a
 # record: so a record only binds an address that has none. Once the new rule holds, only the bound key can sign, so
 # the record replaces. The next transaction, in the same block or later, already sees it.
+#
+# A record in the key topic is a key record only when its transaction's locktime holds K, exactly: any other number
+# there, at any height, and it binds nobody. So K, once named, fits the 32 bits of a locktime.
 #
 # A record counts at its transaction's first appearance in the chain and at no later one, whatever the height of
 # either: the node remembers every record it has met, below K too, and a transaction it has met before binds nobody.
@@ -202,6 +217,7 @@ def rules_of(rules):
     for v in (k, h):
         if v is not None: whole_number(v)
     if k == 0: raise ValueError("a named K is above 0")
+    if k is not None and k > 2**32 - 1: raise ValueError("a named K fits a locktime's 32 bits")
     if h is not None:
         if k is None: raise ValueError("a build that names H names K above 0")
         if k > h: raise ValueError("K comes after H")
@@ -227,12 +243,14 @@ def fold(rules, start, entries):
         here = (whole_number(e["height"]), whole_number(e["pos"]))
         if at is not None and here <= at: raise ValueError("an entry does not come after the one before it")
         at = here
-        who = address(e["author"])
-        tid, commitment = read_tx(e["txBytes"])
+        # The author is the owner of the coin the first input spends: from the sources where an entry gives them.
+        who = address(first_coin_owner(e["txBytes"], e["sources"]) if "sources" in e else e["author"])
+        tid, commitment, locktime = read_tx(e["txBytes"])
         if commitment is None: continue
         first = tid not in met
         met.add(tid)
         if not first or not counts(here[0], k): continue
+        if locktime != k: continue
         if who in bound and not new_rule_holds(here[0], h): continue
         bound[who] = {"commitment": commitment, "txid": tid, "height": here[0], "pos": here[1]}
     return {"keys": [{"address": a, **bound[a]} for a in sorted(bound)], "seen": sorted(met),
@@ -246,7 +264,7 @@ def main():
     job = json.load(sys.stdin)
     def tx_answer(t):
         try:
-            tid, c = read_tx(t); return {"txid": tid, "commitment": c}
+            tid, c, lt = read_tx(t); return {"txid": tid, "commitment": c, "locktime": lt}
         except ValueError: return "refused"
     out = {
         "keys": [{"commitment": key_commitment(p), "newAddress": new_address(p)} for p in job["pubs"]],

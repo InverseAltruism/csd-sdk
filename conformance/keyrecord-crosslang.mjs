@@ -1,12 +1,13 @@
 // Key-record cross-language differential: csd-vectors' frozen key-record set and fold cases, run through the shipping
-// JS (csd-crypto keyCommitment and newAddress, csd-light keyRecordCommitment and applyKeyRecords) and the independent
-// Python reference (keyrecord_ref.py, which reads each transaction from its bytes and derives its txid and record),
+// JS (csd-crypto keyCommitment and newAddress, csd-light keyRecordCommitment, keyRecordShapeCommitment and
+// applyKeyRecords) and the independent Python reference (keyrecord_ref.py, which reads each transaction from its bytes
+// and derives its txid, record and locktime),
 // each against the vectors. Exits 1 on any disagreement. Run: node conformance/keyrecord-crosslang.mjs (after pnpm -r build).
 import { spawnSync } from "node:child_process";
 import { deserialize, hb, hx, serialize, txid } from "../packages/codec/dist/index.js";
 import { keyCommitment, newAddress } from "../packages/crypto/dist/index.js";
-import { applyKeyRecords, keyRecordCommitment } from "../packages/light/dist/index.js";
-import { KEY_RECORD_BINDING_TX, KEY_RECORD_FOLD_CASES, KEY_RECORD_KEYS, KEY_RECORD_REFUSED_FOLDS } from "../packages/vectors/dist/index.js";
+import { applyKeyRecords, keyRecordCommitment, keyRecordShapeCommitment } from "../packages/light/dist/index.js";
+import { KEY_RECORD_BINDING_TX, KEY_RECORD_BINDING_TX_700, KEY_RECORD_FOLD_CASES, KEY_RECORD_KEYS, KEY_RECORD_REFUSED_FOLDS } from "../packages/vectors/dist/index.js";
 
 let pass = 0, fail = 0;
 const ok = (name, c, detail = "") => { if (c) pass++; else { fail++; console.error(`  FAIL ${name} ${detail}`); } };
@@ -23,12 +24,13 @@ const BAD_PUBS = ["0x" + "20".repeat(31), "0x" + "20".repeat(33), "0x" + "zz".re
 const entries = KEY_RECORD_FOLD_CASES.flatMap((c) => c.entries);
 // Transactions both must refuse: a trailing byte, a truncated body.
 const BAD_TXS = [KEY_RECORD_BINDING_TX.bytes + "00", KEY_RECORD_BINDING_TX.bytes.slice(0, -2)];
-const plain = (c) => ({ rules: c.rules, start: c.start, entries: c.entries.map(({ author, height, pos, txBytes }) => ({ author, height, pos, txBytes })) });
+// An entry with sources goes to the reference without its author, which the reference derives from them alone.
+const plain = (c) => ({ rules: c.rules, start: c.start, entries: c.entries.map(({ author, height, pos, txBytes, sources }) => ({ height, pos, txBytes, ...(sources ? { sources } : { author }) })) });
 const job = {
   pubs: KEY_RECORD_KEYS.map((k) => k.pub32),
   badPubs: BAD_PUBS,
   records: KEY_RECORD_KEYS.map((k) => k.record),
-  txs: [KEY_RECORD_BINDING_TX.bytes, ...entries.map((e) => e.txBytes), ...BAD_TXS],
+  txs: [KEY_RECORD_BINDING_TX.bytes, KEY_RECORD_BINDING_TX_700.bytes, ...entries.map((e) => e.txBytes), ...BAD_TXS],
   folds: KEY_RECORD_FOLD_CASES.map(plain),
   refusedFolds: KEY_RECORD_REFUSED_FOLDS.map(plain),
 };
@@ -42,16 +44,21 @@ for (const [i, k] of KEY_RECORD_KEYS.entries()) {
   ok(`key ${k.name}: Python reads the 84-byte record's commitment`, p.records[i] === k.commitment);
   const tx = { ...KEY_RECORD_BINDING_TX.tx, app: { ...KEY_RECORD_BINDING_TX.tx.app, payloadHash: k.commitment } };
   const bytes = serialize(tx);
-  ok(`key ${k.name}: the codec writes the 84-byte record and JS reads its commitment`, hx(bytes.subarray(bytes.length - 84)) === k.record && keyRecordCommitment(tx) === k.commitment);
+  const tx700 = { ...KEY_RECORD_BINDING_TX_700.tx, app: tx.app };
+  ok(`key ${k.name}: the codec writes the 84-byte record and JS reads its commitment, as a key record only with locktime K`,
+    hx(bytes.subarray(bytes.length - 84)) === k.record && keyRecordShapeCommitment(tx.app) === k.commitment &&
+    keyRecordCommitment(tx700, 700) === k.commitment && keyRecordCommitment(tx, 700) === null);
 }
 for (const [i, b] of BAD_PUBS.entries()) {
   const js = [verdict(() => keyCommitment(b)), verdict(() => newAddress(b))];
   ok(`a key ${JSON.stringify(b.slice(0, 14))}... is refused by both, commitment and new address`, same(js, ["refused", "refused"]) && same(p.badPubs[i], ["refused", "refused"]),
     `JS ${js}, Python ${p.badPubs[i]}`);
 }
-const txs = [{ tx: KEY_RECORD_BINDING_TX.tx, txid: KEY_RECORD_BINDING_TX.txid, txBytes: KEY_RECORD_BINDING_TX.bytes }, ...entries];
+const txs = [{ tx: KEY_RECORD_BINDING_TX.tx, txid: KEY_RECORD_BINDING_TX.txid, txBytes: KEY_RECORD_BINDING_TX.bytes },
+  { tx: KEY_RECORD_BINDING_TX_700.tx, txid: KEY_RECORD_BINDING_TX_700.txid, txBytes: KEY_RECORD_BINDING_TX_700.bytes }, ...entries];
 for (const [i, e] of txs.entries()) {
-  const js = { txid: txid(deserialize(hb(e.txBytes))), commitment: keyRecordCommitment(deserialize(hb(e.txBytes))) };
+  const back = deserialize(hb(e.txBytes));
+  const js = { txid: txid(back), commitment: keyRecordShapeCommitment(back.app), locktime: back.locktime };
   ok(`tx ${e.txid}: JS and Python derive the same txid and record from its bytes`, same(js, p.txs[i]) && js.txid === e.txid && hx(serialize(e.tx)) === e.txBytes,
     `JS ${JSON.stringify(js)}, Python ${JSON.stringify(p.txs[i])}`);
 }

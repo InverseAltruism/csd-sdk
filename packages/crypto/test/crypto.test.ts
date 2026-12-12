@@ -2,8 +2,8 @@
 // node's funded key (block-21043 era) + property checks.
 import { readFileSync } from "node:fs";
 import { hash160, pubFromPriv, addrFromPriv, addrFromPub, isValidAddr, isValidPriv, keygen, signDigest, verifyDigest, buildScriptSig, parseScriptSig, signerAddrFromScriptSig, recoverSigner, authorOf, recordAuthor, keyCommitment, newAddress } from "../src/index.js";
-import { hb, sighash, txid, merkleRoot, COINBASE_TXID, COINBASE_VOUT, SCRIPTSIG_NEW_BYTES, SCRIPTSIG_NEW_TAG, SCRIPTSIG_SAME_TAG, SLH_SIG_BYTES, type Tx } from "@inversealtruism/csd-codec";
-import { GOLDEN_TX, GOLDEN_PROPOSE_TX, GOLDEN_ATTEST_TX, GOLDEN_PROPOSE_SOURCE_TX, GOLDEN_ATTEST_SOURCE_TX, SIG_VECTORS, KEY_RECORD_KEYS, KEY_RECORD_BINDING_TX } from "@inversealtruism/csd-vectors";
+import { hb, deserialize, sighash, txid, merkleRoot, COINBASE_TXID, COINBASE_VOUT, SCRIPTSIG_NEW_BYTES, SCRIPTSIG_NEW_TAG, SCRIPTSIG_SAME_TAG, SLH_SIG_BYTES, type Tx } from "@inversealtruism/csd-codec";
+import { GOLDEN_TX, GOLDEN_PROPOSE_TX, GOLDEN_ATTEST_TX, GOLDEN_PROPOSE_SOURCE_TX, GOLDEN_ATTEST_SOURCE_TX, SIG_VECTORS, KEY_RECORD_KEYS, KEY_RECORD_BINDING_TX, KEY_RECORD_FOLD_CASES } from "@inversealtruism/csd-vectors";
 
 let pass = 0, fail = 0;
 const ok = (n: string, c: boolean) => { c ? pass++ : fail++; console.log(`  ${c ? "✅" : "❌"} ${n}`); };
@@ -244,6 +244,15 @@ for (const k of KEY_RECORD_KEYS) {
   ok("a new address is not the old address of the same bytes", newAddress(KEY_RECORD_KEYS[0]!.pub32) !== hash160(hb(KEY_RECORD_KEYS[0]!.pub32)));
   const b = KEY_RECORD_BINDING_TX;
   ok("the frozen binding transaction's author is its test key's address", addrFromPriv(b.oldPriv) === b.author && pubFromPriv(b.oldPriv) === b.oldPub33);
+  // The shared fold cases whose entries give each input's source: a key record spending coins of two addresses. Its
+  // author is the owner of the coin input 0 spends, at every height; the other input's owner is no author.
+  const twoOwners = KEY_RECORD_FOLD_CASES.flatMap((c) => c.entries.filter((e) => e.sources).map((e) => ({ e, pqHeight: c.rules.pqHeight })));
+  ok(`recordAuthor: each key record spending two addresses' coins is input 0's coin owner's (${twoOwners.length} entries)`, twoOwners.length === 4 &&
+    twoOwners.every(({ e, pqHeight }) => {
+      const tx = deserialize(hb(e.txBytes)), [s0, s1] = e.sources!.map((h) => deserialize(hb(h)));
+      return [{ height: e.height, pqHeight }, { height: e.height, pqHeight: null }].every((at) => recordAuthor(tx, s0, at) === e.author) &&
+        s1!.outputs[0]!.scriptPubkey !== e.author && recordAuthor(tx, s1, { height: e.height, pqHeight }) === null;
+    }));
 }
 
 // The noble 1.x table: signDigest's outputs (RFC 6979 nonce, low S) and pubFromPriv for fixed keys and digests as

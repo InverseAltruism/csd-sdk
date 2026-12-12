@@ -1,11 +1,12 @@
 // The reader's key-record fold (keyrecords.ts) against csd-vectors' fold cases, written by hand from the node's rule
-// (src/state/keys.rs apply_key_record), and keyRecordCommitment against the frozen key-record set.
+// (src/state/keys.rs apply_key_record), and keyRecordCommitment against the frozen key-record set: a key record is the
+// payload in a transaction whose locktime is K.
 import { deserialize, hb, hx, serialize, txid, type Tx } from "@inversealtruism/csd-codec";
 import {
-  KEY_RECORD_BAD_TEXTS, KEY_RECORD_BINDING_TX, KEY_RECORD_FOLD_CASES, KEY_RECORD_KEY_A, KEY_RECORD_KEY_B, KEY_RECORD_REFUSED_FOLDS,
+  KEY_RECORD_BAD_TEXTS, KEY_RECORD_BINDING_TX, KEY_RECORD_BINDING_TX_700, KEY_RECORD_FOLD_CASES, KEY_RECORD_KEY_A, KEY_RECORD_KEY_B, KEY_RECORD_REFUSED_FOLDS,
   type KeyRecordFoldStart,
 } from "@inversealtruism/csd-vectors";
-import { applyKeyRecords, emptyKeyRecordState, keyRecordCommitment, type KeyRecordEntry, type KeyRecordState } from "../src/index.js";
+import { applyKeyRecords, emptyKeyRecordState, keyRecordCommitment, keyRecordShapeCommitment, type KeyRecordEntry, type KeyRecordState } from "../src/index.js";
 
 let pass = 0, fail = 0;
 const ok = (n: string, c: boolean, detail = "") => { c ? pass++ : fail++; console.log(`  ${c ? "✅" : "❌"} ${n}${c || !detail ? "" : `\n      ${detail}`}`); };
@@ -38,18 +39,27 @@ for (const c of KEY_RECORD_FOLD_CASES) {
 }
 for (const r of KEY_RECORD_REFUSED_FOLDS) ok(`refused: ${r.name}`, throws(() => applyKeyRecords(stateOf(r.start), r.entries as KeyRecordEntry[], r.rules)));
 
+// Section 3's body with K = 1000 (RULES) in its locktime: a key record where key records count from 1000.
+const boundTx: Tx = { ...(KEY_RECORD_BINDING_TX.tx as Tx), locktime: RULES.keyRecordsFrom };
+const bound = { tx: boundTx, txid: txid(boundTx) }, X = KEY_RECORD_BINDING_TX.author;
+const one: KeyRecordEntry[] = [{ tx: boundTx, author: X, height: 1000, pos: 1 }];
 // A named H needs a K above 0 (the node's params: PQ_ACTIVATION_HEIGHT == u64::MAX || KEY_RECORDS_FROM_HEIGHT > 0).
-const one = KEY_RECORD_FOLD_CASES[0]!.entries as KeyRecordEntry[], X = KEY_RECORD_BINDING_TX.author;
 ok("H named with K null or 0 is refused before any entry is read",
   throws(() => applyKeyRecords(emptyKeyRecordState(), one, { keyRecordsFrom: null, pqHeight: 2000 })) &&
   throws(() => applyKeyRecords(emptyKeyRecordState(), one, { keyRecordsFrom: 0, pqHeight: 2000 })));
 ok("K above H is refused", throws(() => applyKeyRecords(emptyKeyRecordState(), [], { keyRecordsFrom: 2001, pqHeight: 2000 })));
+ok("K past 2^32 - 1, which no locktime holds, is refused with H unnamed and with H named",
+  throws(() => applyKeyRecords(emptyKeyRecordState(), [], { keyRecordsFrom: 2 ** 32, pqHeight: null })) &&
+  throws(() => applyKeyRecords(emptyKeyRecordState(), [], { keyRecordsFrom: 2 ** 32, pqHeight: 2 ** 32 })));
 ok("paired: H and K both named, K above 0 and at most H, folds the record",
-  applyKeyRecords(emptyKeyRecordState(), one, { keyRecordsFrom: 1, pqHeight: 2000 }).keys.size === 1 &&
+  applyKeyRecords(emptyKeyRecordState(), one, { keyRecordsFrom: 1000, pqHeight: 2000 }).keys.size === 1 &&
   applyKeyRecords(emptyKeyRecordState(), one, { keyRecordsFrom: 1000, pqHeight: 1000 }).keys.get(X)?.commitment === KEY_RECORD_KEY_A.commitment);
 ok("H unnamed: K null binds nothing, a named K binds the first record",
   applyKeyRecords(emptyKeyRecordState(), one, { keyRecordsFrom: null, pqHeight: null }).keys.size === 0 &&
-  applyKeyRecords(emptyKeyRecordState(), one, { keyRecordsFrom: 1, pqHeight: null }).keys.get(X)?.commitment === KEY_RECORD_KEY_A.commitment);
+  applyKeyRecords(emptyKeyRecordState(), one, { keyRecordsFrom: 1000, pqHeight: null }).keys.get(X)?.commitment === KEY_RECORD_KEY_A.commitment);
+ok("a record whose locktime is another K binds nothing: the same entry where K is 999 or 1001",
+  applyKeyRecords(emptyKeyRecordState(), one, { keyRecordsFrom: 999, pqHeight: 2000 }).keys.size === 0 &&
+  applyKeyRecords(emptyKeyRecordState(), one, { keyRecordsFrom: 1001, pqHeight: null }).keys.size === 0);
 ok("K at 0 is refused with H unnamed and with H named: it is an unnamed K read as a number",
   throws(() => applyKeyRecords(emptyKeyRecordState(), one, { keyRecordsFrom: 0, pqHeight: null })) &&
   throws(() => applyKeyRecords(emptyKeyRecordState(), [], { keyRecordsFrom: 0, pqHeight: 0 })));
@@ -66,7 +76,6 @@ for (const c of KEY_RECORD_FOLD_CASES.filter((x) => x.entries.length > 1)) {
   ok(`fold in two calls equals one, at every split, and refuses a repeated entry: ${c.name}`, splits.every(Boolean));
 }
 
-const bound = KEY_RECORD_BINDING_TX;
 const entry = (height: number, pos: number, author: string = X): KeyRecordEntry => ({ tx: bound.tx as Tx, author, height, pos });
 ok("an entry at the position of the one before, or lower in its block, is refused",
   throws(() => applyKeyRecords(emptyKeyRecordState(), [entry(1000, 2), entry(1000, 2)], RULES)) &&
@@ -91,6 +100,18 @@ const below = entry(999, 1);
 ok("a state without the seen set is refused, before any entry is read",
   throws(() => applyKeyRecords({ keys: new Map(), last: { height: 999, pos: 1 } } as unknown as KeyRecordState, [entry(1000, 1)], RULES)) &&
   throws(() => applyKeyRecords({ keys: new Map(), seen: [bound.txid], last: null } as unknown as KeyRecordState, [], RULES)));
+ok("a state folded while K was null, its last position below K, has seen the record and carries on once K is named: the record appearing again at K binds nothing", (() => {
+  const unnamed = applyKeyRecords(emptyKeyRecordState(), [below], { keyRecordsFrom: null, pqHeight: null });
+  return unnamed.seen.has(bound.txid) && applyKeyRecords(unnamed, [entry(1000, 1)], RULES).keys.size === 0;
+})());
+// The limit of carrying on: a state folded while K was null past K (a locktime-K record first mined at K + 5) has the
+// record seen and unbound; carried on under the named K it differs from a fold from the first block, which binds it.
+ok("a state folded while K was null past K, carried on under the named K, is not the fold from the first block: fold again", (() => {
+  const late = entry(1005, 1), after = { tx: { ...late.tx, locktime: 0, inputs: [{ prevTxid: "0x" + "09".padStart(64, "0"), vout: 0, scriptSig: "0x" }] }, author: X, height: 1009, pos: 1 };
+  const carried = applyKeyRecords(applyKeyRecords(emptyKeyRecordState(), [late], { keyRecordsFrom: null, pqHeight: null }), [after], RULES);
+  const fresh = applyKeyRecords(emptyKeyRecordState(), [late, after], RULES);
+  return carried.seen.has(bound.txid) && carried.keys.size === 0 && fresh.keys.get(X)?.txid === bound.txid;
+})());
 ok("paired: the state a fold from the first block returns is carried on, and the record appearing again at K binds nothing", (() => {
   const saved = applyKeyRecords(emptyKeyRecordState(), [below], RULES);
   const on = applyKeyRecords(saved, [entry(1000, 1)], RULES);
@@ -99,9 +120,10 @@ ok("paired: the state a fold from the first block returns is carried on, and the
 })());
 
 // The call shape of an index that keeps a record's payload and not its bytes (csd-indexer's foldKeys): one row at a
-// time, per author, from emptyKeyRecordState(), the body a stub with no inputs and the txid given. Two records with one
+// time, per author, from emptyKeyRecordState(), the body a stub with no inputs, the txid given and the row's stored
+// locktime (here K). Two records with one
 // payload are two transactions; the same txid again is the same transaction.
-const stub = (commitment: string): Tx => ({ version: 1, inputs: [], outputs: [], locktime: 0,
+const stub = (commitment: string): Tx => ({ version: 1, inputs: [], outputs: [], locktime: RULES.keyRecordsFrom,
   app: { ...(bound.tx.app as Extract<Tx["app"], { type: "Propose" }>), payloadHash: commitment } });
 const row = (commitment: string, id: string, height: number, pos: number): KeyRecordEntry => ({ tx: stub(commitment), author: X, height, pos, txid: id });
 const ID = (n: number) => "0x" + n.toString(16).padStart(64, "0");
@@ -122,23 +144,39 @@ ok("a given txid that is not one as the node writes it is refused",
   ["0x" + "AB".repeat(32), "ab".repeat(32), "0x" + "ab".repeat(31), 7].every((t) =>
     throws(() => applyKeyRecords(emptyKeyRecordState(), [{ ...row(CA, ID(1), 1000, 1), txid: t as string }], RULES))));
 
-// keyRecordCommitment on the call shape a reader has: the body decoded from the node's bytes (u64 values as bigint).
-const decoded = deserialize(hb(bound.bytes));
-ok("the frozen binding transaction, decoded from its 279 bytes, is a key record of key A", keyRecordCommitment(decoded) === KEY_RECORD_KEY_A.commitment &&
-  typeof (decoded.app as { expiresEpoch: unknown }).expiresEpoch === "bigint");
+ok("row by row with the txid given: a payload in a transaction with locktime 0 binds nothing from K or from H",
+  rowByRow([{ ...row(CA, ID(1), 1000, 1), tx: { ...stub(CA), locktime: 0 } }, { ...row(CA, ID(2), 2000, 1), tx: { ...stub(CA), locktime: 0 } }]).keys.size === 0);
+
+// keyRecordCommitment on the call shape a reader has: the body decoded from the node's bytes (u64 values as bigint),
+// section 3 where K is 700 (the node's maintainer's WHOLE_TX_700).
+const K7 = KEY_RECORD_BINDING_TX_700.keyRecordsFrom, decoded = deserialize(hb(KEY_RECORD_BINDING_TX_700.bytes));
+const keyRecordAt700 = (tx: Tx) => keyRecordCommitment(tx, K7);
+ok("section 3 where K is 700, decoded from its 279 bytes, is a key record of key A", keyRecordAt700(decoded) === KEY_RECORD_KEY_A.commitment &&
+  decoded.locktime === 700 && typeof (decoded.app as { expiresEpoch: unknown }).expiresEpoch === "bigint");
+ok("the frozen section 3 (locktime 0) has a key record's shape and is no key record where K is named",
+  keyRecordShapeCommitment((KEY_RECORD_BINDING_TX.tx as Tx).app) === KEY_RECORD_KEY_A.commitment &&
+  [1, 699, 700, 701, 2 ** 32 - 1].every((k) => keyRecordCommitment(KEY_RECORD_BINDING_TX.tx as Tx, k) === null));
+ok("a locktime other than K is no key record: 0, K - 1, K + 1 and 2^32 - 1 where K is 700",
+  [0, K7 - 1, K7 + 1, 2 ** 32 - 1].every((locktime) => keyRecordAt700({ ...decoded, locktime }) === null));
+ok("paired: locktime K is a key record at the u32 edges of K, 1 and 2^32 - 1",
+  [1, 2 ** 32 - 1].every((k) => keyRecordCommitment({ ...decoded, locktime: k }, k) === KEY_RECORD_KEY_A.commitment));
+ok("K null (no height named) makes no transaction a key record, whatever its locktime",
+  [0, 700].every((locktime) => keyRecordCommitment({ ...decoded, locktime }, null) === null));
+ok("a K that no node names throws: 0, past 2^32 - 1, negative, fractional, undefined",
+  [0, 2 ** 32, -1, 700.5, undefined].every((k) => throws(() => keyRecordCommitment(decoded, k as number))));
 const withApp = (app: Partial<Extract<Tx["app"], { type: "Propose" }>>): Tx => ({ ...decoded, app: { ...(decoded.app as Extract<Tx["app"], { type: "Propose" }>), ...app } });
 ok("each text that is not exactly the 17 bytes is no key record",
-  KEY_RECORD_BAD_TEXTS.every((t) => keyRecordCommitment(withApp({ uri: new TextDecoder().decode(hb(t.bytes)) })) === null));
+  KEY_RECORD_BAD_TEXTS.every((t) => keyRecordAt700(withApp({ uri: new TextDecoder().decode(hb(t.bytes)) })) === null));
 ok("an expiry of 2^32 is no key record, as a bigint and as a number; 2^32 - 1 is one",
-  keyRecordCommitment(withApp({ expiresEpoch: 2n ** 32n })) === null && keyRecordCommitment(withApp({ expiresEpoch: 2 ** 32 })) === null &&
-  keyRecordCommitment(withApp({ expiresEpoch: 2n ** 32n - 1n })) === KEY_RECORD_KEY_A.commitment);
-ok("a negative or fractional expiry is no key record", [-1, -1n, 1.5].every((e) => keyRecordCommitment(withApp({ expiresEpoch: e as number })) === null));
-ok("another topic is no key record", ["csd.keys", "CSD.key", "", "cairnx:v1"].every((domain) => keyRecordCommitment(withApp({ domain })) === null));
-ok("a payment and an attestation are no key record", keyRecordCommitment({ ...decoded, app: { type: "None" } }) === null &&
-  keyRecordCommitment({ ...decoded, app: { type: "Attest", proposalId: KEY_RECORD_KEY_A.commitment, score: 1, confidence: 1 } }) === null);
-ok("the commitment is lowercase with 0x whatever case the body carries", keyRecordCommitment(withApp({ payloadHash: KEY_RECORD_KEY_A.commitment.toUpperCase().replace("0X", "0x") })) === KEY_RECORD_KEY_A.commitment);
+  keyRecordAt700(withApp({ expiresEpoch: 2n ** 32n })) === null && keyRecordAt700(withApp({ expiresEpoch: 2 ** 32 })) === null &&
+  keyRecordAt700(withApp({ expiresEpoch: 2n ** 32n - 1n })) === KEY_RECORD_KEY_A.commitment);
+ok("a negative or fractional expiry is no key record", [-1, -1n, 1.5].every((e) => keyRecordAt700(withApp({ expiresEpoch: e as number })) === null));
+ok("another topic is no key record", ["csd.keys", "CSD.key", "", "cairnx:v1"].every((domain) => keyRecordAt700(withApp({ domain })) === null));
+ok("a payment and an attestation are no key record", keyRecordAt700({ ...decoded, app: { type: "None" } }) === null &&
+  keyRecordAt700({ ...decoded, app: { type: "Attest", proposalId: KEY_RECORD_KEY_A.commitment, score: 1, confidence: 1 } }) === null);
+ok("the commitment is lowercase with 0x whatever case the body carries", keyRecordAt700(withApp({ payloadHash: KEY_RECORD_KEY_A.commitment.toUpperCase().replace("0X", "0x") })) === KEY_RECORD_KEY_A.commitment);
 ok("a payload_hash that is not 32 bytes of hex throws, as documented",
-  ["0x" + "ab".repeat(31), "0x" + "ab".repeat(33), "0x" + "zz".repeat(32)].every((payloadHash) => throws(() => keyRecordCommitment(withApp({ payloadHash })))));
+  ["0x" + "ab".repeat(31), "0x" + "ab".repeat(33), "0x" + "zz".repeat(32)].every((payloadHash) => throws(() => keyRecordAt700(withApp({ payloadHash })))));
 
 {
   const plain = applyKeyRecords(emptyKeyRecordState(), [entry(1000, 1)], RULES);

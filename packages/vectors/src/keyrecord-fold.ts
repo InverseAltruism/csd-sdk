@@ -2,14 +2,17 @@
 // The reader's key-record fold (the node's src/state/keys.rs apply_key_record), case by case: the state a fold starts
 // from, entries at their positions in block order, each with its author, and the state the rule leaves (bindings sorted
 // by address, `entry` naming the record each one ends on, null for one carried from the start; `seen`, sorted, the
-// txid of every key record folded). A key record counts at its first appearance: an entry whose txid an earlier entry
+// txid of every entry whose payload has a key record's shape, whatever its locktime). A key record is such a payload in
+// a transaction whose locktime is K, and it counts at its first appearance: an entry whose txid an earlier entry
 // or the start has, the same transaction appearing again, binds nothing. `txBytes` is the entry's transaction as the node
 // encodes it.
 import type { VTx } from "./index.js";
 
 export interface KeyRecordFoldRules { keyRecordsFrom: number | null; pqHeight: number | null }
 export interface KeyRecordFoldPosition { height: number; pos: number }
-export interface KeyRecordFoldEntry { author: string; height: number; pos: number; tx: VTx; txid: string; txBytes: string }
+/** `author` is the owner of the coin input 0 spends; where an entry gives `sources` (each input's source transaction,
+ *  in input order, as the node encodes it), a reader derives it from them. */
+export interface KeyRecordFoldEntry { author: string; height: number; pos: number; tx: VTx; txid: string; txBytes: string; sources?: string[] }
 export interface KeyRecordFoldBinding { address: string; commitment: string; txid: string; height: number; pos: number }
 export interface KeyRecordFoldState { keys: KeyRecordFoldBinding[]; seen: string[]; last: KeyRecordFoldPosition | null }
 /** A start a refused fold may have: one without the seen set among them. */
@@ -24,7 +27,2070 @@ export interface KeyRecordFoldCase {
 
 export const KEY_RECORD_FOLD_CASES: KeyRecordFoldCase[] = [
  {
-  "name": "the frozen binding transaction at K binds its author to key A",
+  "name": "section 3 with locktime 0 first mined at 699 where K is 700 and H 1000 binds nothing",
+  "rules": {
+   "keyRecordsFrom": 700,
+   "pqHeight": 1000
+  },
+  "start": {
+   "keys": [],
+   "seen": [],
+   "last": null
+  },
+  "entries": [
+   {
+    "author": "0x751e76e8199196d454941c45d1b3a323f1433bd6",
+    "height": 699,
+    "pos": 1,
+    "tx": {
+     "version": 1,
+     "inputs": [
+      {
+       "prevTxid": "0x1111111111111111111111111111111111111111111111111111111111111111",
+       "vout": 0,
+       "scriptSig": "0x40278d0bb62a4361edb7ca8b02e5de07dfc7c43489bba6cab8a8a2c1cbf244ecf51ed17a9a895f803b564c1cd3b0e54d91a59e19a72b62fa2cbd9680ffbdeb3dcc210279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798"
+      }
+     ],
+     "outputs": [
+      {
+       "value": 75000000,
+       "scriptPubkey": "0x751e76e8199196d454941c45d1b3a323f1433bd6"
+      }
+     ],
+     "locktime": 0,
+     "app": {
+      "type": "Propose",
+      "domain": "csd.key",
+      "payloadHash": "0x1dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda",
+      "uri": "slh-dsa-sha2-128s",
+      "expiresEpoch": 10000000
+     }
+    },
+    "txid": "0xecc7849813477114d2510cbd90163947bb6c1c5990571874fd0e2e8064bf430c",
+    "txBytes": "0x010000000100000000000000111111111111111111111111111111111111111111111111111111111111111100000000630000000000000040278d0bb62a4361edb7ca8b02e5de07dfc7c43489bba6cab8a8a2c1cbf244ecf51ed17a9a895f803b564c1cd3b0e54d91a59e19a72b62fa2cbd9680ffbdeb3dcc210279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f817980100000000000000c068780400000000751e76e8199196d454941c45d1b3a323f1433bd6000000000100000007000000000000006373642e6b65791dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda1100000000000000736c682d6473612d736861322d313238738096980000000000"
+   }
+  ],
+  "expected": {
+   "keys": [],
+   "seen": [
+    "0xecc7849813477114d2510cbd90163947bb6c1c5990571874fd0e2e8064bf430c"
+   ],
+   "last": {
+    "height": 699,
+    "pos": 1
+   }
+  }
+ },
+ {
+  "name": "section 3 with locktime 0 first mined at 700 where K is 700 and H 1000 binds nothing",
+  "rules": {
+   "keyRecordsFrom": 700,
+   "pqHeight": 1000
+  },
+  "start": {
+   "keys": [],
+   "seen": [],
+   "last": null
+  },
+  "entries": [
+   {
+    "author": "0x751e76e8199196d454941c45d1b3a323f1433bd6",
+    "height": 700,
+    "pos": 1,
+    "tx": {
+     "version": 1,
+     "inputs": [
+      {
+       "prevTxid": "0x1111111111111111111111111111111111111111111111111111111111111111",
+       "vout": 0,
+       "scriptSig": "0x40278d0bb62a4361edb7ca8b02e5de07dfc7c43489bba6cab8a8a2c1cbf244ecf51ed17a9a895f803b564c1cd3b0e54d91a59e19a72b62fa2cbd9680ffbdeb3dcc210279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798"
+      }
+     ],
+     "outputs": [
+      {
+       "value": 75000000,
+       "scriptPubkey": "0x751e76e8199196d454941c45d1b3a323f1433bd6"
+      }
+     ],
+     "locktime": 0,
+     "app": {
+      "type": "Propose",
+      "domain": "csd.key",
+      "payloadHash": "0x1dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda",
+      "uri": "slh-dsa-sha2-128s",
+      "expiresEpoch": 10000000
+     }
+    },
+    "txid": "0xecc7849813477114d2510cbd90163947bb6c1c5990571874fd0e2e8064bf430c",
+    "txBytes": "0x010000000100000000000000111111111111111111111111111111111111111111111111111111111111111100000000630000000000000040278d0bb62a4361edb7ca8b02e5de07dfc7c43489bba6cab8a8a2c1cbf244ecf51ed17a9a895f803b564c1cd3b0e54d91a59e19a72b62fa2cbd9680ffbdeb3dcc210279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f817980100000000000000c068780400000000751e76e8199196d454941c45d1b3a323f1433bd6000000000100000007000000000000006373642e6b65791dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda1100000000000000736c682d6473612d736861322d313238738096980000000000"
+   }
+  ],
+  "expected": {
+   "keys": [],
+   "seen": [
+    "0xecc7849813477114d2510cbd90163947bb6c1c5990571874fd0e2e8064bf430c"
+   ],
+   "last": {
+    "height": 700,
+    "pos": 1
+   }
+  }
+ },
+ {
+  "name": "section 3 with locktime 0 first mined at 800 where K is 700 and H 1000 binds nothing",
+  "rules": {
+   "keyRecordsFrom": 700,
+   "pqHeight": 1000
+  },
+  "start": {
+   "keys": [],
+   "seen": [],
+   "last": null
+  },
+  "entries": [
+   {
+    "author": "0x751e76e8199196d454941c45d1b3a323f1433bd6",
+    "height": 800,
+    "pos": 1,
+    "tx": {
+     "version": 1,
+     "inputs": [
+      {
+       "prevTxid": "0x1111111111111111111111111111111111111111111111111111111111111111",
+       "vout": 0,
+       "scriptSig": "0x40278d0bb62a4361edb7ca8b02e5de07dfc7c43489bba6cab8a8a2c1cbf244ecf51ed17a9a895f803b564c1cd3b0e54d91a59e19a72b62fa2cbd9680ffbdeb3dcc210279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798"
+      }
+     ],
+     "outputs": [
+      {
+       "value": 75000000,
+       "scriptPubkey": "0x751e76e8199196d454941c45d1b3a323f1433bd6"
+      }
+     ],
+     "locktime": 0,
+     "app": {
+      "type": "Propose",
+      "domain": "csd.key",
+      "payloadHash": "0x1dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda",
+      "uri": "slh-dsa-sha2-128s",
+      "expiresEpoch": 10000000
+     }
+    },
+    "txid": "0xecc7849813477114d2510cbd90163947bb6c1c5990571874fd0e2e8064bf430c",
+    "txBytes": "0x010000000100000000000000111111111111111111111111111111111111111111111111111111111111111100000000630000000000000040278d0bb62a4361edb7ca8b02e5de07dfc7c43489bba6cab8a8a2c1cbf244ecf51ed17a9a895f803b564c1cd3b0e54d91a59e19a72b62fa2cbd9680ffbdeb3dcc210279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f817980100000000000000c068780400000000751e76e8199196d454941c45d1b3a323f1433bd6000000000100000007000000000000006373642e6b65791dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda1100000000000000736c682d6473612d736861322d313238738096980000000000"
+   }
+  ],
+  "expected": {
+   "keys": [],
+   "seen": [
+    "0xecc7849813477114d2510cbd90163947bb6c1c5990571874fd0e2e8064bf430c"
+   ],
+   "last": {
+    "height": 800,
+    "pos": 1
+   }
+  }
+ },
+ {
+  "name": "section 3 with locktime 0 first mined at 1005 where K is 700 and H 1000 binds nothing",
+  "rules": {
+   "keyRecordsFrom": 700,
+   "pqHeight": 1000
+  },
+  "start": {
+   "keys": [],
+   "seen": [],
+   "last": null
+  },
+  "entries": [
+   {
+    "author": "0x751e76e8199196d454941c45d1b3a323f1433bd6",
+    "height": 1005,
+    "pos": 1,
+    "tx": {
+     "version": 1,
+     "inputs": [
+      {
+       "prevTxid": "0x1111111111111111111111111111111111111111111111111111111111111111",
+       "vout": 0,
+       "scriptSig": "0x40278d0bb62a4361edb7ca8b02e5de07dfc7c43489bba6cab8a8a2c1cbf244ecf51ed17a9a895f803b564c1cd3b0e54d91a59e19a72b62fa2cbd9680ffbdeb3dcc210279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798"
+      }
+     ],
+     "outputs": [
+      {
+       "value": 75000000,
+       "scriptPubkey": "0x751e76e8199196d454941c45d1b3a323f1433bd6"
+      }
+     ],
+     "locktime": 0,
+     "app": {
+      "type": "Propose",
+      "domain": "csd.key",
+      "payloadHash": "0x1dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda",
+      "uri": "slh-dsa-sha2-128s",
+      "expiresEpoch": 10000000
+     }
+    },
+    "txid": "0xecc7849813477114d2510cbd90163947bb6c1c5990571874fd0e2e8064bf430c",
+    "txBytes": "0x010000000100000000000000111111111111111111111111111111111111111111111111111111111111111100000000630000000000000040278d0bb62a4361edb7ca8b02e5de07dfc7c43489bba6cab8a8a2c1cbf244ecf51ed17a9a895f803b564c1cd3b0e54d91a59e19a72b62fa2cbd9680ffbdeb3dcc210279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f817980100000000000000c068780400000000751e76e8199196d454941c45d1b3a323f1433bd6000000000100000007000000000000006373642e6b65791dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda1100000000000000736c682d6473612d736861322d313238738096980000000000"
+   }
+  ],
+  "expected": {
+   "keys": [],
+   "seen": [
+    "0xecc7849813477114d2510cbd90163947bb6c1c5990571874fd0e2e8064bf430c"
+   ],
+   "last": {
+    "height": 1005,
+    "pos": 1
+   }
+  }
+ },
+ {
+  "name": "section 3 with locktime 699 first mined at 699 where K is 700 and H 1000 binds nothing",
+  "rules": {
+   "keyRecordsFrom": 700,
+   "pqHeight": 1000
+  },
+  "start": {
+   "keys": [],
+   "seen": [],
+   "last": null
+  },
+  "entries": [
+   {
+    "author": "0x751e76e8199196d454941c45d1b3a323f1433bd6",
+    "height": 699,
+    "pos": 1,
+    "tx": {
+     "version": 1,
+     "inputs": [
+      {
+       "prevTxid": "0x1111111111111111111111111111111111111111111111111111111111111111",
+       "vout": 0,
+       "scriptSig": "0x"
+      }
+     ],
+     "outputs": [
+      {
+       "value": 75000000,
+       "scriptPubkey": "0x751e76e8199196d454941c45d1b3a323f1433bd6"
+      }
+     ],
+     "locktime": 699,
+     "app": {
+      "type": "Propose",
+      "domain": "csd.key",
+      "payloadHash": "0x1dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda",
+      "uri": "slh-dsa-sha2-128s",
+      "expiresEpoch": 10000000
+     }
+    },
+    "txid": "0x647bc8208efa70636e365932211ebfbcb7513120f4e4ac7fca2d50e2c5cbb3a9",
+    "txBytes": "0x01000000010000000000000011111111111111111111111111111111111111111111111111111111111111110000000000000000000000000100000000000000c068780400000000751e76e8199196d454941c45d1b3a323f1433bd6bb0200000100000007000000000000006373642e6b65791dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda1100000000000000736c682d6473612d736861322d313238738096980000000000"
+   }
+  ],
+  "expected": {
+   "keys": [],
+   "seen": [
+    "0x647bc8208efa70636e365932211ebfbcb7513120f4e4ac7fca2d50e2c5cbb3a9"
+   ],
+   "last": {
+    "height": 699,
+    "pos": 1
+   }
+  }
+ },
+ {
+  "name": "section 3 with locktime 699 first mined at 700 where K is 700 and H 1000 binds nothing",
+  "rules": {
+   "keyRecordsFrom": 700,
+   "pqHeight": 1000
+  },
+  "start": {
+   "keys": [],
+   "seen": [],
+   "last": null
+  },
+  "entries": [
+   {
+    "author": "0x751e76e8199196d454941c45d1b3a323f1433bd6",
+    "height": 700,
+    "pos": 1,
+    "tx": {
+     "version": 1,
+     "inputs": [
+      {
+       "prevTxid": "0x1111111111111111111111111111111111111111111111111111111111111111",
+       "vout": 0,
+       "scriptSig": "0x"
+      }
+     ],
+     "outputs": [
+      {
+       "value": 75000000,
+       "scriptPubkey": "0x751e76e8199196d454941c45d1b3a323f1433bd6"
+      }
+     ],
+     "locktime": 699,
+     "app": {
+      "type": "Propose",
+      "domain": "csd.key",
+      "payloadHash": "0x1dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda",
+      "uri": "slh-dsa-sha2-128s",
+      "expiresEpoch": 10000000
+     }
+    },
+    "txid": "0x647bc8208efa70636e365932211ebfbcb7513120f4e4ac7fca2d50e2c5cbb3a9",
+    "txBytes": "0x01000000010000000000000011111111111111111111111111111111111111111111111111111111111111110000000000000000000000000100000000000000c068780400000000751e76e8199196d454941c45d1b3a323f1433bd6bb0200000100000007000000000000006373642e6b65791dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda1100000000000000736c682d6473612d736861322d313238738096980000000000"
+   }
+  ],
+  "expected": {
+   "keys": [],
+   "seen": [
+    "0x647bc8208efa70636e365932211ebfbcb7513120f4e4ac7fca2d50e2c5cbb3a9"
+   ],
+   "last": {
+    "height": 700,
+    "pos": 1
+   }
+  }
+ },
+ {
+  "name": "section 3 with locktime 699 first mined at 800 where K is 700 and H 1000 binds nothing",
+  "rules": {
+   "keyRecordsFrom": 700,
+   "pqHeight": 1000
+  },
+  "start": {
+   "keys": [],
+   "seen": [],
+   "last": null
+  },
+  "entries": [
+   {
+    "author": "0x751e76e8199196d454941c45d1b3a323f1433bd6",
+    "height": 800,
+    "pos": 1,
+    "tx": {
+     "version": 1,
+     "inputs": [
+      {
+       "prevTxid": "0x1111111111111111111111111111111111111111111111111111111111111111",
+       "vout": 0,
+       "scriptSig": "0x"
+      }
+     ],
+     "outputs": [
+      {
+       "value": 75000000,
+       "scriptPubkey": "0x751e76e8199196d454941c45d1b3a323f1433bd6"
+      }
+     ],
+     "locktime": 699,
+     "app": {
+      "type": "Propose",
+      "domain": "csd.key",
+      "payloadHash": "0x1dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda",
+      "uri": "slh-dsa-sha2-128s",
+      "expiresEpoch": 10000000
+     }
+    },
+    "txid": "0x647bc8208efa70636e365932211ebfbcb7513120f4e4ac7fca2d50e2c5cbb3a9",
+    "txBytes": "0x01000000010000000000000011111111111111111111111111111111111111111111111111111111111111110000000000000000000000000100000000000000c068780400000000751e76e8199196d454941c45d1b3a323f1433bd6bb0200000100000007000000000000006373642e6b65791dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda1100000000000000736c682d6473612d736861322d313238738096980000000000"
+   }
+  ],
+  "expected": {
+   "keys": [],
+   "seen": [
+    "0x647bc8208efa70636e365932211ebfbcb7513120f4e4ac7fca2d50e2c5cbb3a9"
+   ],
+   "last": {
+    "height": 800,
+    "pos": 1
+   }
+  }
+ },
+ {
+  "name": "section 3 with locktime 699 first mined at 1005 where K is 700 and H 1000 binds nothing",
+  "rules": {
+   "keyRecordsFrom": 700,
+   "pqHeight": 1000
+  },
+  "start": {
+   "keys": [],
+   "seen": [],
+   "last": null
+  },
+  "entries": [
+   {
+    "author": "0x751e76e8199196d454941c45d1b3a323f1433bd6",
+    "height": 1005,
+    "pos": 1,
+    "tx": {
+     "version": 1,
+     "inputs": [
+      {
+       "prevTxid": "0x1111111111111111111111111111111111111111111111111111111111111111",
+       "vout": 0,
+       "scriptSig": "0x"
+      }
+     ],
+     "outputs": [
+      {
+       "value": 75000000,
+       "scriptPubkey": "0x751e76e8199196d454941c45d1b3a323f1433bd6"
+      }
+     ],
+     "locktime": 699,
+     "app": {
+      "type": "Propose",
+      "domain": "csd.key",
+      "payloadHash": "0x1dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda",
+      "uri": "slh-dsa-sha2-128s",
+      "expiresEpoch": 10000000
+     }
+    },
+    "txid": "0x647bc8208efa70636e365932211ebfbcb7513120f4e4ac7fca2d50e2c5cbb3a9",
+    "txBytes": "0x01000000010000000000000011111111111111111111111111111111111111111111111111111111111111110000000000000000000000000100000000000000c068780400000000751e76e8199196d454941c45d1b3a323f1433bd6bb0200000100000007000000000000006373642e6b65791dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda1100000000000000736c682d6473612d736861322d313238738096980000000000"
+   }
+  ],
+  "expected": {
+   "keys": [],
+   "seen": [
+    "0x647bc8208efa70636e365932211ebfbcb7513120f4e4ac7fca2d50e2c5cbb3a9"
+   ],
+   "last": {
+    "height": 1005,
+    "pos": 1
+   }
+  }
+ },
+ {
+  "name": "section 3 with locktime 700 first mined at 699 where K is 700 and H 1000 binds nothing",
+  "rules": {
+   "keyRecordsFrom": 700,
+   "pqHeight": 1000
+  },
+  "start": {
+   "keys": [],
+   "seen": [],
+   "last": null
+  },
+  "entries": [
+   {
+    "author": "0x751e76e8199196d454941c45d1b3a323f1433bd6",
+    "height": 699,
+    "pos": 1,
+    "tx": {
+     "version": 1,
+     "inputs": [
+      {
+       "prevTxid": "0x1111111111111111111111111111111111111111111111111111111111111111",
+       "vout": 0,
+       "scriptSig": "0x4042c86fbc75f233f1ddc6c20ac16aa22df257f32a4b7a7ec1714b72579e972f73232f86e5002c99db8c2c8813818760c1c30d264eac1430a562d78b42e11381b6210279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798"
+      }
+     ],
+     "outputs": [
+      {
+       "value": 75000000,
+       "scriptPubkey": "0x751e76e8199196d454941c45d1b3a323f1433bd6"
+      }
+     ],
+     "locktime": 700,
+     "app": {
+      "type": "Propose",
+      "domain": "csd.key",
+      "payloadHash": "0x1dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda",
+      "uri": "slh-dsa-sha2-128s",
+      "expiresEpoch": 10000000
+     }
+    },
+    "txid": "0x9a69f45948192e780f331d0fb7d3c7264a0b3063c8befdd2ee70a279b688a80f",
+    "txBytes": "0x01000000010000000000000011111111111111111111111111111111111111111111111111111111111111110000000063000000000000004042c86fbc75f233f1ddc6c20ac16aa22df257f32a4b7a7ec1714b72579e972f73232f86e5002c99db8c2c8813818760c1c30d264eac1430a562d78b42e11381b6210279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f817980100000000000000c068780400000000751e76e8199196d454941c45d1b3a323f1433bd6bc0200000100000007000000000000006373642e6b65791dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda1100000000000000736c682d6473612d736861322d313238738096980000000000"
+   }
+  ],
+  "expected": {
+   "keys": [],
+   "seen": [
+    "0x9a69f45948192e780f331d0fb7d3c7264a0b3063c8befdd2ee70a279b688a80f"
+   ],
+   "last": {
+    "height": 699,
+    "pos": 1
+   }
+  }
+ },
+ {
+  "name": "section 3 with locktime 700 first mined at 700 where K is 700 and H 1000 binds",
+  "rules": {
+   "keyRecordsFrom": 700,
+   "pqHeight": 1000
+  },
+  "start": {
+   "keys": [],
+   "seen": [],
+   "last": null
+  },
+  "entries": [
+   {
+    "author": "0x751e76e8199196d454941c45d1b3a323f1433bd6",
+    "height": 700,
+    "pos": 1,
+    "tx": {
+     "version": 1,
+     "inputs": [
+      {
+       "prevTxid": "0x1111111111111111111111111111111111111111111111111111111111111111",
+       "vout": 0,
+       "scriptSig": "0x4042c86fbc75f233f1ddc6c20ac16aa22df257f32a4b7a7ec1714b72579e972f73232f86e5002c99db8c2c8813818760c1c30d264eac1430a562d78b42e11381b6210279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798"
+      }
+     ],
+     "outputs": [
+      {
+       "value": 75000000,
+       "scriptPubkey": "0x751e76e8199196d454941c45d1b3a323f1433bd6"
+      }
+     ],
+     "locktime": 700,
+     "app": {
+      "type": "Propose",
+      "domain": "csd.key",
+      "payloadHash": "0x1dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda",
+      "uri": "slh-dsa-sha2-128s",
+      "expiresEpoch": 10000000
+     }
+    },
+    "txid": "0x9a69f45948192e780f331d0fb7d3c7264a0b3063c8befdd2ee70a279b688a80f",
+    "txBytes": "0x01000000010000000000000011111111111111111111111111111111111111111111111111111111111111110000000063000000000000004042c86fbc75f233f1ddc6c20ac16aa22df257f32a4b7a7ec1714b72579e972f73232f86e5002c99db8c2c8813818760c1c30d264eac1430a562d78b42e11381b6210279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f817980100000000000000c068780400000000751e76e8199196d454941c45d1b3a323f1433bd6bc0200000100000007000000000000006373642e6b65791dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda1100000000000000736c682d6473612d736861322d313238738096980000000000"
+   }
+  ],
+  "expected": {
+   "keys": [
+    {
+     "address": "0x751e76e8199196d454941c45d1b3a323f1433bd6",
+     "entry": 0,
+     "commitment": "0x1dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda",
+     "txid": "0x9a69f45948192e780f331d0fb7d3c7264a0b3063c8befdd2ee70a279b688a80f",
+     "height": 700,
+     "pos": 1
+    }
+   ],
+   "seen": [
+    "0x9a69f45948192e780f331d0fb7d3c7264a0b3063c8befdd2ee70a279b688a80f"
+   ],
+   "last": {
+    "height": 700,
+    "pos": 1
+   }
+  }
+ },
+ {
+  "name": "section 3 with locktime 700 first mined at 800 where K is 700 and H 1000 binds",
+  "rules": {
+   "keyRecordsFrom": 700,
+   "pqHeight": 1000
+  },
+  "start": {
+   "keys": [],
+   "seen": [],
+   "last": null
+  },
+  "entries": [
+   {
+    "author": "0x751e76e8199196d454941c45d1b3a323f1433bd6",
+    "height": 800,
+    "pos": 1,
+    "tx": {
+     "version": 1,
+     "inputs": [
+      {
+       "prevTxid": "0x1111111111111111111111111111111111111111111111111111111111111111",
+       "vout": 0,
+       "scriptSig": "0x4042c86fbc75f233f1ddc6c20ac16aa22df257f32a4b7a7ec1714b72579e972f73232f86e5002c99db8c2c8813818760c1c30d264eac1430a562d78b42e11381b6210279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798"
+      }
+     ],
+     "outputs": [
+      {
+       "value": 75000000,
+       "scriptPubkey": "0x751e76e8199196d454941c45d1b3a323f1433bd6"
+      }
+     ],
+     "locktime": 700,
+     "app": {
+      "type": "Propose",
+      "domain": "csd.key",
+      "payloadHash": "0x1dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda",
+      "uri": "slh-dsa-sha2-128s",
+      "expiresEpoch": 10000000
+     }
+    },
+    "txid": "0x9a69f45948192e780f331d0fb7d3c7264a0b3063c8befdd2ee70a279b688a80f",
+    "txBytes": "0x01000000010000000000000011111111111111111111111111111111111111111111111111111111111111110000000063000000000000004042c86fbc75f233f1ddc6c20ac16aa22df257f32a4b7a7ec1714b72579e972f73232f86e5002c99db8c2c8813818760c1c30d264eac1430a562d78b42e11381b6210279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f817980100000000000000c068780400000000751e76e8199196d454941c45d1b3a323f1433bd6bc0200000100000007000000000000006373642e6b65791dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda1100000000000000736c682d6473612d736861322d313238738096980000000000"
+   }
+  ],
+  "expected": {
+   "keys": [
+    {
+     "address": "0x751e76e8199196d454941c45d1b3a323f1433bd6",
+     "entry": 0,
+     "commitment": "0x1dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda",
+     "txid": "0x9a69f45948192e780f331d0fb7d3c7264a0b3063c8befdd2ee70a279b688a80f",
+     "height": 800,
+     "pos": 1
+    }
+   ],
+   "seen": [
+    "0x9a69f45948192e780f331d0fb7d3c7264a0b3063c8befdd2ee70a279b688a80f"
+   ],
+   "last": {
+    "height": 800,
+    "pos": 1
+   }
+  }
+ },
+ {
+  "name": "section 3 with locktime 700 first mined at 1005 where K is 700 and H 1000 binds",
+  "rules": {
+   "keyRecordsFrom": 700,
+   "pqHeight": 1000
+  },
+  "start": {
+   "keys": [],
+   "seen": [],
+   "last": null
+  },
+  "entries": [
+   {
+    "author": "0x751e76e8199196d454941c45d1b3a323f1433bd6",
+    "height": 1005,
+    "pos": 1,
+    "tx": {
+     "version": 1,
+     "inputs": [
+      {
+       "prevTxid": "0x1111111111111111111111111111111111111111111111111111111111111111",
+       "vout": 0,
+       "scriptSig": "0x4042c86fbc75f233f1ddc6c20ac16aa22df257f32a4b7a7ec1714b72579e972f73232f86e5002c99db8c2c8813818760c1c30d264eac1430a562d78b42e11381b6210279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798"
+      }
+     ],
+     "outputs": [
+      {
+       "value": 75000000,
+       "scriptPubkey": "0x751e76e8199196d454941c45d1b3a323f1433bd6"
+      }
+     ],
+     "locktime": 700,
+     "app": {
+      "type": "Propose",
+      "domain": "csd.key",
+      "payloadHash": "0x1dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda",
+      "uri": "slh-dsa-sha2-128s",
+      "expiresEpoch": 10000000
+     }
+    },
+    "txid": "0x9a69f45948192e780f331d0fb7d3c7264a0b3063c8befdd2ee70a279b688a80f",
+    "txBytes": "0x01000000010000000000000011111111111111111111111111111111111111111111111111111111111111110000000063000000000000004042c86fbc75f233f1ddc6c20ac16aa22df257f32a4b7a7ec1714b72579e972f73232f86e5002c99db8c2c8813818760c1c30d264eac1430a562d78b42e11381b6210279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f817980100000000000000c068780400000000751e76e8199196d454941c45d1b3a323f1433bd6bc0200000100000007000000000000006373642e6b65791dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda1100000000000000736c682d6473612d736861322d313238738096980000000000"
+   }
+  ],
+  "expected": {
+   "keys": [
+    {
+     "address": "0x751e76e8199196d454941c45d1b3a323f1433bd6",
+     "entry": 0,
+     "commitment": "0x1dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda",
+     "txid": "0x9a69f45948192e780f331d0fb7d3c7264a0b3063c8befdd2ee70a279b688a80f",
+     "height": 1005,
+     "pos": 1
+    }
+   ],
+   "seen": [
+    "0x9a69f45948192e780f331d0fb7d3c7264a0b3063c8befdd2ee70a279b688a80f"
+   ],
+   "last": {
+    "height": 1005,
+    "pos": 1
+   }
+  }
+ },
+ {
+  "name": "section 3 with locktime 701 first mined at 699 where K is 700 and H 1000 binds nothing",
+  "rules": {
+   "keyRecordsFrom": 700,
+   "pqHeight": 1000
+  },
+  "start": {
+   "keys": [],
+   "seen": [],
+   "last": null
+  },
+  "entries": [
+   {
+    "author": "0x751e76e8199196d454941c45d1b3a323f1433bd6",
+    "height": 699,
+    "pos": 1,
+    "tx": {
+     "version": 1,
+     "inputs": [
+      {
+       "prevTxid": "0x1111111111111111111111111111111111111111111111111111111111111111",
+       "vout": 0,
+       "scriptSig": "0x"
+      }
+     ],
+     "outputs": [
+      {
+       "value": 75000000,
+       "scriptPubkey": "0x751e76e8199196d454941c45d1b3a323f1433bd6"
+      }
+     ],
+     "locktime": 701,
+     "app": {
+      "type": "Propose",
+      "domain": "csd.key",
+      "payloadHash": "0x1dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda",
+      "uri": "slh-dsa-sha2-128s",
+      "expiresEpoch": 10000000
+     }
+    },
+    "txid": "0x0554d6d43603afb95e061117daedd2e0ee26a224d87d46208ae92a5bd9815348",
+    "txBytes": "0x01000000010000000000000011111111111111111111111111111111111111111111111111111111111111110000000000000000000000000100000000000000c068780400000000751e76e8199196d454941c45d1b3a323f1433bd6bd0200000100000007000000000000006373642e6b65791dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda1100000000000000736c682d6473612d736861322d313238738096980000000000"
+   }
+  ],
+  "expected": {
+   "keys": [],
+   "seen": [
+    "0x0554d6d43603afb95e061117daedd2e0ee26a224d87d46208ae92a5bd9815348"
+   ],
+   "last": {
+    "height": 699,
+    "pos": 1
+   }
+  }
+ },
+ {
+  "name": "section 3 with locktime 701 first mined at 700 where K is 700 and H 1000 binds nothing",
+  "rules": {
+   "keyRecordsFrom": 700,
+   "pqHeight": 1000
+  },
+  "start": {
+   "keys": [],
+   "seen": [],
+   "last": null
+  },
+  "entries": [
+   {
+    "author": "0x751e76e8199196d454941c45d1b3a323f1433bd6",
+    "height": 700,
+    "pos": 1,
+    "tx": {
+     "version": 1,
+     "inputs": [
+      {
+       "prevTxid": "0x1111111111111111111111111111111111111111111111111111111111111111",
+       "vout": 0,
+       "scriptSig": "0x"
+      }
+     ],
+     "outputs": [
+      {
+       "value": 75000000,
+       "scriptPubkey": "0x751e76e8199196d454941c45d1b3a323f1433bd6"
+      }
+     ],
+     "locktime": 701,
+     "app": {
+      "type": "Propose",
+      "domain": "csd.key",
+      "payloadHash": "0x1dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda",
+      "uri": "slh-dsa-sha2-128s",
+      "expiresEpoch": 10000000
+     }
+    },
+    "txid": "0x0554d6d43603afb95e061117daedd2e0ee26a224d87d46208ae92a5bd9815348",
+    "txBytes": "0x01000000010000000000000011111111111111111111111111111111111111111111111111111111111111110000000000000000000000000100000000000000c068780400000000751e76e8199196d454941c45d1b3a323f1433bd6bd0200000100000007000000000000006373642e6b65791dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda1100000000000000736c682d6473612d736861322d313238738096980000000000"
+   }
+  ],
+  "expected": {
+   "keys": [],
+   "seen": [
+    "0x0554d6d43603afb95e061117daedd2e0ee26a224d87d46208ae92a5bd9815348"
+   ],
+   "last": {
+    "height": 700,
+    "pos": 1
+   }
+  }
+ },
+ {
+  "name": "section 3 with locktime 701 first mined at 800 where K is 700 and H 1000 binds nothing",
+  "rules": {
+   "keyRecordsFrom": 700,
+   "pqHeight": 1000
+  },
+  "start": {
+   "keys": [],
+   "seen": [],
+   "last": null
+  },
+  "entries": [
+   {
+    "author": "0x751e76e8199196d454941c45d1b3a323f1433bd6",
+    "height": 800,
+    "pos": 1,
+    "tx": {
+     "version": 1,
+     "inputs": [
+      {
+       "prevTxid": "0x1111111111111111111111111111111111111111111111111111111111111111",
+       "vout": 0,
+       "scriptSig": "0x"
+      }
+     ],
+     "outputs": [
+      {
+       "value": 75000000,
+       "scriptPubkey": "0x751e76e8199196d454941c45d1b3a323f1433bd6"
+      }
+     ],
+     "locktime": 701,
+     "app": {
+      "type": "Propose",
+      "domain": "csd.key",
+      "payloadHash": "0x1dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda",
+      "uri": "slh-dsa-sha2-128s",
+      "expiresEpoch": 10000000
+     }
+    },
+    "txid": "0x0554d6d43603afb95e061117daedd2e0ee26a224d87d46208ae92a5bd9815348",
+    "txBytes": "0x01000000010000000000000011111111111111111111111111111111111111111111111111111111111111110000000000000000000000000100000000000000c068780400000000751e76e8199196d454941c45d1b3a323f1433bd6bd0200000100000007000000000000006373642e6b65791dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda1100000000000000736c682d6473612d736861322d313238738096980000000000"
+   }
+  ],
+  "expected": {
+   "keys": [],
+   "seen": [
+    "0x0554d6d43603afb95e061117daedd2e0ee26a224d87d46208ae92a5bd9815348"
+   ],
+   "last": {
+    "height": 800,
+    "pos": 1
+   }
+  }
+ },
+ {
+  "name": "section 3 with locktime 701 first mined at 1005 where K is 700 and H 1000 binds nothing",
+  "rules": {
+   "keyRecordsFrom": 700,
+   "pqHeight": 1000
+  },
+  "start": {
+   "keys": [],
+   "seen": [],
+   "last": null
+  },
+  "entries": [
+   {
+    "author": "0x751e76e8199196d454941c45d1b3a323f1433bd6",
+    "height": 1005,
+    "pos": 1,
+    "tx": {
+     "version": 1,
+     "inputs": [
+      {
+       "prevTxid": "0x1111111111111111111111111111111111111111111111111111111111111111",
+       "vout": 0,
+       "scriptSig": "0x"
+      }
+     ],
+     "outputs": [
+      {
+       "value": 75000000,
+       "scriptPubkey": "0x751e76e8199196d454941c45d1b3a323f1433bd6"
+      }
+     ],
+     "locktime": 701,
+     "app": {
+      "type": "Propose",
+      "domain": "csd.key",
+      "payloadHash": "0x1dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda",
+      "uri": "slh-dsa-sha2-128s",
+      "expiresEpoch": 10000000
+     }
+    },
+    "txid": "0x0554d6d43603afb95e061117daedd2e0ee26a224d87d46208ae92a5bd9815348",
+    "txBytes": "0x01000000010000000000000011111111111111111111111111111111111111111111111111111111111111110000000000000000000000000100000000000000c068780400000000751e76e8199196d454941c45d1b3a323f1433bd6bd0200000100000007000000000000006373642e6b65791dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda1100000000000000736c682d6473612d736861322d313238738096980000000000"
+   }
+  ],
+  "expected": {
+   "keys": [],
+   "seen": [
+    "0x0554d6d43603afb95e061117daedd2e0ee26a224d87d46208ae92a5bd9815348"
+   ],
+   "last": {
+    "height": 1005,
+    "pos": 1
+   }
+  }
+ },
+ {
+  "name": "where K is 700 a locktime-0 record at 700 takes no first place: the locktime-700 record at 701 binds",
+  "rules": {
+   "keyRecordsFrom": 700,
+   "pqHeight": 1000
+  },
+  "start": {
+   "keys": [],
+   "seen": [],
+   "last": null
+  },
+  "entries": [
+   {
+    "author": "0x751e76e8199196d454941c45d1b3a323f1433bd6",
+    "height": 700,
+    "pos": 1,
+    "tx": {
+     "version": 1,
+     "inputs": [
+      {
+       "prevTxid": "0x1111111111111111111111111111111111111111111111111111111111111111",
+       "vout": 0,
+       "scriptSig": "0x40278d0bb62a4361edb7ca8b02e5de07dfc7c43489bba6cab8a8a2c1cbf244ecf51ed17a9a895f803b564c1cd3b0e54d91a59e19a72b62fa2cbd9680ffbdeb3dcc210279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798"
+      }
+     ],
+     "outputs": [
+      {
+       "value": 75000000,
+       "scriptPubkey": "0x751e76e8199196d454941c45d1b3a323f1433bd6"
+      }
+     ],
+     "locktime": 0,
+     "app": {
+      "type": "Propose",
+      "domain": "csd.key",
+      "payloadHash": "0x1dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda",
+      "uri": "slh-dsa-sha2-128s",
+      "expiresEpoch": 10000000
+     }
+    },
+    "txid": "0xecc7849813477114d2510cbd90163947bb6c1c5990571874fd0e2e8064bf430c",
+    "txBytes": "0x010000000100000000000000111111111111111111111111111111111111111111111111111111111111111100000000630000000000000040278d0bb62a4361edb7ca8b02e5de07dfc7c43489bba6cab8a8a2c1cbf244ecf51ed17a9a895f803b564c1cd3b0e54d91a59e19a72b62fa2cbd9680ffbdeb3dcc210279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f817980100000000000000c068780400000000751e76e8199196d454941c45d1b3a323f1433bd6000000000100000007000000000000006373642e6b65791dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda1100000000000000736c682d6473612d736861322d313238738096980000000000"
+   },
+   {
+    "author": "0x751e76e8199196d454941c45d1b3a323f1433bd6",
+    "height": 701,
+    "pos": 1,
+    "tx": {
+     "version": 1,
+     "inputs": [
+      {
+       "prevTxid": "0x1111111111111111111111111111111111111111111111111111111111111111",
+       "vout": 0,
+       "scriptSig": "0x4042c86fbc75f233f1ddc6c20ac16aa22df257f32a4b7a7ec1714b72579e972f73232f86e5002c99db8c2c8813818760c1c30d264eac1430a562d78b42e11381b6210279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798"
+      }
+     ],
+     "outputs": [
+      {
+       "value": 75000000,
+       "scriptPubkey": "0x751e76e8199196d454941c45d1b3a323f1433bd6"
+      }
+     ],
+     "locktime": 700,
+     "app": {
+      "type": "Propose",
+      "domain": "csd.key",
+      "payloadHash": "0x1dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda",
+      "uri": "slh-dsa-sha2-128s",
+      "expiresEpoch": 10000000
+     }
+    },
+    "txid": "0x9a69f45948192e780f331d0fb7d3c7264a0b3063c8befdd2ee70a279b688a80f",
+    "txBytes": "0x01000000010000000000000011111111111111111111111111111111111111111111111111111111111111110000000063000000000000004042c86fbc75f233f1ddc6c20ac16aa22df257f32a4b7a7ec1714b72579e972f73232f86e5002c99db8c2c8813818760c1c30d264eac1430a562d78b42e11381b6210279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f817980100000000000000c068780400000000751e76e8199196d454941c45d1b3a323f1433bd6bc0200000100000007000000000000006373642e6b65791dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda1100000000000000736c682d6473612d736861322d313238738096980000000000"
+   }
+  ],
+  "expected": {
+   "keys": [
+    {
+     "address": "0x751e76e8199196d454941c45d1b3a323f1433bd6",
+     "entry": 1,
+     "commitment": "0x1dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda",
+     "txid": "0x9a69f45948192e780f331d0fb7d3c7264a0b3063c8befdd2ee70a279b688a80f",
+     "height": 701,
+     "pos": 1
+    }
+   ],
+   "seen": [
+    "0x9a69f45948192e780f331d0fb7d3c7264a0b3063c8befdd2ee70a279b688a80f",
+    "0xecc7849813477114d2510cbd90163947bb6c1c5990571874fd0e2e8064bf430c"
+   ],
+   "last": {
+    "height": 701,
+    "pos": 1
+   }
+  }
+ },
+ {
+  "name": "a record whose locktime is not K, mined at 999, binds nothing and takes no first place",
+  "rules": {
+   "keyRecordsFrom": 1000,
+   "pqHeight": 2000
+  },
+  "start": {
+   "keys": [],
+   "seen": [],
+   "last": null
+  },
+  "entries": [
+   {
+    "author": "0x751e76e8199196d454941c45d1b3a323f1433bd6",
+    "height": 999,
+    "pos": 1,
+    "tx": {
+     "version": 1,
+     "locktime": 0,
+     "inputs": [
+      {
+       "prevTxid": "0x0000000000000000000000000000000000000000000000000000000000000005",
+       "vout": 0,
+       "scriptSig": "0x"
+      }
+     ],
+     "outputs": [
+      {
+       "value": 1000,
+       "scriptPubkey": "0x751e76e8199196d454941c45d1b3a323f1433bd6"
+      }
+     ],
+     "app": {
+      "type": "Propose",
+      "domain": "csd.key",
+      "payloadHash": "0x1dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda",
+      "uri": "slh-dsa-sha2-128s",
+      "expiresEpoch": 10000000
+     }
+    },
+    "txid": "0xcdf88c70da42c561d42dd20bf26c83c99057848626d9845f552ef8f2955a4815",
+    "txBytes": "0x01000000010000000000000000000000000000000000000000000000000000000000000000000000000000050000000000000000000000000100000000000000e803000000000000751e76e8199196d454941c45d1b3a323f1433bd6000000000100000007000000000000006373642e6b65791dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda1100000000000000736c682d6473612d736861322d313238738096980000000000"
+   },
+   {
+    "author": "0x751e76e8199196d454941c45d1b3a323f1433bd6",
+    "height": 999,
+    "pos": 2,
+    "tx": {
+     "version": 1,
+     "locktime": 999,
+     "inputs": [
+      {
+       "prevTxid": "0x0000000000000000000000000000000000000000000000000000000000000006",
+       "vout": 0,
+       "scriptSig": "0x"
+      }
+     ],
+     "outputs": [
+      {
+       "value": 1000,
+       "scriptPubkey": "0x751e76e8199196d454941c45d1b3a323f1433bd6"
+      }
+     ],
+     "app": {
+      "type": "Propose",
+      "domain": "csd.key",
+      "payloadHash": "0x1dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda",
+      "uri": "slh-dsa-sha2-128s",
+      "expiresEpoch": 10000000
+     }
+    },
+    "txid": "0xb8af73829a70558c4ab3be0e6a32a811e34c5c1939a4f46af88d9bbf9c92a985",
+    "txBytes": "0x01000000010000000000000000000000000000000000000000000000000000000000000000000000000000060000000000000000000000000100000000000000e803000000000000751e76e8199196d454941c45d1b3a323f1433bd6e70300000100000007000000000000006373642e6b65791dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda1100000000000000736c682d6473612d736861322d313238738096980000000000"
+   },
+   {
+    "author": "0x751e76e8199196d454941c45d1b3a323f1433bd6",
+    "height": 999,
+    "pos": 3,
+    "tx": {
+     "version": 1,
+     "locktime": 1001,
+     "inputs": [
+      {
+       "prevTxid": "0x0000000000000000000000000000000000000000000000000000000000000007",
+       "vout": 0,
+       "scriptSig": "0x"
+      }
+     ],
+     "outputs": [
+      {
+       "value": 1000,
+       "scriptPubkey": "0x751e76e8199196d454941c45d1b3a323f1433bd6"
+      }
+     ],
+     "app": {
+      "type": "Propose",
+      "domain": "csd.key",
+      "payloadHash": "0x1dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda",
+      "uri": "slh-dsa-sha2-128s",
+      "expiresEpoch": 10000000
+     }
+    },
+    "txid": "0x001327063404d0a00c8ad8376cb61d728219a19e1f0f97f221315ce31037fc75",
+    "txBytes": "0x01000000010000000000000000000000000000000000000000000000000000000000000000000000000000070000000000000000000000000100000000000000e803000000000000751e76e8199196d454941c45d1b3a323f1433bd6e90300000100000007000000000000006373642e6b65791dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda1100000000000000736c682d6473612d736861322d313238738096980000000000"
+   },
+   {
+    "author": "0x751e76e8199196d454941c45d1b3a323f1433bd6",
+    "height": 999,
+    "pos": 4,
+    "tx": {
+     "version": 1,
+     "locktime": 4294967295,
+     "inputs": [
+      {
+       "prevTxid": "0x0000000000000000000000000000000000000000000000000000000000000008",
+       "vout": 0,
+       "scriptSig": "0x"
+      }
+     ],
+     "outputs": [
+      {
+       "value": 1000,
+       "scriptPubkey": "0x751e76e8199196d454941c45d1b3a323f1433bd6"
+      }
+     ],
+     "app": {
+      "type": "Propose",
+      "domain": "csd.key",
+      "payloadHash": "0x1dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda",
+      "uri": "slh-dsa-sha2-128s",
+      "expiresEpoch": 10000000
+     }
+    },
+    "txid": "0x286536ee3b38bae8a708ea98feefffb15b93bcf7bd4b3e1a4d396b87ccb7d562",
+    "txBytes": "0x01000000010000000000000000000000000000000000000000000000000000000000000000000000000000080000000000000000000000000100000000000000e803000000000000751e76e8199196d454941c45d1b3a323f1433bd6ffffffff0100000007000000000000006373642e6b65791dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda1100000000000000736c682d6473612d736861322d313238738096980000000000"
+   },
+   {
+    "author": "0x751e76e8199196d454941c45d1b3a323f1433bd6",
+    "height": 1999,
+    "pos": 1,
+    "tx": {
+     "version": 1,
+     "locktime": 1000,
+     "inputs": [
+      {
+       "prevTxid": "0x0000000000000000000000000000000000000000000000000000000000000009",
+       "vout": 0,
+       "scriptSig": "0x"
+      }
+     ],
+     "outputs": [
+      {
+       "value": 1000,
+       "scriptPubkey": "0x751e76e8199196d454941c45d1b3a323f1433bd6"
+      }
+     ],
+     "app": {
+      "type": "Propose",
+      "domain": "csd.key",
+      "payloadHash": "0x8cc84561f9078bb42a629f83b012650ae650a4d71783228c0be3dd24abf99a16",
+      "uri": "slh-dsa-sha2-128s",
+      "expiresEpoch": 10000000
+     }
+    },
+    "txid": "0x077cf449ba3fdb4b3ec46fa89c95d753a332de63206a817f4109c60a3bd2405d",
+    "txBytes": "0x01000000010000000000000000000000000000000000000000000000000000000000000000000000000000090000000000000000000000000100000000000000e803000000000000751e76e8199196d454941c45d1b3a323f1433bd6e80300000100000007000000000000006373642e6b65798cc84561f9078bb42a629f83b012650ae650a4d71783228c0be3dd24abf99a161100000000000000736c682d6473612d736861322d313238738096980000000000"
+   }
+  ],
+  "expected": {
+   "keys": [
+    {
+     "address": "0x751e76e8199196d454941c45d1b3a323f1433bd6",
+     "entry": 4,
+     "commitment": "0x8cc84561f9078bb42a629f83b012650ae650a4d71783228c0be3dd24abf99a16",
+     "txid": "0x077cf449ba3fdb4b3ec46fa89c95d753a332de63206a817f4109c60a3bd2405d",
+     "height": 1999,
+     "pos": 1
+    }
+   ],
+   "seen": [
+    "0x001327063404d0a00c8ad8376cb61d728219a19e1f0f97f221315ce31037fc75",
+    "0x077cf449ba3fdb4b3ec46fa89c95d753a332de63206a817f4109c60a3bd2405d",
+    "0x286536ee3b38bae8a708ea98feefffb15b93bcf7bd4b3e1a4d396b87ccb7d562",
+    "0xb8af73829a70558c4ab3be0e6a32a811e34c5c1939a4f46af88d9bbf9c92a985",
+    "0xcdf88c70da42c561d42dd20bf26c83c99057848626d9845f552ef8f2955a4815"
+   ],
+   "last": {
+    "height": 1999,
+    "pos": 1
+   }
+  }
+ },
+ {
+  "name": "a record whose locktime is not K, mined at 1000, binds nothing and takes no first place",
+  "rules": {
+   "keyRecordsFrom": 1000,
+   "pqHeight": 2000
+  },
+  "start": {
+   "keys": [],
+   "seen": [],
+   "last": null
+  },
+  "entries": [
+   {
+    "author": "0x751e76e8199196d454941c45d1b3a323f1433bd6",
+    "height": 1000,
+    "pos": 1,
+    "tx": {
+     "version": 1,
+     "locktime": 0,
+     "inputs": [
+      {
+       "prevTxid": "0x000000000000000000000000000000000000000000000000000000000000000a",
+       "vout": 0,
+       "scriptSig": "0x"
+      }
+     ],
+     "outputs": [
+      {
+       "value": 1000,
+       "scriptPubkey": "0x751e76e8199196d454941c45d1b3a323f1433bd6"
+      }
+     ],
+     "app": {
+      "type": "Propose",
+      "domain": "csd.key",
+      "payloadHash": "0x1dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda",
+      "uri": "slh-dsa-sha2-128s",
+      "expiresEpoch": 10000000
+     }
+    },
+    "txid": "0x843a40392546b275d7bc6f6c6f001075d3c32afc1f2d20c3a4ce8c24d5447a2f",
+    "txBytes": "0x010000000100000000000000000000000000000000000000000000000000000000000000000000000000000a0000000000000000000000000100000000000000e803000000000000751e76e8199196d454941c45d1b3a323f1433bd6000000000100000007000000000000006373642e6b65791dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda1100000000000000736c682d6473612d736861322d313238738096980000000000"
+   },
+   {
+    "author": "0x751e76e8199196d454941c45d1b3a323f1433bd6",
+    "height": 1000,
+    "pos": 2,
+    "tx": {
+     "version": 1,
+     "locktime": 999,
+     "inputs": [
+      {
+       "prevTxid": "0x000000000000000000000000000000000000000000000000000000000000000b",
+       "vout": 0,
+       "scriptSig": "0x"
+      }
+     ],
+     "outputs": [
+      {
+       "value": 1000,
+       "scriptPubkey": "0x751e76e8199196d454941c45d1b3a323f1433bd6"
+      }
+     ],
+     "app": {
+      "type": "Propose",
+      "domain": "csd.key",
+      "payloadHash": "0x1dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda",
+      "uri": "slh-dsa-sha2-128s",
+      "expiresEpoch": 10000000
+     }
+    },
+    "txid": "0xf1d64291dad9cc3e53542a9d14ccb5d10dacff26227d49039fbde2b2a7627165",
+    "txBytes": "0x010000000100000000000000000000000000000000000000000000000000000000000000000000000000000b0000000000000000000000000100000000000000e803000000000000751e76e8199196d454941c45d1b3a323f1433bd6e70300000100000007000000000000006373642e6b65791dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda1100000000000000736c682d6473612d736861322d313238738096980000000000"
+   },
+   {
+    "author": "0x751e76e8199196d454941c45d1b3a323f1433bd6",
+    "height": 1000,
+    "pos": 3,
+    "tx": {
+     "version": 1,
+     "locktime": 1001,
+     "inputs": [
+      {
+       "prevTxid": "0x000000000000000000000000000000000000000000000000000000000000000c",
+       "vout": 0,
+       "scriptSig": "0x"
+      }
+     ],
+     "outputs": [
+      {
+       "value": 1000,
+       "scriptPubkey": "0x751e76e8199196d454941c45d1b3a323f1433bd6"
+      }
+     ],
+     "app": {
+      "type": "Propose",
+      "domain": "csd.key",
+      "payloadHash": "0x1dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda",
+      "uri": "slh-dsa-sha2-128s",
+      "expiresEpoch": 10000000
+     }
+    },
+    "txid": "0x7284b8844c041d412b373ab63f4734b72b5c272b3afe0f4d74834a828490eb84",
+    "txBytes": "0x010000000100000000000000000000000000000000000000000000000000000000000000000000000000000c0000000000000000000000000100000000000000e803000000000000751e76e8199196d454941c45d1b3a323f1433bd6e90300000100000007000000000000006373642e6b65791dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda1100000000000000736c682d6473612d736861322d313238738096980000000000"
+   },
+   {
+    "author": "0x751e76e8199196d454941c45d1b3a323f1433bd6",
+    "height": 1000,
+    "pos": 4,
+    "tx": {
+     "version": 1,
+     "locktime": 4294967295,
+     "inputs": [
+      {
+       "prevTxid": "0x000000000000000000000000000000000000000000000000000000000000000d",
+       "vout": 0,
+       "scriptSig": "0x"
+      }
+     ],
+     "outputs": [
+      {
+       "value": 1000,
+       "scriptPubkey": "0x751e76e8199196d454941c45d1b3a323f1433bd6"
+      }
+     ],
+     "app": {
+      "type": "Propose",
+      "domain": "csd.key",
+      "payloadHash": "0x1dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda",
+      "uri": "slh-dsa-sha2-128s",
+      "expiresEpoch": 10000000
+     }
+    },
+    "txid": "0x61c9818a31ad3d7d6dea607c87e687e7b874cd3b12d318b190bd8b17bc7fe38c",
+    "txBytes": "0x010000000100000000000000000000000000000000000000000000000000000000000000000000000000000d0000000000000000000000000100000000000000e803000000000000751e76e8199196d454941c45d1b3a323f1433bd6ffffffff0100000007000000000000006373642e6b65791dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda1100000000000000736c682d6473612d736861322d313238738096980000000000"
+   },
+   {
+    "author": "0x751e76e8199196d454941c45d1b3a323f1433bd6",
+    "height": 1999,
+    "pos": 1,
+    "tx": {
+     "version": 1,
+     "locktime": 1000,
+     "inputs": [
+      {
+       "prevTxid": "0x000000000000000000000000000000000000000000000000000000000000000e",
+       "vout": 0,
+       "scriptSig": "0x"
+      }
+     ],
+     "outputs": [
+      {
+       "value": 1000,
+       "scriptPubkey": "0x751e76e8199196d454941c45d1b3a323f1433bd6"
+      }
+     ],
+     "app": {
+      "type": "Propose",
+      "domain": "csd.key",
+      "payloadHash": "0x8cc84561f9078bb42a629f83b012650ae650a4d71783228c0be3dd24abf99a16",
+      "uri": "slh-dsa-sha2-128s",
+      "expiresEpoch": 10000000
+     }
+    },
+    "txid": "0xebdd2540a5b07a20d78525bbe6e8fff102493be84d74c9a23793b157e438cccc",
+    "txBytes": "0x010000000100000000000000000000000000000000000000000000000000000000000000000000000000000e0000000000000000000000000100000000000000e803000000000000751e76e8199196d454941c45d1b3a323f1433bd6e80300000100000007000000000000006373642e6b65798cc84561f9078bb42a629f83b012650ae650a4d71783228c0be3dd24abf99a161100000000000000736c682d6473612d736861322d313238738096980000000000"
+   }
+  ],
+  "expected": {
+   "keys": [
+    {
+     "address": "0x751e76e8199196d454941c45d1b3a323f1433bd6",
+     "entry": 4,
+     "commitment": "0x8cc84561f9078bb42a629f83b012650ae650a4d71783228c0be3dd24abf99a16",
+     "txid": "0xebdd2540a5b07a20d78525bbe6e8fff102493be84d74c9a23793b157e438cccc",
+     "height": 1999,
+     "pos": 1
+    }
+   ],
+   "seen": [
+    "0x61c9818a31ad3d7d6dea607c87e687e7b874cd3b12d318b190bd8b17bc7fe38c",
+    "0x7284b8844c041d412b373ab63f4734b72b5c272b3afe0f4d74834a828490eb84",
+    "0x843a40392546b275d7bc6f6c6f001075d3c32afc1f2d20c3a4ce8c24d5447a2f",
+    "0xebdd2540a5b07a20d78525bbe6e8fff102493be84d74c9a23793b157e438cccc",
+    "0xf1d64291dad9cc3e53542a9d14ccb5d10dacff26227d49039fbde2b2a7627165"
+   ],
+   "last": {
+    "height": 1999,
+    "pos": 1
+   }
+  }
+ },
+ {
+  "name": "a record whose locktime is not K, mined at 1001, binds nothing and takes no first place",
+  "rules": {
+   "keyRecordsFrom": 1000,
+   "pqHeight": 2000
+  },
+  "start": {
+   "keys": [],
+   "seen": [],
+   "last": null
+  },
+  "entries": [
+   {
+    "author": "0x751e76e8199196d454941c45d1b3a323f1433bd6",
+    "height": 1001,
+    "pos": 1,
+    "tx": {
+     "version": 1,
+     "locktime": 0,
+     "inputs": [
+      {
+       "prevTxid": "0x000000000000000000000000000000000000000000000000000000000000000f",
+       "vout": 0,
+       "scriptSig": "0x"
+      }
+     ],
+     "outputs": [
+      {
+       "value": 1000,
+       "scriptPubkey": "0x751e76e8199196d454941c45d1b3a323f1433bd6"
+      }
+     ],
+     "app": {
+      "type": "Propose",
+      "domain": "csd.key",
+      "payloadHash": "0x1dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda",
+      "uri": "slh-dsa-sha2-128s",
+      "expiresEpoch": 10000000
+     }
+    },
+    "txid": "0x5672b3b3c2cf4d137577323f487ffac84037b820b069dd85e337392361237d1b",
+    "txBytes": "0x010000000100000000000000000000000000000000000000000000000000000000000000000000000000000f0000000000000000000000000100000000000000e803000000000000751e76e8199196d454941c45d1b3a323f1433bd6000000000100000007000000000000006373642e6b65791dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda1100000000000000736c682d6473612d736861322d313238738096980000000000"
+   },
+   {
+    "author": "0x751e76e8199196d454941c45d1b3a323f1433bd6",
+    "height": 1001,
+    "pos": 2,
+    "tx": {
+     "version": 1,
+     "locktime": 999,
+     "inputs": [
+      {
+       "prevTxid": "0x0000000000000000000000000000000000000000000000000000000000000010",
+       "vout": 0,
+       "scriptSig": "0x"
+      }
+     ],
+     "outputs": [
+      {
+       "value": 1000,
+       "scriptPubkey": "0x751e76e8199196d454941c45d1b3a323f1433bd6"
+      }
+     ],
+     "app": {
+      "type": "Propose",
+      "domain": "csd.key",
+      "payloadHash": "0x1dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda",
+      "uri": "slh-dsa-sha2-128s",
+      "expiresEpoch": 10000000
+     }
+    },
+    "txid": "0x96644f5f362e1d933738db37ac8abef75428a50c248d67af9db1713892cfb9a8",
+    "txBytes": "0x01000000010000000000000000000000000000000000000000000000000000000000000000000000000000100000000000000000000000000100000000000000e803000000000000751e76e8199196d454941c45d1b3a323f1433bd6e70300000100000007000000000000006373642e6b65791dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda1100000000000000736c682d6473612d736861322d313238738096980000000000"
+   },
+   {
+    "author": "0x751e76e8199196d454941c45d1b3a323f1433bd6",
+    "height": 1001,
+    "pos": 3,
+    "tx": {
+     "version": 1,
+     "locktime": 1001,
+     "inputs": [
+      {
+       "prevTxid": "0x0000000000000000000000000000000000000000000000000000000000000011",
+       "vout": 0,
+       "scriptSig": "0x"
+      }
+     ],
+     "outputs": [
+      {
+       "value": 1000,
+       "scriptPubkey": "0x751e76e8199196d454941c45d1b3a323f1433bd6"
+      }
+     ],
+     "app": {
+      "type": "Propose",
+      "domain": "csd.key",
+      "payloadHash": "0x1dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda",
+      "uri": "slh-dsa-sha2-128s",
+      "expiresEpoch": 10000000
+     }
+    },
+    "txid": "0x18d3a28ceef3dc8e89959d2a0cdbc92d589987c01002e7a781fea926e9248b40",
+    "txBytes": "0x01000000010000000000000000000000000000000000000000000000000000000000000000000000000000110000000000000000000000000100000000000000e803000000000000751e76e8199196d454941c45d1b3a323f1433bd6e90300000100000007000000000000006373642e6b65791dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda1100000000000000736c682d6473612d736861322d313238738096980000000000"
+   },
+   {
+    "author": "0x751e76e8199196d454941c45d1b3a323f1433bd6",
+    "height": 1001,
+    "pos": 4,
+    "tx": {
+     "version": 1,
+     "locktime": 4294967295,
+     "inputs": [
+      {
+       "prevTxid": "0x0000000000000000000000000000000000000000000000000000000000000012",
+       "vout": 0,
+       "scriptSig": "0x"
+      }
+     ],
+     "outputs": [
+      {
+       "value": 1000,
+       "scriptPubkey": "0x751e76e8199196d454941c45d1b3a323f1433bd6"
+      }
+     ],
+     "app": {
+      "type": "Propose",
+      "domain": "csd.key",
+      "payloadHash": "0x1dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda",
+      "uri": "slh-dsa-sha2-128s",
+      "expiresEpoch": 10000000
+     }
+    },
+    "txid": "0x37c7232c3d309bdac065d2920a936c748252916c87a7966d450ee30e199beddf",
+    "txBytes": "0x01000000010000000000000000000000000000000000000000000000000000000000000000000000000000120000000000000000000000000100000000000000e803000000000000751e76e8199196d454941c45d1b3a323f1433bd6ffffffff0100000007000000000000006373642e6b65791dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda1100000000000000736c682d6473612d736861322d313238738096980000000000"
+   },
+   {
+    "author": "0x751e76e8199196d454941c45d1b3a323f1433bd6",
+    "height": 1999,
+    "pos": 1,
+    "tx": {
+     "version": 1,
+     "locktime": 1000,
+     "inputs": [
+      {
+       "prevTxid": "0x0000000000000000000000000000000000000000000000000000000000000013",
+       "vout": 0,
+       "scriptSig": "0x"
+      }
+     ],
+     "outputs": [
+      {
+       "value": 1000,
+       "scriptPubkey": "0x751e76e8199196d454941c45d1b3a323f1433bd6"
+      }
+     ],
+     "app": {
+      "type": "Propose",
+      "domain": "csd.key",
+      "payloadHash": "0x8cc84561f9078bb42a629f83b012650ae650a4d71783228c0be3dd24abf99a16",
+      "uri": "slh-dsa-sha2-128s",
+      "expiresEpoch": 10000000
+     }
+    },
+    "txid": "0xfcb2e8b5837b19d4e1a34e28b6d20ad7d0875c39180b1c9d7e438ea5b737703f",
+    "txBytes": "0x01000000010000000000000000000000000000000000000000000000000000000000000000000000000000130000000000000000000000000100000000000000e803000000000000751e76e8199196d454941c45d1b3a323f1433bd6e80300000100000007000000000000006373642e6b65798cc84561f9078bb42a629f83b012650ae650a4d71783228c0be3dd24abf99a161100000000000000736c682d6473612d736861322d313238738096980000000000"
+   }
+  ],
+  "expected": {
+   "keys": [
+    {
+     "address": "0x751e76e8199196d454941c45d1b3a323f1433bd6",
+     "entry": 4,
+     "commitment": "0x8cc84561f9078bb42a629f83b012650ae650a4d71783228c0be3dd24abf99a16",
+     "txid": "0xfcb2e8b5837b19d4e1a34e28b6d20ad7d0875c39180b1c9d7e438ea5b737703f",
+     "height": 1999,
+     "pos": 1
+    }
+   ],
+   "seen": [
+    "0x18d3a28ceef3dc8e89959d2a0cdbc92d589987c01002e7a781fea926e9248b40",
+    "0x37c7232c3d309bdac065d2920a936c748252916c87a7966d450ee30e199beddf",
+    "0x5672b3b3c2cf4d137577323f487ffac84037b820b069dd85e337392361237d1b",
+    "0x96644f5f362e1d933738db37ac8abef75428a50c248d67af9db1713892cfb9a8",
+    "0xfcb2e8b5837b19d4e1a34e28b6d20ad7d0875c39180b1c9d7e438ea5b737703f"
+   ],
+   "last": {
+    "height": 1999,
+    "pos": 1
+   }
+  }
+ },
+ {
+  "name": "from H a record whose locktime is not K binds nothing and replaces nothing",
+  "rules": {
+   "keyRecordsFrom": 1000,
+   "pqHeight": 2000
+  },
+  "start": {
+   "keys": [],
+   "seen": [],
+   "last": null
+  },
+  "entries": [
+   {
+    "author": "0x751e76e8199196d454941c45d1b3a323f1433bd6",
+    "height": 1000,
+    "pos": 1,
+    "tx": {
+     "version": 1,
+     "locktime": 1000,
+     "inputs": [
+      {
+       "prevTxid": "0x0000000000000000000000000000000000000000000000000000000000000014",
+       "vout": 0,
+       "scriptSig": "0x"
+      }
+     ],
+     "outputs": [
+      {
+       "value": 1000,
+       "scriptPubkey": "0x751e76e8199196d454941c45d1b3a323f1433bd6"
+      }
+     ],
+     "app": {
+      "type": "Propose",
+      "domain": "csd.key",
+      "payloadHash": "0x1dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda",
+      "uri": "slh-dsa-sha2-128s",
+      "expiresEpoch": 10000000
+     }
+    },
+    "txid": "0xce48a766023a383d545a2b3836699577687841320b1155eae3f43fd580a13384",
+    "txBytes": "0x01000000010000000000000000000000000000000000000000000000000000000000000000000000000000140000000000000000000000000100000000000000e803000000000000751e76e8199196d454941c45d1b3a323f1433bd6e80300000100000007000000000000006373642e6b65791dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda1100000000000000736c682d6473612d736861322d313238738096980000000000"
+   },
+   {
+    "author": "0x751e76e8199196d454941c45d1b3a323f1433bd6",
+    "height": 2000,
+    "pos": 1,
+    "tx": {
+     "version": 1,
+     "locktime": 0,
+     "inputs": [
+      {
+       "prevTxid": "0x0000000000000000000000000000000000000000000000000000000000000015",
+       "vout": 0,
+       "scriptSig": "0x"
+      }
+     ],
+     "outputs": [
+      {
+       "value": 1000,
+       "scriptPubkey": "0x751e76e8199196d454941c45d1b3a323f1433bd6"
+      }
+     ],
+     "app": {
+      "type": "Propose",
+      "domain": "csd.key",
+      "payloadHash": "0x1dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda",
+      "uri": "slh-dsa-sha2-128s",
+      "expiresEpoch": 10000000
+     }
+    },
+    "txid": "0x54d9472037bbb670a5fb212cf19b934780932511e8e6ddd839df026132dec3e2",
+    "txBytes": "0x01000000010000000000000000000000000000000000000000000000000000000000000000000000000000150000000000000000000000000100000000000000e803000000000000751e76e8199196d454941c45d1b3a323f1433bd6000000000100000007000000000000006373642e6b65791dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda1100000000000000736c682d6473612d736861322d313238738096980000000000"
+   },
+   {
+    "author": "0x751e76e8199196d454941c45d1b3a323f1433bd6",
+    "height": 2000,
+    "pos": 2,
+    "tx": {
+     "version": 1,
+     "locktime": 999,
+     "inputs": [
+      {
+       "prevTxid": "0x0000000000000000000000000000000000000000000000000000000000000016",
+       "vout": 0,
+       "scriptSig": "0x"
+      }
+     ],
+     "outputs": [
+      {
+       "value": 1000,
+       "scriptPubkey": "0x751e76e8199196d454941c45d1b3a323f1433bd6"
+      }
+     ],
+     "app": {
+      "type": "Propose",
+      "domain": "csd.key",
+      "payloadHash": "0x1dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda",
+      "uri": "slh-dsa-sha2-128s",
+      "expiresEpoch": 10000000
+     }
+    },
+    "txid": "0x18e4f41a32cefb30828bb61eb848977e5b6c345cd17f3cfc3b41373fd94ea743",
+    "txBytes": "0x01000000010000000000000000000000000000000000000000000000000000000000000000000000000000160000000000000000000000000100000000000000e803000000000000751e76e8199196d454941c45d1b3a323f1433bd6e70300000100000007000000000000006373642e6b65791dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda1100000000000000736c682d6473612d736861322d313238738096980000000000"
+   },
+   {
+    "author": "0x751e76e8199196d454941c45d1b3a323f1433bd6",
+    "height": 2000,
+    "pos": 3,
+    "tx": {
+     "version": 1,
+     "locktime": 1001,
+     "inputs": [
+      {
+       "prevTxid": "0x0000000000000000000000000000000000000000000000000000000000000017",
+       "vout": 0,
+       "scriptSig": "0x"
+      }
+     ],
+     "outputs": [
+      {
+       "value": 1000,
+       "scriptPubkey": "0x751e76e8199196d454941c45d1b3a323f1433bd6"
+      }
+     ],
+     "app": {
+      "type": "Propose",
+      "domain": "csd.key",
+      "payloadHash": "0x1dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda",
+      "uri": "slh-dsa-sha2-128s",
+      "expiresEpoch": 10000000
+     }
+    },
+    "txid": "0xbd429acdf2a673535bf189663b036d2db2e550a97369e29d4564192b28f5f9f4",
+    "txBytes": "0x01000000010000000000000000000000000000000000000000000000000000000000000000000000000000170000000000000000000000000100000000000000e803000000000000751e76e8199196d454941c45d1b3a323f1433bd6e90300000100000007000000000000006373642e6b65791dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda1100000000000000736c682d6473612d736861322d313238738096980000000000"
+   },
+   {
+    "author": "0x751e76e8199196d454941c45d1b3a323f1433bd6",
+    "height": 2000,
+    "pos": 4,
+    "tx": {
+     "version": 1,
+     "locktime": 4294967295,
+     "inputs": [
+      {
+       "prevTxid": "0x0000000000000000000000000000000000000000000000000000000000000018",
+       "vout": 0,
+       "scriptSig": "0x"
+      }
+     ],
+     "outputs": [
+      {
+       "value": 1000,
+       "scriptPubkey": "0x751e76e8199196d454941c45d1b3a323f1433bd6"
+      }
+     ],
+     "app": {
+      "type": "Propose",
+      "domain": "csd.key",
+      "payloadHash": "0x1dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda",
+      "uri": "slh-dsa-sha2-128s",
+      "expiresEpoch": 10000000
+     }
+    },
+    "txid": "0xa8d73f2607516e5d3f4c3831fcffe35eb1ec1608e21262d9e5d7aa808366092e",
+    "txBytes": "0x01000000010000000000000000000000000000000000000000000000000000000000000000000000000000180000000000000000000000000100000000000000e803000000000000751e76e8199196d454941c45d1b3a323f1433bd6ffffffff0100000007000000000000006373642e6b65791dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda1100000000000000736c682d6473612d736861322d313238738096980000000000"
+   }
+  ],
+  "expected": {
+   "keys": [
+    {
+     "address": "0x751e76e8199196d454941c45d1b3a323f1433bd6",
+     "entry": 0,
+     "commitment": "0x1dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda",
+     "txid": "0xce48a766023a383d545a2b3836699577687841320b1155eae3f43fd580a13384",
+     "height": 1000,
+     "pos": 1
+    }
+   ],
+   "seen": [
+    "0x18e4f41a32cefb30828bb61eb848977e5b6c345cd17f3cfc3b41373fd94ea743",
+    "0x54d9472037bbb670a5fb212cf19b934780932511e8e6ddd839df026132dec3e2",
+    "0xa8d73f2607516e5d3f4c3831fcffe35eb1ec1608e21262d9e5d7aa808366092e",
+    "0xbd429acdf2a673535bf189663b036d2db2e550a97369e29d4564192b28f5f9f4",
+    "0xce48a766023a383d545a2b3836699577687841320b1155eae3f43fd580a13384"
+   ],
+   "last": {
+    "height": 2000,
+    "pos": 4
+   }
+  }
+ },
+ {
+  "name": "inputs of two addresses, X's coin first: the record binds X and not Y",
+  "rules": {
+   "keyRecordsFrom": 1000,
+   "pqHeight": 2000
+  },
+  "start": {
+   "keys": [],
+   "seen": [],
+   "last": null
+  },
+  "entries": [
+   {
+    "author": "0x751e76e8199196d454941c45d1b3a323f1433bd6",
+    "height": 1001,
+    "pos": 1,
+    "tx": {
+     "version": 1,
+     "locktime": 1000,
+     "app": {
+      "type": "Propose",
+      "domain": "csd.key",
+      "payloadHash": "0x1dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda",
+      "uri": "slh-dsa-sha2-128s",
+      "expiresEpoch": 10000000
+     },
+     "outputs": [
+      {
+       "value": 75000000,
+       "scriptPubkey": "0x751e76e8199196d454941c45d1b3a323f1433bd6"
+      }
+     ],
+     "inputs": [
+      {
+       "prevTxid": "0x139f3b3d143eefa1783b40f2c6dd0df9c24d3f9fab1e950365635e38305cb9ad",
+       "vout": 0,
+       "scriptSig": "0x40965ae0f84cd131fbc0f632ca4b41ae04b0dfd55163088f8e3e71cec6a0ac32757dd92d6c11d15ad48402ba62ffc33d5c9aebcb583342fe379344de87cc1eb634210279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798"
+      },
+      {
+       "prevTxid": "0x668f1b84653d21b481615d1bed51bd230b19dd6d4dc00d0c31315606cc26473b",
+       "vout": 0,
+       "scriptSig": "0x40f87df0668f9a03a7f36f300b3b401a1f5a83d39c322aed15a10f53c50120da521996bf2265a029ec1c0b300b511e11bd6a034f8f870e4db927dbb16fd86d43922102c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5"
+      }
+     ]
+    },
+    "txid": "0x5d01daaf48ab6b7f1427298dfed51811a04aacd1fdcab924750860ae0b96f9da",
+    "txBytes": "0x010000000200000000000000139f3b3d143eefa1783b40f2c6dd0df9c24d3f9fab1e950365635e38305cb9ad00000000630000000000000040965ae0f84cd131fbc0f632ca4b41ae04b0dfd55163088f8e3e71cec6a0ac32757dd92d6c11d15ad48402ba62ffc33d5c9aebcb583342fe379344de87cc1eb634210279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798668f1b84653d21b481615d1bed51bd230b19dd6d4dc00d0c31315606cc26473b00000000630000000000000040f87df0668f9a03a7f36f300b3b401a1f5a83d39c322aed15a10f53c50120da521996bf2265a029ec1c0b300b511e11bd6a034f8f870e4db927dbb16fd86d43922102c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee50100000000000000c068780400000000751e76e8199196d454941c45d1b3a323f1433bd6e80300000100000007000000000000006373642e6b65791dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda1100000000000000736c682d6473612d736861322d313238738096980000000000",
+    "sources": [
+     "0x010000000100000000000000000000000000000000000000000000000000000000000000000000000000f001000000000000000000000000010000000000000080f0fa0200000000751e76e8199196d454941c45d1b3a323f1433bd60000000000000000",
+     "0x010000000100000000000000000000000000000000000000000000000000000000000000000000000000f002000000000000000000000000010000000000000080f0fa020000000006afd46bcdfd22ef94ac122aa11f241244a37ecc0000000000000000"
+    ]
+   }
+  ],
+  "expected": {
+   "keys": [
+    {
+     "address": "0x751e76e8199196d454941c45d1b3a323f1433bd6",
+     "entry": 0,
+     "commitment": "0x1dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda",
+     "txid": "0x5d01daaf48ab6b7f1427298dfed51811a04aacd1fdcab924750860ae0b96f9da",
+     "height": 1001,
+     "pos": 1
+    }
+   ],
+   "seen": [
+    "0x5d01daaf48ab6b7f1427298dfed51811a04aacd1fdcab924750860ae0b96f9da"
+   ],
+   "last": {
+    "height": 1001,
+    "pos": 1
+   }
+  }
+ },
+ {
+  "name": "inputs of two addresses, Y's coin first: the record binds Y and not X",
+  "rules": {
+   "keyRecordsFrom": 1000,
+   "pqHeight": 2000
+  },
+  "start": {
+   "keys": [],
+   "seen": [],
+   "last": null
+  },
+  "entries": [
+   {
+    "author": "0x06afd46bcdfd22ef94ac122aa11f241244a37ecc",
+    "height": 1001,
+    "pos": 1,
+    "tx": {
+     "version": 1,
+     "locktime": 1000,
+     "app": {
+      "type": "Propose",
+      "domain": "csd.key",
+      "payloadHash": "0x1dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda",
+      "uri": "slh-dsa-sha2-128s",
+      "expiresEpoch": 10000000
+     },
+     "outputs": [
+      {
+       "value": 75000000,
+       "scriptPubkey": "0x06afd46bcdfd22ef94ac122aa11f241244a37ecc"
+      }
+     ],
+     "inputs": [
+      {
+       "prevTxid": "0xc5db3bbfe2a7b01b07fd77849ed5c6d3b99c4e8b8785385b9ae68bddd48e91e3",
+       "vout": 0,
+       "scriptSig": "0x40e3ecfa6c4e1b850765ad9b8b4648fe774673f8bc0f0688e83197c3b3f345bbe34a86e9103334c47d016c47f1e22a1c30480d85a9472d3da75360d7febf9381462102c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5"
+      },
+      {
+       "prevTxid": "0x2a573ba1f8d952f64dc1d98d6e559d27e75b23ff76127a59b39efa7fa8485dda",
+       "vout": 0,
+       "scriptSig": "0x40df8295963ca9db3fd6c1f1ba227bbaea612a8c240ec5bea63354b0a4f9f5b9d1465d53d0f1217c9fa0cfc676d0085bfd21c0746cf85ca03f48d07586b8776d0b210279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798"
+      }
+     ]
+    },
+    "txid": "0x2ccca1b15ab96459f2b2ed3aacfc020bfb38986c1f2548af5be525766f024d37",
+    "txBytes": "0x010000000200000000000000c5db3bbfe2a7b01b07fd77849ed5c6d3b99c4e8b8785385b9ae68bddd48e91e300000000630000000000000040e3ecfa6c4e1b850765ad9b8b4648fe774673f8bc0f0688e83197c3b3f345bbe34a86e9103334c47d016c47f1e22a1c30480d85a9472d3da75360d7febf9381462102c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee52a573ba1f8d952f64dc1d98d6e559d27e75b23ff76127a59b39efa7fa8485dda00000000630000000000000040df8295963ca9db3fd6c1f1ba227bbaea612a8c240ec5bea63354b0a4f9f5b9d1465d53d0f1217c9fa0cfc676d0085bfd21c0746cf85ca03f48d07586b8776d0b210279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f817980100000000000000c06878040000000006afd46bcdfd22ef94ac122aa11f241244a37ecce80300000100000007000000000000006373642e6b65791dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda1100000000000000736c682d6473612d736861322d313238738096980000000000",
+    "sources": [
+     "0x010000000100000000000000000000000000000000000000000000000000000000000000000000000000f001000000000000000000000000010000000000000080f0fa020000000006afd46bcdfd22ef94ac122aa11f241244a37ecc0000000000000000",
+     "0x010000000100000000000000000000000000000000000000000000000000000000000000000000000000f002000000000000000000000000010000000000000080f0fa0200000000751e76e8199196d454941c45d1b3a323f1433bd60000000000000000"
+    ]
+   }
+  ],
+  "expected": {
+   "keys": [
+    {
+     "address": "0x06afd46bcdfd22ef94ac122aa11f241244a37ecc",
+     "entry": 0,
+     "commitment": "0x1dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda",
+     "txid": "0x2ccca1b15ab96459f2b2ed3aacfc020bfb38986c1f2548af5be525766f024d37",
+     "height": 1001,
+     "pos": 1
+    }
+   ],
+   "seen": [
+    "0x2ccca1b15ab96459f2b2ed3aacfc020bfb38986c1f2548af5be525766f024d37"
+   ],
+   "last": {
+    "height": 1001,
+    "pos": 1
+   }
+  }
+ },
+ {
+  "name": "inputs of two addresses, Y's coin first, the output paying a third address: the record binds Y",
+  "rules": {
+   "keyRecordsFrom": 1000,
+   "pqHeight": 2000
+  },
+  "start": {
+   "keys": [],
+   "seen": [],
+   "last": null
+  },
+  "entries": [
+   {
+    "author": "0x06afd46bcdfd22ef94ac122aa11f241244a37ecc",
+    "height": 1001,
+    "pos": 1,
+    "tx": {
+     "version": 1,
+     "locktime": 1000,
+     "app": {
+      "type": "Propose",
+      "domain": "csd.key",
+      "payloadHash": "0x1dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda",
+      "uri": "slh-dsa-sha2-128s",
+      "expiresEpoch": 10000000
+     },
+     "outputs": [
+      {
+       "value": 75000000,
+       "scriptPubkey": "0x5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
+      }
+     ],
+     "inputs": [
+      {
+       "prevTxid": "0xc5db3bbfe2a7b01b07fd77849ed5c6d3b99c4e8b8785385b9ae68bddd48e91e3",
+       "vout": 0,
+       "scriptSig": "0x4071293086dfeaf45474dde8f91bf8b9b93d616b354dfe8042d595d581a0b660073148bc20943d335e69f3c9c74c588d2e5aca1c4d3311cffb33b08c910d519f242102c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5"
+      },
+      {
+       "prevTxid": "0x2a573ba1f8d952f64dc1d98d6e559d27e75b23ff76127a59b39efa7fa8485dda",
+       "vout": 0,
+       "scriptSig": "0x40b6495195a8308a83d6f32bf4676be359898253070216e1c731e70f6c525077523c105c811cec4bbb1bf5b59bc23e3ae8c503685c14530b73ec8fccf188cfbd00210279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798"
+      }
+     ]
+    },
+    "txid": "0x7dd646c0accae9f502454d970229cfe7c1456a19307a565075a9b6481e943ac0",
+    "txBytes": "0x010000000200000000000000c5db3bbfe2a7b01b07fd77849ed5c6d3b99c4e8b8785385b9ae68bddd48e91e30000000063000000000000004071293086dfeaf45474dde8f91bf8b9b93d616b354dfe8042d595d581a0b660073148bc20943d335e69f3c9c74c588d2e5aca1c4d3311cffb33b08c910d519f242102c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee52a573ba1f8d952f64dc1d98d6e559d27e75b23ff76127a59b39efa7fa8485dda00000000630000000000000040b6495195a8308a83d6f32bf4676be359898253070216e1c731e70f6c525077523c105c811cec4bbb1bf5b59bc23e3ae8c503685c14530b73ec8fccf188cfbd00210279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f817980100000000000000c0687804000000005a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5ae80300000100000007000000000000006373642e6b65791dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda1100000000000000736c682d6473612d736861322d313238738096980000000000",
+    "sources": [
+     "0x010000000100000000000000000000000000000000000000000000000000000000000000000000000000f001000000000000000000000000010000000000000080f0fa020000000006afd46bcdfd22ef94ac122aa11f241244a37ecc0000000000000000",
+     "0x010000000100000000000000000000000000000000000000000000000000000000000000000000000000f002000000000000000000000000010000000000000080f0fa0200000000751e76e8199196d454941c45d1b3a323f1433bd60000000000000000"
+    ]
+   }
+  ],
+  "expected": {
+   "keys": [
+    {
+     "address": "0x06afd46bcdfd22ef94ac122aa11f241244a37ecc",
+     "entry": 0,
+     "commitment": "0x1dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda",
+     "txid": "0x7dd646c0accae9f502454d970229cfe7c1456a19307a565075a9b6481e943ac0",
+     "height": 1001,
+     "pos": 1
+    }
+   ],
+   "seen": [
+    "0x7dd646c0accae9f502454d970229cfe7c1456a19307a565075a9b6481e943ac0"
+   ],
+   "last": {
+    "height": 1001,
+    "pos": 1
+   }
+  }
+ },
+ {
+  "name": "inputs of two addresses, X's coin first, the output paying Y: the record binds X and not Y",
+  "rules": {
+   "keyRecordsFrom": 1000,
+   "pqHeight": 2000
+  },
+  "start": {
+   "keys": [],
+   "seen": [],
+   "last": null
+  },
+  "entries": [
+   {
+    "author": "0x751e76e8199196d454941c45d1b3a323f1433bd6",
+    "height": 1001,
+    "pos": 1,
+    "tx": {
+     "version": 1,
+     "locktime": 1000,
+     "app": {
+      "type": "Propose",
+      "domain": "csd.key",
+      "payloadHash": "0x1dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda",
+      "uri": "slh-dsa-sha2-128s",
+      "expiresEpoch": 10000000
+     },
+     "outputs": [
+      {
+       "value": 75000000,
+       "scriptPubkey": "0x06afd46bcdfd22ef94ac122aa11f241244a37ecc"
+      }
+     ],
+     "inputs": [
+      {
+       "prevTxid": "0x139f3b3d143eefa1783b40f2c6dd0df9c24d3f9fab1e950365635e38305cb9ad",
+       "vout": 0,
+       "scriptSig": "0x401f18239e396d3eb9fb33e4ed4b452d38955fc79e3b1dc2b8633a66d12198ef910fbd1a73908e211bbe9f3686297bafebe3c0bc5879b094a4bb99af65e557f4e3210279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798"
+      },
+      {
+       "prevTxid": "0x668f1b84653d21b481615d1bed51bd230b19dd6d4dc00d0c31315606cc26473b",
+       "vout": 0,
+       "scriptSig": "0x400c5da1e2f558d3991f166f57431c90498a9b8e80d5ff75fe2b4144d4354acb077208056996238671f8ed2f50e657f249cf2f205a55b727e0d00e322aeadc33c42102c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5"
+      }
+     ]
+    },
+    "txid": "0xcb07d08c5a4a7524e9897e96a35341d8a7a0c416ab6411d20197123f7b1389de",
+    "txBytes": "0x010000000200000000000000139f3b3d143eefa1783b40f2c6dd0df9c24d3f9fab1e950365635e38305cb9ad000000006300000000000000401f18239e396d3eb9fb33e4ed4b452d38955fc79e3b1dc2b8633a66d12198ef910fbd1a73908e211bbe9f3686297bafebe3c0bc5879b094a4bb99af65e557f4e3210279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798668f1b84653d21b481615d1bed51bd230b19dd6d4dc00d0c31315606cc26473b000000006300000000000000400c5da1e2f558d3991f166f57431c90498a9b8e80d5ff75fe2b4144d4354acb077208056996238671f8ed2f50e657f249cf2f205a55b727e0d00e322aeadc33c42102c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee50100000000000000c06878040000000006afd46bcdfd22ef94ac122aa11f241244a37ecce80300000100000007000000000000006373642e6b65791dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda1100000000000000736c682d6473612d736861322d313238738096980000000000",
+    "sources": [
+     "0x010000000100000000000000000000000000000000000000000000000000000000000000000000000000f001000000000000000000000000010000000000000080f0fa0200000000751e76e8199196d454941c45d1b3a323f1433bd60000000000000000",
+     "0x010000000100000000000000000000000000000000000000000000000000000000000000000000000000f002000000000000000000000000010000000000000080f0fa020000000006afd46bcdfd22ef94ac122aa11f241244a37ecc0000000000000000"
+    ]
+   }
+  ],
+  "expected": {
+   "keys": [
+    {
+     "address": "0x751e76e8199196d454941c45d1b3a323f1433bd6",
+     "entry": 0,
+     "commitment": "0x1dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda",
+     "txid": "0xcb07d08c5a4a7524e9897e96a35341d8a7a0c416ab6411d20197123f7b1389de",
+     "height": 1001,
+     "pos": 1
+    }
+   ],
+   "seen": [
+    "0xcb07d08c5a4a7524e9897e96a35341d8a7a0c416ab6411d20197123f7b1389de"
+   ],
+   "last": {
+    "height": 1001,
+    "pos": 1
+   }
+  }
+ },
+ {
+  "name": "the frozen section 3 (locktime 0) binds nothing where K is named",
   "rules": {
    "keyRecordsFrom": 1000,
    "pqHeight": 2000
@@ -68,16 +2134,7 @@ export const KEY_RECORD_FOLD_CASES: KeyRecordFoldCase[] = [
    }
   ],
   "expected": {
-   "keys": [
-    {
-     "address": "0x751e76e8199196d454941c45d1b3a323f1433bd6",
-     "entry": 0,
-     "commitment": "0x1dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda",
-     "txid": "0xecc7849813477114d2510cbd90163947bb6c1c5990571874fd0e2e8064bf430c",
-     "height": 1000,
-     "pos": 1
-    }
-   ],
+   "keys": [],
    "seen": [
     "0xecc7849813477114d2510cbd90163947bb6c1c5990571874fd0e2e8064bf430c"
    ],
@@ -105,10 +2162,10 @@ export const KEY_RECORD_FOLD_CASES: KeyRecordFoldCase[] = [
     "pos": 1,
     "tx": {
      "version": 1,
-     "locktime": 0,
+     "locktime": 1000,
      "inputs": [
       {
-       "prevTxid": "0x0000000000000000000000000000000000000000000000000000000000000005",
+       "prevTxid": "0x0000000000000000000000000000000000000000000000000000000000000019",
        "vout": 0,
        "scriptSig": "0x"
       }
@@ -127,14 +2184,14 @@ export const KEY_RECORD_FOLD_CASES: KeyRecordFoldCase[] = [
       "expiresEpoch": 10000000
      }
     },
-    "txid": "0xcdf88c70da42c561d42dd20bf26c83c99057848626d9845f552ef8f2955a4815",
-    "txBytes": "0x01000000010000000000000000000000000000000000000000000000000000000000000000000000000000050000000000000000000000000100000000000000e803000000000000751e76e8199196d454941c45d1b3a323f1433bd6000000000100000007000000000000006373642e6b65791dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda1100000000000000736c682d6473612d736861322d313238738096980000000000"
+    "txid": "0x22107356954bc2de45432785d56224dcfb32a9d7b125f84fa60b00a453c4efd9",
+    "txBytes": "0x01000000010000000000000000000000000000000000000000000000000000000000000000000000000000190000000000000000000000000100000000000000e803000000000000751e76e8199196d454941c45d1b3a323f1433bd6e80300000100000007000000000000006373642e6b65791dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda1100000000000000736c682d6473612d736861322d313238738096980000000000"
    }
   ],
   "expected": {
    "keys": [],
    "seen": [
-    "0xcdf88c70da42c561d42dd20bf26c83c99057848626d9845f552ef8f2955a4815"
+    "0x22107356954bc2de45432785d56224dcfb32a9d7b125f84fa60b00a453c4efd9"
    ],
    "last": {
     "height": 999,
@@ -160,10 +2217,10 @@ export const KEY_RECORD_FOLD_CASES: KeyRecordFoldCase[] = [
     "pos": 1,
     "tx": {
      "version": 1,
-     "locktime": 0,
+     "locktime": 1000,
      "inputs": [
       {
-       "prevTxid": "0x0000000000000000000000000000000000000000000000000000000000000006",
+       "prevTxid": "0x000000000000000000000000000000000000000000000000000000000000001a",
        "vout": 0,
        "scriptSig": "0x"
       }
@@ -182,8 +2239,8 @@ export const KEY_RECORD_FOLD_CASES: KeyRecordFoldCase[] = [
       "expiresEpoch": 10000000
      }
     },
-    "txid": "0x30a73da0bb5061491382e9ee15f1fbadc71625f1033eb57588c92e196573ad13",
-    "txBytes": "0x01000000010000000000000000000000000000000000000000000000000000000000000000000000000000060000000000000000000000000100000000000000e803000000000000751e76e8199196d454941c45d1b3a323f1433bd6000000000100000007000000000000006373642e6b65798cc84561f9078bb42a629f83b012650ae650a4d71783228c0be3dd24abf99a161100000000000000736c682d6473612d736861322d313238738096980000000000"
+    "txid": "0x16f3c94701c5ee83f487862db07c94fa162676db60500673cf70b1ee8368609e",
+    "txBytes": "0x010000000100000000000000000000000000000000000000000000000000000000000000000000000000001a0000000000000000000000000100000000000000e803000000000000751e76e8199196d454941c45d1b3a323f1433bd6e80300000100000007000000000000006373642e6b65798cc84561f9078bb42a629f83b012650ae650a4d71783228c0be3dd24abf99a161100000000000000736c682d6473612d736861322d313238738096980000000000"
    },
    {
     "author": "0x751e76e8199196d454941c45d1b3a323f1433bd6",
@@ -191,10 +2248,10 @@ export const KEY_RECORD_FOLD_CASES: KeyRecordFoldCase[] = [
     "pos": 1,
     "tx": {
      "version": 1,
-     "locktime": 0,
+     "locktime": 1000,
      "inputs": [
       {
-       "prevTxid": "0x0000000000000000000000000000000000000000000000000000000000000007",
+       "prevTxid": "0x000000000000000000000000000000000000000000000000000000000000001b",
        "vout": 0,
        "scriptSig": "0x"
       }
@@ -213,8 +2270,8 @@ export const KEY_RECORD_FOLD_CASES: KeyRecordFoldCase[] = [
       "expiresEpoch": 10000000
      }
     },
-    "txid": "0xccabc6a483fbd81277207cb00739d7d39f7e87622b1ca88201e4ddf89cee6f6a",
-    "txBytes": "0x01000000010000000000000000000000000000000000000000000000000000000000000000000000000000070000000000000000000000000100000000000000e803000000000000751e76e8199196d454941c45d1b3a323f1433bd6000000000100000007000000000000006373642e6b65791dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda1100000000000000736c682d6473612d736861322d313238738096980000000000"
+    "txid": "0xa73323d5ad316632e2a0061469b35975a32b05fd7f95e892da7593796d9f7a59",
+    "txBytes": "0x010000000100000000000000000000000000000000000000000000000000000000000000000000000000001b0000000000000000000000000100000000000000e803000000000000751e76e8199196d454941c45d1b3a323f1433bd6e80300000100000007000000000000006373642e6b65791dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda1100000000000000736c682d6473612d736861322d313238738096980000000000"
    }
   ],
   "expected": {
@@ -223,14 +2280,14 @@ export const KEY_RECORD_FOLD_CASES: KeyRecordFoldCase[] = [
      "address": "0x751e76e8199196d454941c45d1b3a323f1433bd6",
      "entry": 1,
      "commitment": "0x1dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda",
-     "txid": "0xccabc6a483fbd81277207cb00739d7d39f7e87622b1ca88201e4ddf89cee6f6a",
+     "txid": "0xa73323d5ad316632e2a0061469b35975a32b05fd7f95e892da7593796d9f7a59",
      "height": 1000,
      "pos": 1
     }
    ],
    "seen": [
-    "0x30a73da0bb5061491382e9ee15f1fbadc71625f1033eb57588c92e196573ad13",
-    "0xccabc6a483fbd81277207cb00739d7d39f7e87622b1ca88201e4ddf89cee6f6a"
+    "0x16f3c94701c5ee83f487862db07c94fa162676db60500673cf70b1ee8368609e",
+    "0xa73323d5ad316632e2a0061469b35975a32b05fd7f95e892da7593796d9f7a59"
    ],
    "last": {
     "height": 1000,
@@ -256,10 +2313,10 @@ export const KEY_RECORD_FOLD_CASES: KeyRecordFoldCase[] = [
     "pos": 1,
     "tx": {
      "version": 1,
-     "locktime": 0,
+     "locktime": 1000,
      "inputs": [
       {
-       "prevTxid": "0x0000000000000000000000000000000000000000000000000000000000000008",
+       "prevTxid": "0x000000000000000000000000000000000000000000000000000000000000001c",
        "vout": 0,
        "scriptSig": "0x"
       }
@@ -278,8 +2335,8 @@ export const KEY_RECORD_FOLD_CASES: KeyRecordFoldCase[] = [
       "expiresEpoch": 10000000
      }
     },
-    "txid": "0x5d5c5c61cd5d0021a0f1089b02f988820690aa7a448926287435f039c0432fff",
-    "txBytes": "0x01000000010000000000000000000000000000000000000000000000000000000000000000000000000000080000000000000000000000000100000000000000e803000000000000751e76e8199196d454941c45d1b3a323f1433bd6000000000100000007000000000000006373642e6b65791dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda1100000000000000736c682d6473612d736861322d313238738096980000000000"
+    "txid": "0x882faa5dae0b4737314b9b06b0eede902e51e389d3b5afffa93ae151601d5af1",
+    "txBytes": "0x010000000100000000000000000000000000000000000000000000000000000000000000000000000000001c0000000000000000000000000100000000000000e803000000000000751e76e8199196d454941c45d1b3a323f1433bd6e80300000100000007000000000000006373642e6b65791dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda1100000000000000736c682d6473612d736861322d313238738096980000000000"
    },
    {
     "author": "0x751e76e8199196d454941c45d1b3a323f1433bd6",
@@ -287,10 +2344,10 @@ export const KEY_RECORD_FOLD_CASES: KeyRecordFoldCase[] = [
     "pos": 1,
     "tx": {
      "version": 1,
-     "locktime": 0,
+     "locktime": 1000,
      "inputs": [
       {
-       "prevTxid": "0x0000000000000000000000000000000000000000000000000000000000000009",
+       "prevTxid": "0x000000000000000000000000000000000000000000000000000000000000001d",
        "vout": 0,
        "scriptSig": "0x"
       }
@@ -309,8 +2366,8 @@ export const KEY_RECORD_FOLD_CASES: KeyRecordFoldCase[] = [
       "expiresEpoch": 10000000
      }
     },
-    "txid": "0x7fa90685eda39b7f236cb98cf7976e2882e2e0f3e4834ac577e0196abe9469a3",
-    "txBytes": "0x01000000010000000000000000000000000000000000000000000000000000000000000000000000000000090000000000000000000000000100000000000000e803000000000000751e76e8199196d454941c45d1b3a323f1433bd6000000000100000007000000000000006373642e6b65798cc84561f9078bb42a629f83b012650ae650a4d71783228c0be3dd24abf99a161100000000000000736c682d6473612d736861322d313238738096980000000000"
+    "txid": "0x9e614e5de8b174f946e3e25544665a8db9725023642a5cc2e103aa7a6177cc19",
+    "txBytes": "0x010000000100000000000000000000000000000000000000000000000000000000000000000000000000001d0000000000000000000000000100000000000000e803000000000000751e76e8199196d454941c45d1b3a323f1433bd6e80300000100000007000000000000006373642e6b65798cc84561f9078bb42a629f83b012650ae650a4d71783228c0be3dd24abf99a161100000000000000736c682d6473612d736861322d313238738096980000000000"
    }
   ],
   "expected": {
@@ -319,14 +2376,14 @@ export const KEY_RECORD_FOLD_CASES: KeyRecordFoldCase[] = [
      "address": "0x751e76e8199196d454941c45d1b3a323f1433bd6",
      "entry": 0,
      "commitment": "0x1dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda",
-     "txid": "0x5d5c5c61cd5d0021a0f1089b02f988820690aa7a448926287435f039c0432fff",
+     "txid": "0x882faa5dae0b4737314b9b06b0eede902e51e389d3b5afffa93ae151601d5af1",
      "height": 1000,
      "pos": 1
     }
    ],
    "seen": [
-    "0x5d5c5c61cd5d0021a0f1089b02f988820690aa7a448926287435f039c0432fff",
-    "0x7fa90685eda39b7f236cb98cf7976e2882e2e0f3e4834ac577e0196abe9469a3"
+    "0x882faa5dae0b4737314b9b06b0eede902e51e389d3b5afffa93ae151601d5af1",
+    "0x9e614e5de8b174f946e3e25544665a8db9725023642a5cc2e103aa7a6177cc19"
    ],
    "last": {
     "height": 1999,
@@ -352,10 +2409,10 @@ export const KEY_RECORD_FOLD_CASES: KeyRecordFoldCase[] = [
     "pos": 1,
     "tx": {
      "version": 1,
-     "locktime": 0,
+     "locktime": 1000,
      "inputs": [
       {
-       "prevTxid": "0x000000000000000000000000000000000000000000000000000000000000000a",
+       "prevTxid": "0x000000000000000000000000000000000000000000000000000000000000001e",
        "vout": 0,
        "scriptSig": "0x"
       }
@@ -374,8 +2431,8 @@ export const KEY_RECORD_FOLD_CASES: KeyRecordFoldCase[] = [
       "expiresEpoch": 10000000
      }
     },
-    "txid": "0x843a40392546b275d7bc6f6c6f001075d3c32afc1f2d20c3a4ce8c24d5447a2f",
-    "txBytes": "0x010000000100000000000000000000000000000000000000000000000000000000000000000000000000000a0000000000000000000000000100000000000000e803000000000000751e76e8199196d454941c45d1b3a323f1433bd6000000000100000007000000000000006373642e6b65791dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda1100000000000000736c682d6473612d736861322d313238738096980000000000"
+    "txid": "0x68706eb588c5857525b93f84d58a5da0a069df12a2cb9850b4efe875aab9d978",
+    "txBytes": "0x010000000100000000000000000000000000000000000000000000000000000000000000000000000000001e0000000000000000000000000100000000000000e803000000000000751e76e8199196d454941c45d1b3a323f1433bd6e80300000100000007000000000000006373642e6b65791dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda1100000000000000736c682d6473612d736861322d313238738096980000000000"
    },
    {
     "author": "0x751e76e8199196d454941c45d1b3a323f1433bd6",
@@ -383,10 +2440,10 @@ export const KEY_RECORD_FOLD_CASES: KeyRecordFoldCase[] = [
     "pos": 2,
     "tx": {
      "version": 1,
-     "locktime": 0,
+     "locktime": 1000,
      "inputs": [
       {
-       "prevTxid": "0x000000000000000000000000000000000000000000000000000000000000000b",
+       "prevTxid": "0x000000000000000000000000000000000000000000000000000000000000001f",
        "vout": 0,
        "scriptSig": "0x"
       }
@@ -405,8 +2462,8 @@ export const KEY_RECORD_FOLD_CASES: KeyRecordFoldCase[] = [
       "expiresEpoch": 10000000
      }
     },
-    "txid": "0xc695c636bd9b017204fe9fac81db479749d2c5bc969f25d98d66a79da68de557",
-    "txBytes": "0x010000000100000000000000000000000000000000000000000000000000000000000000000000000000000b0000000000000000000000000100000000000000e803000000000000751e76e8199196d454941c45d1b3a323f1433bd6000000000100000007000000000000006373642e6b65798cc84561f9078bb42a629f83b012650ae650a4d71783228c0be3dd24abf99a161100000000000000736c682d6473612d736861322d313238738096980000000000"
+    "txid": "0x98c433e191d35dfa4e5f7cc45003a2f450f19af569e89c626f29a8adf6bba91c",
+    "txBytes": "0x010000000100000000000000000000000000000000000000000000000000000000000000000000000000001f0000000000000000000000000100000000000000e803000000000000751e76e8199196d454941c45d1b3a323f1433bd6e80300000100000007000000000000006373642e6b65798cc84561f9078bb42a629f83b012650ae650a4d71783228c0be3dd24abf99a161100000000000000736c682d6473612d736861322d313238738096980000000000"
    }
   ],
   "expected": {
@@ -415,14 +2472,14 @@ export const KEY_RECORD_FOLD_CASES: KeyRecordFoldCase[] = [
      "address": "0x751e76e8199196d454941c45d1b3a323f1433bd6",
      "entry": 0,
      "commitment": "0x1dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda",
-     "txid": "0x843a40392546b275d7bc6f6c6f001075d3c32afc1f2d20c3a4ce8c24d5447a2f",
+     "txid": "0x68706eb588c5857525b93f84d58a5da0a069df12a2cb9850b4efe875aab9d978",
      "height": 1005,
      "pos": 1
     }
    ],
    "seen": [
-    "0x843a40392546b275d7bc6f6c6f001075d3c32afc1f2d20c3a4ce8c24d5447a2f",
-    "0xc695c636bd9b017204fe9fac81db479749d2c5bc969f25d98d66a79da68de557"
+    "0x68706eb588c5857525b93f84d58a5da0a069df12a2cb9850b4efe875aab9d978",
+    "0x98c433e191d35dfa4e5f7cc45003a2f450f19af569e89c626f29a8adf6bba91c"
    ],
    "last": {
     "height": 1005,
@@ -448,10 +2505,10 @@ export const KEY_RECORD_FOLD_CASES: KeyRecordFoldCase[] = [
     "pos": 1,
     "tx": {
      "version": 1,
-     "locktime": 0,
+     "locktime": 1000,
      "inputs": [
       {
-       "prevTxid": "0x000000000000000000000000000000000000000000000000000000000000000c",
+       "prevTxid": "0x0000000000000000000000000000000000000000000000000000000000000020",
        "vout": 0,
        "scriptSig": "0x"
       }
@@ -470,8 +2527,8 @@ export const KEY_RECORD_FOLD_CASES: KeyRecordFoldCase[] = [
       "expiresEpoch": 10000000
      }
     },
-    "txid": "0xd4afebd09b82c0f10443587f96061e25e89af0a62b1aa8d794e93905a5f31776",
-    "txBytes": "0x010000000100000000000000000000000000000000000000000000000000000000000000000000000000000c0000000000000000000000000100000000000000e803000000000000751e76e8199196d454941c45d1b3a323f1433bd6000000000100000007000000000000006373642e6b65791dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda1100000000000000736c682d6473612d736861322d313238738096980000000000"
+    "txid": "0x5f914ce8f9c9559a1abb0cafed214a95fcf7fbdc1580f4a8e25d6c07c1cd9df8",
+    "txBytes": "0x01000000010000000000000000000000000000000000000000000000000000000000000000000000000000200000000000000000000000000100000000000000e803000000000000751e76e8199196d454941c45d1b3a323f1433bd6e80300000100000007000000000000006373642e6b65791dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda1100000000000000736c682d6473612d736861322d313238738096980000000000"
    },
    {
     "author": "0x751e76e8199196d454941c45d1b3a323f1433bd6",
@@ -479,10 +2536,10 @@ export const KEY_RECORD_FOLD_CASES: KeyRecordFoldCase[] = [
     "pos": 1,
     "tx": {
      "version": 1,
-     "locktime": 0,
+     "locktime": 1000,
      "inputs": [
       {
-       "prevTxid": "0x000000000000000000000000000000000000000000000000000000000000000d",
+       "prevTxid": "0x0000000000000000000000000000000000000000000000000000000000000021",
        "vout": 0,
        "scriptSig": "0x"
       }
@@ -501,8 +2558,8 @@ export const KEY_RECORD_FOLD_CASES: KeyRecordFoldCase[] = [
       "expiresEpoch": 10000000
      }
     },
-    "txid": "0x961323ec07eb1d488cc61ea20af4d1c4902fb329e541d0b2ba8b4a948059330d",
-    "txBytes": "0x010000000100000000000000000000000000000000000000000000000000000000000000000000000000000d0000000000000000000000000100000000000000e803000000000000751e76e8199196d454941c45d1b3a323f1433bd6000000000100000007000000000000006373642e6b65798cc84561f9078bb42a629f83b012650ae650a4d71783228c0be3dd24abf99a161100000000000000736c682d6473612d736861322d313238738096980000000000"
+    "txid": "0x10f93bc4f3980cb70ae543d1c768ad9ef9315a6e706e6e6f4ac32c988e2658e2",
+    "txBytes": "0x01000000010000000000000000000000000000000000000000000000000000000000000000000000000000210000000000000000000000000100000000000000e803000000000000751e76e8199196d454941c45d1b3a323f1433bd6e80300000100000007000000000000006373642e6b65798cc84561f9078bb42a629f83b012650ae650a4d71783228c0be3dd24abf99a161100000000000000736c682d6473612d736861322d313238738096980000000000"
    }
   ],
   "expected": {
@@ -511,14 +2568,14 @@ export const KEY_RECORD_FOLD_CASES: KeyRecordFoldCase[] = [
      "address": "0x751e76e8199196d454941c45d1b3a323f1433bd6",
      "entry": 1,
      "commitment": "0x8cc84561f9078bb42a629f83b012650ae650a4d71783228c0be3dd24abf99a16",
-     "txid": "0x961323ec07eb1d488cc61ea20af4d1c4902fb329e541d0b2ba8b4a948059330d",
+     "txid": "0x10f93bc4f3980cb70ae543d1c768ad9ef9315a6e706e6e6f4ac32c988e2658e2",
      "height": 2000,
      "pos": 1
     }
    ],
    "seen": [
-    "0x961323ec07eb1d488cc61ea20af4d1c4902fb329e541d0b2ba8b4a948059330d",
-    "0xd4afebd09b82c0f10443587f96061e25e89af0a62b1aa8d794e93905a5f31776"
+    "0x10f93bc4f3980cb70ae543d1c768ad9ef9315a6e706e6e6f4ac32c988e2658e2",
+    "0x5f914ce8f9c9559a1abb0cafed214a95fcf7fbdc1580f4a8e25d6c07c1cd9df8"
    ],
    "last": {
     "height": 2000,
@@ -544,10 +2601,10 @@ export const KEY_RECORD_FOLD_CASES: KeyRecordFoldCase[] = [
     "pos": 1,
     "tx": {
      "version": 1,
-     "locktime": 0,
+     "locktime": 1000,
      "inputs": [
       {
-       "prevTxid": "0x000000000000000000000000000000000000000000000000000000000000000e",
+       "prevTxid": "0x0000000000000000000000000000000000000000000000000000000000000022",
        "vout": 0,
        "scriptSig": "0x"
       }
@@ -566,8 +2623,8 @@ export const KEY_RECORD_FOLD_CASES: KeyRecordFoldCase[] = [
       "expiresEpoch": 10000000
      }
     },
-    "txid": "0xa90e61ccc7cb1b2a0bc92f179adb339a6dbb44fb835abccf17932379ef027c5f",
-    "txBytes": "0x010000000100000000000000000000000000000000000000000000000000000000000000000000000000000e0000000000000000000000000100000000000000e803000000000000751e76e8199196d454941c45d1b3a323f1433bd6000000000100000007000000000000006373642e6b65791dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda1100000000000000736c682d6473612d736861322d313238738096980000000000"
+    "txid": "0xa43e50d6dc5e560ef4a42e2e4c3c92611efe0459923a6ee328f994cebbc8d4e6",
+    "txBytes": "0x01000000010000000000000000000000000000000000000000000000000000000000000000000000000000220000000000000000000000000100000000000000e803000000000000751e76e8199196d454941c45d1b3a323f1433bd6e80300000100000007000000000000006373642e6b65791dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda1100000000000000736c682d6473612d736861322d313238738096980000000000"
    },
    {
     "author": "0x751e76e8199196d454941c45d1b3a323f1433bd6",
@@ -575,10 +2632,10 @@ export const KEY_RECORD_FOLD_CASES: KeyRecordFoldCase[] = [
     "pos": 2,
     "tx": {
      "version": 1,
-     "locktime": 0,
+     "locktime": 1000,
      "inputs": [
       {
-       "prevTxid": "0x000000000000000000000000000000000000000000000000000000000000000f",
+       "prevTxid": "0x0000000000000000000000000000000000000000000000000000000000000023",
        "vout": 0,
        "scriptSig": "0x"
       }
@@ -597,8 +2654,8 @@ export const KEY_RECORD_FOLD_CASES: KeyRecordFoldCase[] = [
       "expiresEpoch": 10000000
      }
     },
-    "txid": "0x7e95077ff2d362009c6e4dc589b9d803e11ec2206d6cc551d3094d8956262d89",
-    "txBytes": "0x010000000100000000000000000000000000000000000000000000000000000000000000000000000000000f0000000000000000000000000100000000000000e803000000000000751e76e8199196d454941c45d1b3a323f1433bd6000000000100000007000000000000006373642e6b65798cc84561f9078bb42a629f83b012650ae650a4d71783228c0be3dd24abf99a161100000000000000736c682d6473612d736861322d313238738096980000000000"
+    "txid": "0x0d38ff4bcba595ffc24a87943bc64f890f34af896f7683989a21344d2f816db1",
+    "txBytes": "0x01000000010000000000000000000000000000000000000000000000000000000000000000000000000000230000000000000000000000000100000000000000e803000000000000751e76e8199196d454941c45d1b3a323f1433bd6e80300000100000007000000000000006373642e6b65798cc84561f9078bb42a629f83b012650ae650a4d71783228c0be3dd24abf99a161100000000000000736c682d6473612d736861322d313238738096980000000000"
    }
   ],
   "expected": {
@@ -607,14 +2664,14 @@ export const KEY_RECORD_FOLD_CASES: KeyRecordFoldCase[] = [
      "address": "0x751e76e8199196d454941c45d1b3a323f1433bd6",
      "entry": 1,
      "commitment": "0x8cc84561f9078bb42a629f83b012650ae650a4d71783228c0be3dd24abf99a16",
-     "txid": "0x7e95077ff2d362009c6e4dc589b9d803e11ec2206d6cc551d3094d8956262d89",
+     "txid": "0x0d38ff4bcba595ffc24a87943bc64f890f34af896f7683989a21344d2f816db1",
      "height": 2000,
      "pos": 2
     }
    ],
    "seen": [
-    "0x7e95077ff2d362009c6e4dc589b9d803e11ec2206d6cc551d3094d8956262d89",
-    "0xa90e61ccc7cb1b2a0bc92f179adb339a6dbb44fb835abccf17932379ef027c5f"
+    "0x0d38ff4bcba595ffc24a87943bc64f890f34af896f7683989a21344d2f816db1",
+    "0xa43e50d6dc5e560ef4a42e2e4c3c92611efe0459923a6ee328f994cebbc8d4e6"
    ],
    "last": {
     "height": 2000,
@@ -640,10 +2697,10 @@ export const KEY_RECORD_FOLD_CASES: KeyRecordFoldCase[] = [
     "pos": 1,
     "tx": {
      "version": 1,
-     "locktime": 0,
+     "locktime": 1000,
      "inputs": [
       {
-       "prevTxid": "0x0000000000000000000000000000000000000000000000000000000000000010",
+       "prevTxid": "0x0000000000000000000000000000000000000000000000000000000000000024",
        "vout": 0,
        "scriptSig": "0x"
       }
@@ -662,8 +2719,8 @@ export const KEY_RECORD_FOLD_CASES: KeyRecordFoldCase[] = [
       "expiresEpoch": 10000000
      }
     },
-    "txid": "0xc8c4b19c4560725943efa3c5b311898060d9d95fc0424c2cba93e7a010ce8379",
-    "txBytes": "0x01000000010000000000000000000000000000000000000000000000000000000000000000000000000000100000000000000000000000000100000000000000e803000000000000751e76e8199196d454941c45d1b3a323f1433bd6000000000100000007000000000000006373642e6b65798cc84561f9078bb42a629f83b012650ae650a4d71783228c0be3dd24abf99a161100000000000000736c682d6473612d736861322d313238738096980000000000"
+    "txid": "0x18b3e78f5df33e0c7d24e9e705870bf9e7ee8d9a542e905f167620f75869349f",
+    "txBytes": "0x01000000010000000000000000000000000000000000000000000000000000000000000000000000000000240000000000000000000000000100000000000000e803000000000000751e76e8199196d454941c45d1b3a323f1433bd6e80300000100000007000000000000006373642e6b65798cc84561f9078bb42a629f83b012650ae650a4d71783228c0be3dd24abf99a161100000000000000736c682d6473612d736861322d313238738096980000000000"
    }
   ],
   "expected": {
@@ -672,13 +2729,13 @@ export const KEY_RECORD_FOLD_CASES: KeyRecordFoldCase[] = [
      "address": "0x751e76e8199196d454941c45d1b3a323f1433bd6",
      "entry": 0,
      "commitment": "0x8cc84561f9078bb42a629f83b012650ae650a4d71783228c0be3dd24abf99a16",
-     "txid": "0xc8c4b19c4560725943efa3c5b311898060d9d95fc0424c2cba93e7a010ce8379",
+     "txid": "0x18b3e78f5df33e0c7d24e9e705870bf9e7ee8d9a542e905f167620f75869349f",
      "height": 2001,
      "pos": 1
     }
    ],
    "seen": [
-    "0xc8c4b19c4560725943efa3c5b311898060d9d95fc0424c2cba93e7a010ce8379"
+    "0x18b3e78f5df33e0c7d24e9e705870bf9e7ee8d9a542e905f167620f75869349f"
    ],
    "last": {
     "height": 2001,
@@ -704,10 +2761,10 @@ export const KEY_RECORD_FOLD_CASES: KeyRecordFoldCase[] = [
     "pos": 1,
     "tx": {
      "version": 1,
-     "locktime": 0,
+     "locktime": 1000,
      "inputs": [
       {
-       "prevTxid": "0x0000000000000000000000000000000000000000000000000000000000000011",
+       "prevTxid": "0x0000000000000000000000000000000000000000000000000000000000000025",
        "vout": 0,
        "scriptSig": "0x"
       }
@@ -726,8 +2783,8 @@ export const KEY_RECORD_FOLD_CASES: KeyRecordFoldCase[] = [
       "expiresEpoch": 4294967296
      }
     },
-    "txid": "0x08852cb1569023997b439090b24bde0216e0bc30d3b97f10ef52b7e497ef1de3",
-    "txBytes": "0x01000000010000000000000000000000000000000000000000000000000000000000000000000000000000110000000000000000000000000100000000000000e803000000000000751e76e8199196d454941c45d1b3a323f1433bd6000000000100000007000000000000006373642e6b65791dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda1100000000000000736c682d6473612d736861322d313238730000000001000000"
+    "txid": "0xdfb3d32246752005ba4bf2004bb76f4d2a89f93ffde71545e7cb995eedb5fb15",
+    "txBytes": "0x01000000010000000000000000000000000000000000000000000000000000000000000000000000000000250000000000000000000000000100000000000000e803000000000000751e76e8199196d454941c45d1b3a323f1433bd6e80300000100000007000000000000006373642e6b65791dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda1100000000000000736c682d6473612d736861322d313238730000000001000000"
    },
    {
     "author": "0x751e76e8199196d454941c45d1b3a323f1433bd6",
@@ -735,10 +2792,10 @@ export const KEY_RECORD_FOLD_CASES: KeyRecordFoldCase[] = [
     "pos": 1,
     "tx": {
      "version": 1,
-     "locktime": 0,
+     "locktime": 1000,
      "inputs": [
       {
-       "prevTxid": "0x0000000000000000000000000000000000000000000000000000000000000012",
+       "prevTxid": "0x0000000000000000000000000000000000000000000000000000000000000026",
        "vout": 0,
        "scriptSig": "0x"
       }
@@ -757,8 +2814,8 @@ export const KEY_RECORD_FOLD_CASES: KeyRecordFoldCase[] = [
       "expiresEpoch": 4294967295
      }
     },
-    "txid": "0x1008fcaf44fa39320bb5bcea7ae08e87356b4b0b6ed09288c0b60150add221ed",
-    "txBytes": "0x01000000010000000000000000000000000000000000000000000000000000000000000000000000000000120000000000000000000000000100000000000000e803000000000000751e76e8199196d454941c45d1b3a323f1433bd6000000000100000007000000000000006373642e6b65798cc84561f9078bb42a629f83b012650ae650a4d71783228c0be3dd24abf99a161100000000000000736c682d6473612d736861322d31323873ffffffff00000000"
+    "txid": "0x926ed9bb7f50aeb028b9a07e51f564ac0be53837b04f5e5a6f84b471da564a41",
+    "txBytes": "0x01000000010000000000000000000000000000000000000000000000000000000000000000000000000000260000000000000000000000000100000000000000e803000000000000751e76e8199196d454941c45d1b3a323f1433bd6e80300000100000007000000000000006373642e6b65798cc84561f9078bb42a629f83b012650ae650a4d71783228c0be3dd24abf99a161100000000000000736c682d6473612d736861322d31323873ffffffff00000000"
    }
   ],
   "expected": {
@@ -767,13 +2824,13 @@ export const KEY_RECORD_FOLD_CASES: KeyRecordFoldCase[] = [
      "address": "0x751e76e8199196d454941c45d1b3a323f1433bd6",
      "entry": 1,
      "commitment": "0x8cc84561f9078bb42a629f83b012650ae650a4d71783228c0be3dd24abf99a16",
-     "txid": "0x1008fcaf44fa39320bb5bcea7ae08e87356b4b0b6ed09288c0b60150add221ed",
+     "txid": "0x926ed9bb7f50aeb028b9a07e51f564ac0be53837b04f5e5a6f84b471da564a41",
      "height": 1001,
      "pos": 1
     }
    ],
    "seen": [
-    "0x1008fcaf44fa39320bb5bcea7ae08e87356b4b0b6ed09288c0b60150add221ed"
+    "0x926ed9bb7f50aeb028b9a07e51f564ac0be53837b04f5e5a6f84b471da564a41"
    ],
    "last": {
     "height": 1001,
@@ -799,10 +2856,10 @@ export const KEY_RECORD_FOLD_CASES: KeyRecordFoldCase[] = [
     "pos": 1,
     "tx": {
      "version": 1,
-     "locktime": 0,
+     "locktime": 1000,
      "inputs": [
       {
-       "prevTxid": "0x0000000000000000000000000000000000000000000000000000000000000013",
+       "prevTxid": "0x0000000000000000000000000000000000000000000000000000000000000027",
        "vout": 0,
        "scriptSig": "0x"
       }
@@ -821,8 +2878,8 @@ export const KEY_RECORD_FOLD_CASES: KeyRecordFoldCase[] = [
       "expiresEpoch": 10000000
      }
     },
-    "txid": "0x60358c88df88696b01910f83bf9d28c42e2928eca4c017957020b23a744df53f",
-    "txBytes": "0x01000000010000000000000000000000000000000000000000000000000000000000000000000000000000130000000000000000000000000100000000000000e803000000000000751e76e8199196d454941c45d1b3a323f1433bd6000000000100000008000000000000006373642e6b6579731dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda1100000000000000736c682d6473612d736861322d313238738096980000000000"
+    "txid": "0x72e7d374bd095b3b0f04ad10b04404d692fb61c5b207e587309c2bab3045043e",
+    "txBytes": "0x01000000010000000000000000000000000000000000000000000000000000000000000000000000000000270000000000000000000000000100000000000000e803000000000000751e76e8199196d454941c45d1b3a323f1433bd6e80300000100000008000000000000006373642e6b6579731dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda1100000000000000736c682d6473612d736861322d313238738096980000000000"
    },
    {
     "author": "0x751e76e8199196d454941c45d1b3a323f1433bd6",
@@ -830,10 +2887,10 @@ export const KEY_RECORD_FOLD_CASES: KeyRecordFoldCase[] = [
     "pos": 2,
     "tx": {
      "version": 1,
-     "locktime": 0,
+     "locktime": 1000,
      "inputs": [
       {
-       "prevTxid": "0x0000000000000000000000000000000000000000000000000000000000000014",
+       "prevTxid": "0x0000000000000000000000000000000000000000000000000000000000000028",
        "vout": 0,
        "scriptSig": "0x"
       }
@@ -852,8 +2909,8 @@ export const KEY_RECORD_FOLD_CASES: KeyRecordFoldCase[] = [
       "expiresEpoch": 10000000
      }
     },
-    "txid": "0x74cea93bc8d36c0e1f6d13aea8246b7ae5438c82d88a2b1a137a3ee6e19f9c20",
-    "txBytes": "0x01000000010000000000000000000000000000000000000000000000000000000000000000000000000000140000000000000000000000000100000000000000e803000000000000751e76e8199196d454941c45d1b3a323f1433bd6000000000100000007000000000000004353442e6b65791dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda1100000000000000736c682d6473612d736861322d313238738096980000000000"
+    "txid": "0xc1343e3d907c6766dce4c65433b76d5b580fca41ae1ac18f64319f28886a5f40",
+    "txBytes": "0x01000000010000000000000000000000000000000000000000000000000000000000000000000000000000280000000000000000000000000100000000000000e803000000000000751e76e8199196d454941c45d1b3a323f1433bd6e80300000100000007000000000000004353442e6b65791dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda1100000000000000736c682d6473612d736861322d313238738096980000000000"
    },
    {
     "author": "0x751e76e8199196d454941c45d1b3a323f1433bd6",
@@ -861,10 +2918,10 @@ export const KEY_RECORD_FOLD_CASES: KeyRecordFoldCase[] = [
     "pos": 3,
     "tx": {
      "version": 1,
-     "locktime": 0,
+     "locktime": 1000,
      "inputs": [
       {
-       "prevTxid": "0x0000000000000000000000000000000000000000000000000000000000000015",
+       "prevTxid": "0x0000000000000000000000000000000000000000000000000000000000000029",
        "vout": 0,
        "scriptSig": "0x"
       }
@@ -883,8 +2940,8 @@ export const KEY_RECORD_FOLD_CASES: KeyRecordFoldCase[] = [
       "expiresEpoch": 10000000
      }
     },
-    "txid": "0xb55d7b9cb137e9bb71a77c208d6512dc025dfe02294657ca1e4ebe8eb48d5ab1",
-    "txBytes": "0x01000000010000000000000000000000000000000000000000000000000000000000000000000000000000150000000000000000000000000100000000000000e803000000000000751e76e8199196d454941c45d1b3a323f1433bd6000000000100000008000000000000006373642e6b6579201dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda1100000000000000736c682d6473612d736861322d313238738096980000000000"
+    "txid": "0x5d1176c5b51b3ef72c94be6198637cb14c56a95a63521691a4c813776074887d",
+    "txBytes": "0x01000000010000000000000000000000000000000000000000000000000000000000000000000000000000290000000000000000000000000100000000000000e803000000000000751e76e8199196d454941c45d1b3a323f1433bd6e80300000100000008000000000000006373642e6b6579201dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda1100000000000000736c682d6473612d736861322d313238738096980000000000"
    },
    {
     "author": "0x751e76e8199196d454941c45d1b3a323f1433bd6",
@@ -892,10 +2949,10 @@ export const KEY_RECORD_FOLD_CASES: KeyRecordFoldCase[] = [
     "pos": 1,
     "tx": {
      "version": 1,
-     "locktime": 0,
+     "locktime": 1000,
      "inputs": [
       {
-       "prevTxid": "0x0000000000000000000000000000000000000000000000000000000000000016",
+       "prevTxid": "0x000000000000000000000000000000000000000000000000000000000000002a",
        "vout": 0,
        "scriptSig": "0x"
       }
@@ -914,8 +2971,8 @@ export const KEY_RECORD_FOLD_CASES: KeyRecordFoldCase[] = [
       "expiresEpoch": 10000000
      }
     },
-    "txid": "0x9e9369958327214a771593c287e92082e4a71224a8593e392da89e8feaa96b8e",
-    "txBytes": "0x01000000010000000000000000000000000000000000000000000000000000000000000000000000000000160000000000000000000000000100000000000000e803000000000000751e76e8199196d454941c45d1b3a323f1433bd6000000000100000007000000000000006373642e6b65798cc84561f9078bb42a629f83b012650ae650a4d71783228c0be3dd24abf99a161100000000000000736c682d6473612d736861322d313238738096980000000000"
+    "txid": "0x8c265a2edc1077f1a982559c77d81a442af6ea2148def96bbf7f9cdd9c0e9fa1",
+    "txBytes": "0x010000000100000000000000000000000000000000000000000000000000000000000000000000000000002a0000000000000000000000000100000000000000e803000000000000751e76e8199196d454941c45d1b3a323f1433bd6e80300000100000007000000000000006373642e6b65798cc84561f9078bb42a629f83b012650ae650a4d71783228c0be3dd24abf99a161100000000000000736c682d6473612d736861322d313238738096980000000000"
    }
   ],
   "expected": {
@@ -924,13 +2981,13 @@ export const KEY_RECORD_FOLD_CASES: KeyRecordFoldCase[] = [
      "address": "0x751e76e8199196d454941c45d1b3a323f1433bd6",
      "entry": 3,
      "commitment": "0x8cc84561f9078bb42a629f83b012650ae650a4d71783228c0be3dd24abf99a16",
-     "txid": "0x9e9369958327214a771593c287e92082e4a71224a8593e392da89e8feaa96b8e",
+     "txid": "0x8c265a2edc1077f1a982559c77d81a442af6ea2148def96bbf7f9cdd9c0e9fa1",
      "height": 1001,
      "pos": 1
     }
    ],
    "seen": [
-    "0x9e9369958327214a771593c287e92082e4a71224a8593e392da89e8feaa96b8e"
+    "0x8c265a2edc1077f1a982559c77d81a442af6ea2148def96bbf7f9cdd9c0e9fa1"
    ],
    "last": {
     "height": 1001,
@@ -956,10 +3013,10 @@ export const KEY_RECORD_FOLD_CASES: KeyRecordFoldCase[] = [
     "pos": 1,
     "tx": {
      "version": 1,
-     "locktime": 0,
+     "locktime": 1000,
      "inputs": [
       {
-       "prevTxid": "0x0000000000000000000000000000000000000000000000000000000000000017",
+       "prevTxid": "0x000000000000000000000000000000000000000000000000000000000000002b",
        "vout": 0,
        "scriptSig": "0x"
       }
@@ -978,8 +3035,8 @@ export const KEY_RECORD_FOLD_CASES: KeyRecordFoldCase[] = [
       "expiresEpoch": 10000000
      }
     },
-    "txid": "0xaa3c87fb796a54ba824257b557f055a7c30756dd97a99cbde4713102432022a2",
-    "txBytes": "0x01000000010000000000000000000000000000000000000000000000000000000000000000000000000000170000000000000000000000000100000000000000e803000000000000751e76e8199196d454941c45d1b3a323f1433bd6000000000100000007000000000000006373642e6b65791dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda1100000000000000534c482d4453412d534841322d313238738096980000000000"
+    "txid": "0x23f2dc437c752ef2de566aaa550ca0757336ac6628aa6c8df00416569c771393",
+    "txBytes": "0x010000000100000000000000000000000000000000000000000000000000000000000000000000000000002b0000000000000000000000000100000000000000e803000000000000751e76e8199196d454941c45d1b3a323f1433bd6e80300000100000007000000000000006373642e6b65791dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda1100000000000000534c482d4453412d534841322d313238738096980000000000"
    },
    {
     "author": "0x751e76e8199196d454941c45d1b3a323f1433bd6",
@@ -987,10 +3044,10 @@ export const KEY_RECORD_FOLD_CASES: KeyRecordFoldCase[] = [
     "pos": 2,
     "tx": {
      "version": 1,
-     "locktime": 0,
+     "locktime": 1000,
      "inputs": [
       {
-       "prevTxid": "0x0000000000000000000000000000000000000000000000000000000000000018",
+       "prevTxid": "0x000000000000000000000000000000000000000000000000000000000000002c",
        "vout": 0,
        "scriptSig": "0x"
       }
@@ -1009,8 +3066,8 @@ export const KEY_RECORD_FOLD_CASES: KeyRecordFoldCase[] = [
       "expiresEpoch": 10000000
      }
     },
-    "txid": "0x5a0008766d49346595b0bd630f267f6d12617af284d40aa5ab5b721cc1f3b824",
-    "txBytes": "0x01000000010000000000000000000000000000000000000000000000000000000000000000000000000000180000000000000000000000000100000000000000e803000000000000751e76e8199196d454941c45d1b3a323f1433bd6000000000100000007000000000000006373642e6b65791dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda1200000000000000736c682d6473612d736861322d31323873208096980000000000"
+    "txid": "0x8e5641e274331ec48e20e1d170d43ad3f334b416dee9c48b82249878608ae64b",
+    "txBytes": "0x010000000100000000000000000000000000000000000000000000000000000000000000000000000000002c0000000000000000000000000100000000000000e803000000000000751e76e8199196d454941c45d1b3a323f1433bd6e80300000100000007000000000000006373642e6b65791dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda1200000000000000736c682d6473612d736861322d31323873208096980000000000"
    },
    {
     "author": "0x751e76e8199196d454941c45d1b3a323f1433bd6",
@@ -1018,10 +3075,10 @@ export const KEY_RECORD_FOLD_CASES: KeyRecordFoldCase[] = [
     "pos": 3,
     "tx": {
      "version": 1,
-     "locktime": 0,
+     "locktime": 1000,
      "inputs": [
       {
-       "prevTxid": "0x0000000000000000000000000000000000000000000000000000000000000019",
+       "prevTxid": "0x000000000000000000000000000000000000000000000000000000000000002d",
        "vout": 0,
        "scriptSig": "0x"
       }
@@ -1040,8 +3097,8 @@ export const KEY_RECORD_FOLD_CASES: KeyRecordFoldCase[] = [
       "expiresEpoch": 10000000
      }
     },
-    "txid": "0xddf7f421e9da4c49408cc50a88d564673c27aefdff650e135dbe0b2f51a6d553",
-    "txBytes": "0x01000000010000000000000000000000000000000000000000000000000000000000000000000000000000190000000000000000000000000100000000000000e803000000000000751e76e8199196d454941c45d1b3a323f1433bd6000000000100000007000000000000006373642e6b65791dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda1200000000000000736c682d6473612d736861322d313238730a8096980000000000"
+    "txid": "0x4d2ac3380dfe23b6434b4bf4f44c594ad14ad279c5cb2b9df5fcd0ce2e311749",
+    "txBytes": "0x010000000100000000000000000000000000000000000000000000000000000000000000000000000000002d0000000000000000000000000100000000000000e803000000000000751e76e8199196d454941c45d1b3a323f1433bd6e80300000100000007000000000000006373642e6b65791dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda1200000000000000736c682d6473612d736861322d313238730a8096980000000000"
    },
    {
     "author": "0x751e76e8199196d454941c45d1b3a323f1433bd6",
@@ -1049,10 +3106,10 @@ export const KEY_RECORD_FOLD_CASES: KeyRecordFoldCase[] = [
     "pos": 4,
     "tx": {
      "version": 1,
-     "locktime": 0,
+     "locktime": 1000,
      "inputs": [
       {
-       "prevTxid": "0x000000000000000000000000000000000000000000000000000000000000001a",
+       "prevTxid": "0x000000000000000000000000000000000000000000000000000000000000002e",
        "vout": 0,
        "scriptSig": "0x"
       }
@@ -1071,8 +3128,8 @@ export const KEY_RECORD_FOLD_CASES: KeyRecordFoldCase[] = [
       "expiresEpoch": 10000000
      }
     },
-    "txid": "0xcc5a7ff228bd9bb9082edb8dcbe6e83a8a43b1427e0e2963978448c4554c0263",
-    "txBytes": "0x010000000100000000000000000000000000000000000000000000000000000000000000000000000000001a0000000000000000000000000100000000000000e803000000000000751e76e8199196d454941c45d1b3a323f1433bd6000000000100000007000000000000006373642e6b65791dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda1200000000000000736c682d6473612d736861322d31323873008096980000000000"
+    "txid": "0x2d00e2863e3fbd919c0390b837c357e7ae146a537e9ef10954082fb08cb45e0c",
+    "txBytes": "0x010000000100000000000000000000000000000000000000000000000000000000000000000000000000002e0000000000000000000000000100000000000000e803000000000000751e76e8199196d454941c45d1b3a323f1433bd6e80300000100000007000000000000006373642e6b65791dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda1200000000000000736c682d6473612d736861322d31323873008096980000000000"
    },
    {
     "author": "0x751e76e8199196d454941c45d1b3a323f1433bd6",
@@ -1080,10 +3137,10 @@ export const KEY_RECORD_FOLD_CASES: KeyRecordFoldCase[] = [
     "pos": 5,
     "tx": {
      "version": 1,
-     "locktime": 0,
+     "locktime": 1000,
      "inputs": [
       {
-       "prevTxid": "0x000000000000000000000000000000000000000000000000000000000000001b",
+       "prevTxid": "0x000000000000000000000000000000000000000000000000000000000000002f",
        "vout": 0,
        "scriptSig": "0x"
       }
@@ -1102,8 +3159,8 @@ export const KEY_RECORD_FOLD_CASES: KeyRecordFoldCase[] = [
       "expiresEpoch": 10000000
      }
     },
-    "txid": "0xa0c265184a40bfe1a16bb2323c1e510047f7d005cd8b2f692cc33ce269790241",
-    "txBytes": "0x010000000100000000000000000000000000000000000000000000000000000000000000000000000000001b0000000000000000000000000100000000000000e803000000000000751e76e8199196d454941c45d1b3a323f1433bd6000000000100000007000000000000006373642e6b65791dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda1000000000000000736c682d6473612d736861322d3132388096980000000000"
+    "txid": "0x2fe44c189fd17d5f57526a9a37838f178abfddb6820331704993ed0d9466d105",
+    "txBytes": "0x010000000100000000000000000000000000000000000000000000000000000000000000000000000000002f0000000000000000000000000100000000000000e803000000000000751e76e8199196d454941c45d1b3a323f1433bd6e80300000100000007000000000000006373642e6b65791dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda1000000000000000736c682d6473612d736861322d3132388096980000000000"
    },
    {
     "author": "0x751e76e8199196d454941c45d1b3a323f1433bd6",
@@ -1111,10 +3168,10 @@ export const KEY_RECORD_FOLD_CASES: KeyRecordFoldCase[] = [
     "pos": 6,
     "tx": {
      "version": 1,
-     "locktime": 0,
+     "locktime": 1000,
      "inputs": [
       {
-       "prevTxid": "0x000000000000000000000000000000000000000000000000000000000000001c",
+       "prevTxid": "0x0000000000000000000000000000000000000000000000000000000000000030",
        "vout": 0,
        "scriptSig": "0x"
       }
@@ -1133,8 +3190,8 @@ export const KEY_RECORD_FOLD_CASES: KeyRecordFoldCase[] = [
       "expiresEpoch": 10000000
      }
     },
-    "txid": "0xbf74e63c2f3a8cc316af6c45b599a4165d211cdbe38e6c23339656e962d41bde",
-    "txBytes": "0x010000000100000000000000000000000000000000000000000000000000000000000000000000000000001c0000000000000000000000000100000000000000e803000000000000751e76e8199196d454941c45d1b3a323f1433bd6000000000100000007000000000000006373642e6b65791dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda1100000000000000736c682d6473612d736861322d313238668096980000000000"
+    "txid": "0x921648e03df449141b4e3b2f7de56988a08327d147a333c11691239f680ccf85",
+    "txBytes": "0x01000000010000000000000000000000000000000000000000000000000000000000000000000000000000300000000000000000000000000100000000000000e803000000000000751e76e8199196d454941c45d1b3a323f1433bd6e80300000100000007000000000000006373642e6b65791dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda1100000000000000736c682d6473612d736861322d313238668096980000000000"
    },
    {
     "author": "0x751e76e8199196d454941c45d1b3a323f1433bd6",
@@ -1142,10 +3199,10 @@ export const KEY_RECORD_FOLD_CASES: KeyRecordFoldCase[] = [
     "pos": 1,
     "tx": {
      "version": 1,
-     "locktime": 0,
+     "locktime": 1000,
      "inputs": [
       {
-       "prevTxid": "0x000000000000000000000000000000000000000000000000000000000000001d",
+       "prevTxid": "0x0000000000000000000000000000000000000000000000000000000000000031",
        "vout": 0,
        "scriptSig": "0x"
       }
@@ -1164,8 +3221,8 @@ export const KEY_RECORD_FOLD_CASES: KeyRecordFoldCase[] = [
       "expiresEpoch": 10000000
      }
     },
-    "txid": "0x4dea1401b8a3268d55fe5e4aec4543f39c02b4f48e1f65db512e245164cc8735",
-    "txBytes": "0x010000000100000000000000000000000000000000000000000000000000000000000000000000000000001d0000000000000000000000000100000000000000e803000000000000751e76e8199196d454941c45d1b3a323f1433bd6000000000100000007000000000000006373642e6b65798cc84561f9078bb42a629f83b012650ae650a4d71783228c0be3dd24abf99a161100000000000000736c682d6473612d736861322d313238738096980000000000"
+    "txid": "0x3f4adb6937917f7ccebf9d6c7d458cfbfab4ee540c936453dbb5c66bfe2cb5ee",
+    "txBytes": "0x01000000010000000000000000000000000000000000000000000000000000000000000000000000000000310000000000000000000000000100000000000000e803000000000000751e76e8199196d454941c45d1b3a323f1433bd6e80300000100000007000000000000006373642e6b65798cc84561f9078bb42a629f83b012650ae650a4d71783228c0be3dd24abf99a161100000000000000736c682d6473612d736861322d313238738096980000000000"
    }
   ],
   "expected": {
@@ -1174,13 +3231,13 @@ export const KEY_RECORD_FOLD_CASES: KeyRecordFoldCase[] = [
      "address": "0x751e76e8199196d454941c45d1b3a323f1433bd6",
      "entry": 6,
      "commitment": "0x8cc84561f9078bb42a629f83b012650ae650a4d71783228c0be3dd24abf99a16",
-     "txid": "0x4dea1401b8a3268d55fe5e4aec4543f39c02b4f48e1f65db512e245164cc8735",
+     "txid": "0x3f4adb6937917f7ccebf9d6c7d458cfbfab4ee540c936453dbb5c66bfe2cb5ee",
      "height": 1001,
      "pos": 1
     }
    ],
    "seen": [
-    "0x4dea1401b8a3268d55fe5e4aec4543f39c02b4f48e1f65db512e245164cc8735"
+    "0x3f4adb6937917f7ccebf9d6c7d458cfbfab4ee540c936453dbb5c66bfe2cb5ee"
    ],
    "last": {
     "height": 1001,
@@ -1206,10 +3263,10 @@ export const KEY_RECORD_FOLD_CASES: KeyRecordFoldCase[] = [
     "pos": 1,
     "tx": {
      "version": 1,
-     "locktime": 0,
+     "locktime": 1000,
      "inputs": [
       {
-       "prevTxid": "0x000000000000000000000000000000000000000000000000000000000000001e",
+       "prevTxid": "0x0000000000000000000000000000000000000000000000000000000000000032",
        "vout": 0,
        "scriptSig": "0x"
       }
@@ -1228,8 +3285,8 @@ export const KEY_RECORD_FOLD_CASES: KeyRecordFoldCase[] = [
       "expiresEpoch": 10000000
      }
     },
-    "txid": "0xddcf6d245f26c64e4bebe56521f8679c479ab46eb7919a6ae56664648d354112",
-    "txBytes": "0x010000000100000000000000000000000000000000000000000000000000000000000000000000000000001e0000000000000000000000000100000000000000e803000000000000751e76e8199196d454941c45d1b3a323f1433bd6000000000100000007000000000000006373642e6b65791dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda1100000000000000736c682d6473612d736861322d313238738096980000000000"
+    "txid": "0x013be4e0954b27644096cf5b4cefdd7a489bc933f91d81803e219eecc9925db2",
+    "txBytes": "0x01000000010000000000000000000000000000000000000000000000000000000000000000000000000000320000000000000000000000000100000000000000e803000000000000751e76e8199196d454941c45d1b3a323f1433bd6e80300000100000007000000000000006373642e6b65791dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda1100000000000000736c682d6473612d736861322d313238738096980000000000"
    },
    {
     "author": "0x06afd46bcdfd22ef94ac122aa11f241244a37ecc",
@@ -1237,10 +3294,10 @@ export const KEY_RECORD_FOLD_CASES: KeyRecordFoldCase[] = [
     "pos": 2,
     "tx": {
      "version": 1,
-     "locktime": 0,
+     "locktime": 1000,
      "inputs": [
       {
-       "prevTxid": "0x000000000000000000000000000000000000000000000000000000000000001f",
+       "prevTxid": "0x0000000000000000000000000000000000000000000000000000000000000033",
        "vout": 0,
        "scriptSig": "0x"
       }
@@ -1259,8 +3316,8 @@ export const KEY_RECORD_FOLD_CASES: KeyRecordFoldCase[] = [
       "expiresEpoch": 10000000
      }
     },
-    "txid": "0xba1fb544fbabfaab7805059e791a9c950a7cd093ef4404f955e4407acfcce642",
-    "txBytes": "0x010000000100000000000000000000000000000000000000000000000000000000000000000000000000001f0000000000000000000000000100000000000000e80300000000000006afd46bcdfd22ef94ac122aa11f241244a37ecc000000000100000007000000000000006373642e6b65791dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda1100000000000000736c682d6473612d736861322d313238738096980000000000"
+    "txid": "0x200998793b9992d76dec208205d2cac8959a0d2ed79bd68a62c0fc647cf7c3c6",
+    "txBytes": "0x01000000010000000000000000000000000000000000000000000000000000000000000000000000000000330000000000000000000000000100000000000000e80300000000000006afd46bcdfd22ef94ac122aa11f241244a37ecce80300000100000007000000000000006373642e6b65791dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda1100000000000000736c682d6473612d736861322d313238738096980000000000"
    }
   ],
   "expected": {
@@ -1269,7 +3326,7 @@ export const KEY_RECORD_FOLD_CASES: KeyRecordFoldCase[] = [
      "address": "0x06afd46bcdfd22ef94ac122aa11f241244a37ecc",
      "entry": 1,
      "commitment": "0x1dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda",
-     "txid": "0xba1fb544fbabfaab7805059e791a9c950a7cd093ef4404f955e4407acfcce642",
+     "txid": "0x200998793b9992d76dec208205d2cac8959a0d2ed79bd68a62c0fc647cf7c3c6",
      "height": 1000,
      "pos": 2
     },
@@ -1277,14 +3334,14 @@ export const KEY_RECORD_FOLD_CASES: KeyRecordFoldCase[] = [
      "address": "0x751e76e8199196d454941c45d1b3a323f1433bd6",
      "entry": 0,
      "commitment": "0x1dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda",
-     "txid": "0xddcf6d245f26c64e4bebe56521f8679c479ab46eb7919a6ae56664648d354112",
+     "txid": "0x013be4e0954b27644096cf5b4cefdd7a489bc933f91d81803e219eecc9925db2",
      "height": 1000,
      "pos": 1
     }
    ],
    "seen": [
-    "0xba1fb544fbabfaab7805059e791a9c950a7cd093ef4404f955e4407acfcce642",
-    "0xddcf6d245f26c64e4bebe56521f8679c479ab46eb7919a6ae56664648d354112"
+    "0x013be4e0954b27644096cf5b4cefdd7a489bc933f91d81803e219eecc9925db2",
+    "0x200998793b9992d76dec208205d2cac8959a0d2ed79bd68a62c0fc647cf7c3c6"
    ],
    "last": {
     "height": 1000,
@@ -1310,10 +3367,10 @@ export const KEY_RECORD_FOLD_CASES: KeyRecordFoldCase[] = [
     "pos": 1,
     "tx": {
      "version": 1,
-     "locktime": 0,
+     "locktime": 1000,
      "inputs": [
       {
-       "prevTxid": "0x0000000000000000000000000000000000000000000000000000000000000020",
+       "prevTxid": "0x0000000000000000000000000000000000000000000000000000000000000034",
        "vout": 0,
        "scriptSig": "0x"
       }
@@ -1332,8 +3389,8 @@ export const KEY_RECORD_FOLD_CASES: KeyRecordFoldCase[] = [
       "expiresEpoch": 10000000
      }
     },
-    "txid": "0x754b2708139e5450be1a4b40542938c890d3192cf532a2fc4742931032466984",
-    "txBytes": "0x01000000010000000000000000000000000000000000000000000000000000000000000000000000000000200000000000000000000000000100000000000000e80300000000000006afd46bcdfd22ef94ac122aa11f241244a37ecc000000000100000007000000000000006373642e6b65791dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda1100000000000000736c682d6473612d736861322d313238738096980000000000"
+    "txid": "0x1ef3db04629b8648576cd3fd78c4ec11b1d6734575956ecaa72ad8f0fab50bb3",
+    "txBytes": "0x01000000010000000000000000000000000000000000000000000000000000000000000000000000000000340000000000000000000000000100000000000000e80300000000000006afd46bcdfd22ef94ac122aa11f241244a37ecce80300000100000007000000000000006373642e6b65791dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda1100000000000000736c682d6473612d736861322d313238738096980000000000"
    },
    {
     "author": "0x751e76e8199196d454941c45d1b3a323f1433bd6",
@@ -1341,10 +3398,10 @@ export const KEY_RECORD_FOLD_CASES: KeyRecordFoldCase[] = [
     "pos": 1,
     "tx": {
      "version": 1,
-     "locktime": 0,
+     "locktime": 1000,
      "inputs": [
       {
-       "prevTxid": "0x0000000000000000000000000000000000000000000000000000000000000021",
+       "prevTxid": "0x0000000000000000000000000000000000000000000000000000000000000035",
        "vout": 0,
        "scriptSig": "0x"
       }
@@ -1363,8 +3420,8 @@ export const KEY_RECORD_FOLD_CASES: KeyRecordFoldCase[] = [
       "expiresEpoch": 10000000
      }
     },
-    "txid": "0xd917d28b5621dd0d00a19d26b0ad04deeb55271c9c0d6fc9145e01adf0807d90",
-    "txBytes": "0x01000000010000000000000000000000000000000000000000000000000000000000000000000000000000210000000000000000000000000100000000000000e803000000000000751e76e8199196d454941c45d1b3a323f1433bd6000000000100000007000000000000006373642e6b65798cc84561f9078bb42a629f83b012650ae650a4d71783228c0be3dd24abf99a161100000000000000736c682d6473612d736861322d313238738096980000000000"
+    "txid": "0xe85b07f69835160dae125bb28ee336418f93b6ce16cd5f157209d9439c072b5f",
+    "txBytes": "0x01000000010000000000000000000000000000000000000000000000000000000000000000000000000000350000000000000000000000000100000000000000e803000000000000751e76e8199196d454941c45d1b3a323f1433bd6e80300000100000007000000000000006373642e6b65798cc84561f9078bb42a629f83b012650ae650a4d71783228c0be3dd24abf99a161100000000000000736c682d6473612d736861322d313238738096980000000000"
    }
   ],
   "expected": {
@@ -1373,7 +3430,7 @@ export const KEY_RECORD_FOLD_CASES: KeyRecordFoldCase[] = [
      "address": "0x06afd46bcdfd22ef94ac122aa11f241244a37ecc",
      "entry": 0,
      "commitment": "0x1dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda",
-     "txid": "0x754b2708139e5450be1a4b40542938c890d3192cf532a2fc4742931032466984",
+     "txid": "0x1ef3db04629b8648576cd3fd78c4ec11b1d6734575956ecaa72ad8f0fab50bb3",
      "height": 1000,
      "pos": 1
     },
@@ -1381,14 +3438,14 @@ export const KEY_RECORD_FOLD_CASES: KeyRecordFoldCase[] = [
      "address": "0x751e76e8199196d454941c45d1b3a323f1433bd6",
      "entry": 1,
      "commitment": "0x8cc84561f9078bb42a629f83b012650ae650a4d71783228c0be3dd24abf99a16",
-     "txid": "0xd917d28b5621dd0d00a19d26b0ad04deeb55271c9c0d6fc9145e01adf0807d90",
+     "txid": "0xe85b07f69835160dae125bb28ee336418f93b6ce16cd5f157209d9439c072b5f",
      "height": 1001,
      "pos": 1
     }
    ],
    "seen": [
-    "0x754b2708139e5450be1a4b40542938c890d3192cf532a2fc4742931032466984",
-    "0xd917d28b5621dd0d00a19d26b0ad04deeb55271c9c0d6fc9145e01adf0807d90"
+    "0x1ef3db04629b8648576cd3fd78c4ec11b1d6734575956ecaa72ad8f0fab50bb3",
+    "0xe85b07f69835160dae125bb28ee336418f93b6ce16cd5f157209d9439c072b5f"
    ],
    "last": {
     "height": 1001,
@@ -1417,7 +3474,7 @@ export const KEY_RECORD_FOLD_CASES: KeyRecordFoldCase[] = [
      "locktime": 0,
      "inputs": [
       {
-       "prevTxid": "0x0000000000000000000000000000000000000000000000000000000000000022",
+       "prevTxid": "0x0000000000000000000000000000000000000000000000000000000000000036",
        "vout": 0,
        "scriptSig": "0x"
       }
@@ -1432,8 +3489,8 @@ export const KEY_RECORD_FOLD_CASES: KeyRecordFoldCase[] = [
       "type": "None"
      }
     },
-    "txid": "0x0b28d9ce6f0b6f4cfb0b68653bcfe8fd37de36a44e7d295807dea1929c878237",
-    "txBytes": "0x01000000010000000000000000000000000000000000000000000000000000000000000000000000000000220000000000000000000000000100000000000000e803000000000000751e76e8199196d454941c45d1b3a323f1433bd60000000000000000"
+    "txid": "0x252b1eb89b016fd62e827da89658ab54f1fa5603dd7517a7fcb2651d40b6d4c1",
+    "txBytes": "0x01000000010000000000000000000000000000000000000000000000000000000000000000000000000000360000000000000000000000000100000000000000e803000000000000751e76e8199196d454941c45d1b3a323f1433bd60000000000000000"
    },
    {
     "author": "0x751e76e8199196d454941c45d1b3a323f1433bd6",
@@ -1444,7 +3501,7 @@ export const KEY_RECORD_FOLD_CASES: KeyRecordFoldCase[] = [
      "locktime": 0,
      "inputs": [
       {
-       "prevTxid": "0x0000000000000000000000000000000000000000000000000000000000000023",
+       "prevTxid": "0x0000000000000000000000000000000000000000000000000000000000000037",
        "vout": 0,
        "scriptSig": "0x"
       }
@@ -1462,8 +3519,8 @@ export const KEY_RECORD_FOLD_CASES: KeyRecordFoldCase[] = [
       "confidence": 1
      }
     },
-    "txid": "0x0af5a761a7f5ecb11227ae1b5b3f0617f85c23f7a7af2e076143f007fe81a6ab",
-    "txBytes": "0x01000000010000000000000000000000000000000000000000000000000000000000000000000000000000230000000000000000000000000100000000000000e803000000000000751e76e8199196d454941c45d1b3a323f1433bd600000000020000001dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda0100000001000000"
+    "txid": "0x0e9cac5d2b762a149ff97230035699cbdac01220a4d553257e3eab0e1fc10fb6",
+    "txBytes": "0x01000000010000000000000000000000000000000000000000000000000000000000000000000000000000370000000000000000000000000100000000000000e803000000000000751e76e8199196d454941c45d1b3a323f1433bd600000000020000001dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda0100000001000000"
    }
   ],
   "expected": {
@@ -1493,10 +3550,10 @@ export const KEY_RECORD_FOLD_CASES: KeyRecordFoldCase[] = [
     "pos": 1,
     "tx": {
      "version": 1,
-     "locktime": 0,
+     "locktime": 1000,
      "inputs": [
       {
-       "prevTxid": "0x0000000000000000000000000000000000000000000000000000000000000024",
+       "prevTxid": "0x0000000000000000000000000000000000000000000000000000000000000038",
        "vout": 0,
        "scriptSig": "0x"
       }
@@ -1515,8 +3572,8 @@ export const KEY_RECORD_FOLD_CASES: KeyRecordFoldCase[] = [
       "expiresEpoch": 10000000
      }
     },
-    "txid": "0x6491e513199f53d33e75ddf6bcfd5a62ff4cd5b49f28f34b44f436d411c3361e",
-    "txBytes": "0x01000000010000000000000000000000000000000000000000000000000000000000000000000000000000240000000000000000000000000100000000000000e803000000000000751e76e8199196d454941c45d1b3a323f1433bd6000000000100000007000000000000006373642e6b65791dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda1100000000000000736c682d6473612d736861322d313238738096980000000000"
+    "txid": "0x87c79e2336c7891ad2a18c6134ab040015478a14729cb297af80964e2c9eef0f",
+    "txBytes": "0x01000000010000000000000000000000000000000000000000000000000000000000000000000000000000380000000000000000000000000100000000000000e803000000000000751e76e8199196d454941c45d1b3a323f1433bd6e80300000100000007000000000000006373642e6b65791dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda1100000000000000736c682d6473612d736861322d313238738096980000000000"
    },
    {
     "author": "0x06afd46bcdfd22ef94ac122aa11f241244a37ecc",
@@ -1524,10 +3581,10 @@ export const KEY_RECORD_FOLD_CASES: KeyRecordFoldCase[] = [
     "pos": 1,
     "tx": {
      "version": 1,
-     "locktime": 0,
+     "locktime": 1000,
      "inputs": [
       {
-       "prevTxid": "0x0000000000000000000000000000000000000000000000000000000000000025",
+       "prevTxid": "0x0000000000000000000000000000000000000000000000000000000000000039",
        "vout": 0,
        "scriptSig": "0x"
       }
@@ -1546,15 +3603,15 @@ export const KEY_RECORD_FOLD_CASES: KeyRecordFoldCase[] = [
       "expiresEpoch": 10000000
      }
     },
-    "txid": "0xe8015109c4c67bf59dceee860c4c793840c2d0f58f876c4509c81522036bcf42",
-    "txBytes": "0x01000000010000000000000000000000000000000000000000000000000000000000000000000000000000250000000000000000000000000100000000000000e80300000000000006afd46bcdfd22ef94ac122aa11f241244a37ecc000000000100000007000000000000006373642e6b65798cc84561f9078bb42a629f83b012650ae650a4d71783228c0be3dd24abf99a161100000000000000736c682d6473612d736861322d313238738096980000000000"
+    "txid": "0x9eaa0744a58da7c0c32447cbd9fa40521fafbddd719990a7d98cfcdf022f4489",
+    "txBytes": "0x01000000010000000000000000000000000000000000000000000000000000000000000000000000000000390000000000000000000000000100000000000000e80300000000000006afd46bcdfd22ef94ac122aa11f241244a37ecce80300000100000007000000000000006373642e6b65798cc84561f9078bb42a629f83b012650ae650a4d71783228c0be3dd24abf99a161100000000000000736c682d6473612d736861322d313238738096980000000000"
    }
   ],
   "expected": {
    "keys": [],
    "seen": [
-    "0x6491e513199f53d33e75ddf6bcfd5a62ff4cd5b49f28f34b44f436d411c3361e",
-    "0xe8015109c4c67bf59dceee860c4c793840c2d0f58f876c4509c81522036bcf42"
+    "0x87c79e2336c7891ad2a18c6134ab040015478a14729cb297af80964e2c9eef0f",
+    "0x9eaa0744a58da7c0c32447cbd9fa40521fafbddd719990a7d98cfcdf022f4489"
    ],
    "last": {
     "height": 2000,
@@ -1580,10 +3637,10 @@ export const KEY_RECORD_FOLD_CASES: KeyRecordFoldCase[] = [
     "pos": 1,
     "tx": {
      "version": 1,
-     "locktime": 0,
+     "locktime": 1000,
      "inputs": [
       {
-       "prevTxid": "0x0000000000000000000000000000000000000000000000000000000000000026",
+       "prevTxid": "0x000000000000000000000000000000000000000000000000000000000000003a",
        "vout": 0,
        "scriptSig": "0x"
       }
@@ -1602,8 +3659,8 @@ export const KEY_RECORD_FOLD_CASES: KeyRecordFoldCase[] = [
       "expiresEpoch": 10000000
      }
     },
-    "txid": "0x9cc5b1a9d6ad79cea75db1a6fd317c6a492065e13779ddd72f23995663ca1aa6",
-    "txBytes": "0x01000000010000000000000000000000000000000000000000000000000000000000000000000000000000260000000000000000000000000100000000000000e803000000000000751e76e8199196d454941c45d1b3a323f1433bd6000000000100000007000000000000006373642e6b65798cc84561f9078bb42a629f83b012650ae650a4d71783228c0be3dd24abf99a161100000000000000736c682d6473612d736861322d313238738096980000000000"
+    "txid": "0x9e3e3b7d1f8296545d00db54968735d463aea76fa4c4f0279bd7024457653cb4",
+    "txBytes": "0x010000000100000000000000000000000000000000000000000000000000000000000000000000000000003a0000000000000000000000000100000000000000e803000000000000751e76e8199196d454941c45d1b3a323f1433bd6e80300000100000007000000000000006373642e6b65798cc84561f9078bb42a629f83b012650ae650a4d71783228c0be3dd24abf99a161100000000000000736c682d6473612d736861322d313238738096980000000000"
    },
    {
     "author": "0x751e76e8199196d454941c45d1b3a323f1433bd6",
@@ -1611,10 +3668,10 @@ export const KEY_RECORD_FOLD_CASES: KeyRecordFoldCase[] = [
     "pos": 1,
     "tx": {
      "version": 1,
-     "locktime": 0,
+     "locktime": 1000,
      "inputs": [
       {
-       "prevTxid": "0x0000000000000000000000000000000000000000000000000000000000000027",
+       "prevTxid": "0x000000000000000000000000000000000000000000000000000000000000003b",
        "vout": 0,
        "scriptSig": "0x"
       }
@@ -1633,8 +3690,8 @@ export const KEY_RECORD_FOLD_CASES: KeyRecordFoldCase[] = [
       "expiresEpoch": 10000000
      }
     },
-    "txid": "0xebf783aa947d14508f3b0ab5d6e49536dcd54575395e98e445762948581b8418",
-    "txBytes": "0x01000000010000000000000000000000000000000000000000000000000000000000000000000000000000270000000000000000000000000100000000000000e803000000000000751e76e8199196d454941c45d1b3a323f1433bd6000000000100000007000000000000006373642e6b65791dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda1100000000000000736c682d6473612d736861322d313238738096980000000000"
+    "txid": "0xd54654da7474cb60018e7323a426aab18d4c82d91c3716aa96e44b28c8139286",
+    "txBytes": "0x010000000100000000000000000000000000000000000000000000000000000000000000000000000000003b0000000000000000000000000100000000000000e803000000000000751e76e8199196d454941c45d1b3a323f1433bd6e80300000100000007000000000000006373642e6b65791dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda1100000000000000736c682d6473612d736861322d313238738096980000000000"
    },
    {
     "author": "0x751e76e8199196d454941c45d1b3a323f1433bd6",
@@ -1642,10 +3699,10 @@ export const KEY_RECORD_FOLD_CASES: KeyRecordFoldCase[] = [
     "pos": 1,
     "tx": {
      "version": 1,
-     "locktime": 0,
+     "locktime": 1000,
      "inputs": [
       {
-       "prevTxid": "0x0000000000000000000000000000000000000000000000000000000000000028",
+       "prevTxid": "0x000000000000000000000000000000000000000000000000000000000000003c",
        "vout": 0,
        "scriptSig": "0x"
       }
@@ -1664,8 +3721,8 @@ export const KEY_RECORD_FOLD_CASES: KeyRecordFoldCase[] = [
       "expiresEpoch": 10000000
      }
     },
-    "txid": "0xd9e865459d6fb221d7e3d2856a3a9458deaad59cb0fed2ceaf9621388b72b66d",
-    "txBytes": "0x01000000010000000000000000000000000000000000000000000000000000000000000000000000000000280000000000000000000000000100000000000000e803000000000000751e76e8199196d454941c45d1b3a323f1433bd6000000000100000007000000000000006373642e6b65798cc84561f9078bb42a629f83b012650ae650a4d71783228c0be3dd24abf99a161100000000000000736c682d6473612d736861322d313238738096980000000000"
+    "txid": "0x27206793326ead569708049469b2936a939f480ba0938c410c6abbd2912cfb60",
+    "txBytes": "0x010000000100000000000000000000000000000000000000000000000000000000000000000000000000003c0000000000000000000000000100000000000000e803000000000000751e76e8199196d454941c45d1b3a323f1433bd6e80300000100000007000000000000006373642e6b65798cc84561f9078bb42a629f83b012650ae650a4d71783228c0be3dd24abf99a161100000000000000736c682d6473612d736861322d313238738096980000000000"
    },
    {
     "author": "0x751e76e8199196d454941c45d1b3a323f1433bd6",
@@ -1673,10 +3730,10 @@ export const KEY_RECORD_FOLD_CASES: KeyRecordFoldCase[] = [
     "pos": 1,
     "tx": {
      "version": 1,
-     "locktime": 0,
+     "locktime": 1000,
      "inputs": [
       {
-       "prevTxid": "0x0000000000000000000000000000000000000000000000000000000000000029",
+       "prevTxid": "0x000000000000000000000000000000000000000000000000000000000000003d",
        "vout": 0,
        "scriptSig": "0x"
       }
@@ -1695,8 +3752,8 @@ export const KEY_RECORD_FOLD_CASES: KeyRecordFoldCase[] = [
       "expiresEpoch": 10000000
      }
     },
-    "txid": "0x79922a3a21215210fe40d34939ce49e5fab7eba120d639c4724af360430b1ff8",
-    "txBytes": "0x01000000010000000000000000000000000000000000000000000000000000000000000000000000000000290000000000000000000000000100000000000000e803000000000000751e76e8199196d454941c45d1b3a323f1433bd6000000000100000007000000000000006373642e6b65798cc84561f9078bb42a629f83b012650ae650a4d71783228c0be3dd24abf99a161100000000000000736c682d6473612d736861322d313238738096980000000000"
+    "txid": "0xe330f231ab078f56dcfa9cd3da7eb2f5a1e012e65cafee156dec2f743c62ca79",
+    "txBytes": "0x010000000100000000000000000000000000000000000000000000000000000000000000000000000000003d0000000000000000000000000100000000000000e803000000000000751e76e8199196d454941c45d1b3a323f1433bd6e80300000100000007000000000000006373642e6b65798cc84561f9078bb42a629f83b012650ae650a4d71783228c0be3dd24abf99a161100000000000000736c682d6473612d736861322d313238738096980000000000"
    }
   ],
   "expected": {
@@ -1705,16 +3762,16 @@ export const KEY_RECORD_FOLD_CASES: KeyRecordFoldCase[] = [
      "address": "0x751e76e8199196d454941c45d1b3a323f1433bd6",
      "entry": 1,
      "commitment": "0x1dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda",
-     "txid": "0xebf783aa947d14508f3b0ab5d6e49536dcd54575395e98e445762948581b8418",
+     "txid": "0xd54654da7474cb60018e7323a426aab18d4c82d91c3716aa96e44b28c8139286",
      "height": 1000,
      "pos": 1
     }
    ],
    "seen": [
-    "0x79922a3a21215210fe40d34939ce49e5fab7eba120d639c4724af360430b1ff8",
-    "0x9cc5b1a9d6ad79cea75db1a6fd317c6a492065e13779ddd72f23995663ca1aa6",
-    "0xd9e865459d6fb221d7e3d2856a3a9458deaad59cb0fed2ceaf9621388b72b66d",
-    "0xebf783aa947d14508f3b0ab5d6e49536dcd54575395e98e445762948581b8418"
+    "0x27206793326ead569708049469b2936a939f480ba0938c410c6abbd2912cfb60",
+    "0x9e3e3b7d1f8296545d00db54968735d463aea76fa4c4f0279bd7024457653cb4",
+    "0xd54654da7474cb60018e7323a426aab18d4c82d91c3716aa96e44b28c8139286",
+    "0xe330f231ab078f56dcfa9cd3da7eb2f5a1e012e65cafee156dec2f743c62ca79"
    ],
    "last": {
     "height": 102000,
@@ -1740,10 +3797,10 @@ export const KEY_RECORD_FOLD_CASES: KeyRecordFoldCase[] = [
     "pos": 1,
     "tx": {
      "version": 1,
-     "locktime": 0,
+     "locktime": 2000,
      "inputs": [
       {
-       "prevTxid": "0x000000000000000000000000000000000000000000000000000000000000002a",
+       "prevTxid": "0x000000000000000000000000000000000000000000000000000000000000003e",
        "vout": 0,
        "scriptSig": "0x"
       }
@@ -1762,8 +3819,8 @@ export const KEY_RECORD_FOLD_CASES: KeyRecordFoldCase[] = [
       "expiresEpoch": 10000000
      }
     },
-    "txid": "0x7b0f8d585ebe30c43c57e04a522fc165e2d664c744b10ecf02a6ca350da7fd1e",
-    "txBytes": "0x010000000100000000000000000000000000000000000000000000000000000000000000000000000000002a0000000000000000000000000100000000000000e803000000000000751e76e8199196d454941c45d1b3a323f1433bd6000000000100000007000000000000006373642e6b65791dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda1100000000000000736c682d6473612d736861322d313238738096980000000000"
+    "txid": "0x70d9eacc10a2a4fb4ef9c6f1f09362e1a28f1078fb59ccdb9771c0f24b38d635",
+    "txBytes": "0x010000000100000000000000000000000000000000000000000000000000000000000000000000000000003e0000000000000000000000000100000000000000e803000000000000751e76e8199196d454941c45d1b3a323f1433bd6d00700000100000007000000000000006373642e6b65791dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda1100000000000000736c682d6473612d736861322d313238738096980000000000"
    },
    {
     "author": "0x751e76e8199196d454941c45d1b3a323f1433bd6",
@@ -1771,10 +3828,10 @@ export const KEY_RECORD_FOLD_CASES: KeyRecordFoldCase[] = [
     "pos": 1,
     "tx": {
      "version": 1,
-     "locktime": 0,
+     "locktime": 2000,
      "inputs": [
       {
-       "prevTxid": "0x000000000000000000000000000000000000000000000000000000000000002b",
+       "prevTxid": "0x000000000000000000000000000000000000000000000000000000000000003f",
        "vout": 0,
        "scriptSig": "0x"
       }
@@ -1793,8 +3850,8 @@ export const KEY_RECORD_FOLD_CASES: KeyRecordFoldCase[] = [
       "expiresEpoch": 10000000
      }
     },
-    "txid": "0x2f83ea7d27ff9c46d2c7f85aee4ffa63e95c76303eba5b5c8b569383fcb1bc68",
-    "txBytes": "0x010000000100000000000000000000000000000000000000000000000000000000000000000000000000002b0000000000000000000000000100000000000000e803000000000000751e76e8199196d454941c45d1b3a323f1433bd6000000000100000007000000000000006373642e6b65791dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda1100000000000000736c682d6473612d736861322d313238738096980000000000"
+    "txid": "0x197ffd6de174904c305a7b6a59f6c92d664d63fcfc45af8e90f1c0fefb76deec",
+    "txBytes": "0x010000000100000000000000000000000000000000000000000000000000000000000000000000000000003f0000000000000000000000000100000000000000e803000000000000751e76e8199196d454941c45d1b3a323f1433bd6d00700000100000007000000000000006373642e6b65791dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda1100000000000000736c682d6473612d736861322d313238738096980000000000"
    },
    {
     "author": "0x751e76e8199196d454941c45d1b3a323f1433bd6",
@@ -1802,10 +3859,10 @@ export const KEY_RECORD_FOLD_CASES: KeyRecordFoldCase[] = [
     "pos": 2,
     "tx": {
      "version": 1,
-     "locktime": 0,
+     "locktime": 2000,
      "inputs": [
       {
-       "prevTxid": "0x000000000000000000000000000000000000000000000000000000000000002c",
+       "prevTxid": "0x0000000000000000000000000000000000000000000000000000000000000040",
        "vout": 0,
        "scriptSig": "0x"
       }
@@ -1824,8 +3881,8 @@ export const KEY_RECORD_FOLD_CASES: KeyRecordFoldCase[] = [
       "expiresEpoch": 10000000
      }
     },
-    "txid": "0x81b57da3077118b9310c44a207702e51cec1185fe8e937f63032977a5c38001f",
-    "txBytes": "0x010000000100000000000000000000000000000000000000000000000000000000000000000000000000002c0000000000000000000000000100000000000000e803000000000000751e76e8199196d454941c45d1b3a323f1433bd6000000000100000007000000000000006373642e6b65798cc84561f9078bb42a629f83b012650ae650a4d71783228c0be3dd24abf99a161100000000000000736c682d6473612d736861322d313238738096980000000000"
+    "txid": "0xc6dfdbedd417d76728af7c93ce6d8056ff91c7ec2ee901fc2023eb3c6efefe72",
+    "txBytes": "0x01000000010000000000000000000000000000000000000000000000000000000000000000000000000000400000000000000000000000000100000000000000e803000000000000751e76e8199196d454941c45d1b3a323f1433bd6d00700000100000007000000000000006373642e6b65798cc84561f9078bb42a629f83b012650ae650a4d71783228c0be3dd24abf99a161100000000000000736c682d6473612d736861322d313238738096980000000000"
    }
   ],
   "expected": {
@@ -1834,15 +3891,15 @@ export const KEY_RECORD_FOLD_CASES: KeyRecordFoldCase[] = [
      "address": "0x751e76e8199196d454941c45d1b3a323f1433bd6",
      "entry": 2,
      "commitment": "0x8cc84561f9078bb42a629f83b012650ae650a4d71783228c0be3dd24abf99a16",
-     "txid": "0x81b57da3077118b9310c44a207702e51cec1185fe8e937f63032977a5c38001f",
+     "txid": "0xc6dfdbedd417d76728af7c93ce6d8056ff91c7ec2ee901fc2023eb3c6efefe72",
      "height": 2000,
      "pos": 2
     }
    ],
    "seen": [
-    "0x2f83ea7d27ff9c46d2c7f85aee4ffa63e95c76303eba5b5c8b569383fcb1bc68",
-    "0x7b0f8d585ebe30c43c57e04a522fc165e2d664c744b10ecf02a6ca350da7fd1e",
-    "0x81b57da3077118b9310c44a207702e51cec1185fe8e937f63032977a5c38001f"
+    "0x197ffd6de174904c305a7b6a59f6c92d664d63fcfc45af8e90f1c0fefb76deec",
+    "0x70d9eacc10a2a4fb4ef9c6f1f09362e1a28f1078fb59ccdb9771c0f24b38d635",
+    "0xc6dfdbedd417d76728af7c93ce6d8056ff91c7ec2ee901fc2023eb3c6efefe72"
    ],
    "last": {
     "height": 2000,
@@ -1868,7 +3925,7 @@ export const KEY_RECORD_FOLD_CASES: KeyRecordFoldCase[] = [
     "pos": 1,
     "tx": {
      "version": 1,
-     "locktime": 0,
+     "locktime": 1000,
      "inputs": [
       {
        "prevTxid": "0x0000000000000000000000000000000000000000000000000000000000000001",
@@ -1890,8 +3947,8 @@ export const KEY_RECORD_FOLD_CASES: KeyRecordFoldCase[] = [
       "expiresEpoch": 10000000
      }
     },
-    "txid": "0x5917be4517f01f3b842af9146a9616e6f66244240179809827124d78f02b39f7",
-    "txBytes": "0x01000000010000000000000000000000000000000000000000000000000000000000000000000000000000010000000000000000000000000100000000000000e803000000000000751e76e8199196d454941c45d1b3a323f1433bd6000000000100000007000000000000006373642e6b65791dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda1100000000000000736c682d6473612d736861322d313238738096980000000000"
+    "txid": "0xc2a44a0ae82a94cce22a71b18dfa4fac8bad2d86bbc99b0499cda67badf1eceb",
+    "txBytes": "0x01000000010000000000000000000000000000000000000000000000000000000000000000000000000000010000000000000000000000000100000000000000e803000000000000751e76e8199196d454941c45d1b3a323f1433bd6e80300000100000007000000000000006373642e6b65791dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda1100000000000000736c682d6473612d736861322d313238738096980000000000"
    },
    {
     "author": "0x751e76e8199196d454941c45d1b3a323f1433bd6",
@@ -1899,7 +3956,7 @@ export const KEY_RECORD_FOLD_CASES: KeyRecordFoldCase[] = [
     "pos": 1,
     "tx": {
      "version": 1,
-     "locktime": 0,
+     "locktime": 1000,
      "inputs": [
       {
        "prevTxid": "0x0000000000000000000000000000000000000000000000000000000000000001",
@@ -1921,14 +3978,14 @@ export const KEY_RECORD_FOLD_CASES: KeyRecordFoldCase[] = [
       "expiresEpoch": 10000000
      }
     },
-    "txid": "0x5917be4517f01f3b842af9146a9616e6f66244240179809827124d78f02b39f7",
-    "txBytes": "0x01000000010000000000000000000000000000000000000000000000000000000000000000000000000000010000000000000000000000000100000000000000e803000000000000751e76e8199196d454941c45d1b3a323f1433bd6000000000100000007000000000000006373642e6b65791dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda1100000000000000736c682d6473612d736861322d313238738096980000000000"
+    "txid": "0xc2a44a0ae82a94cce22a71b18dfa4fac8bad2d86bbc99b0499cda67badf1eceb",
+    "txBytes": "0x01000000010000000000000000000000000000000000000000000000000000000000000000000000000000010000000000000000000000000100000000000000e803000000000000751e76e8199196d454941c45d1b3a323f1433bd6e80300000100000007000000000000006373642e6b65791dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda1100000000000000736c682d6473612d736861322d313238738096980000000000"
    }
   ],
   "expected": {
    "keys": [],
    "seen": [
-    "0x5917be4517f01f3b842af9146a9616e6f66244240179809827124d78f02b39f7"
+    "0xc2a44a0ae82a94cce22a71b18dfa4fac8bad2d86bbc99b0499cda67badf1eceb"
    ],
    "last": {
     "height": 1000,
@@ -1954,7 +4011,7 @@ export const KEY_RECORD_FOLD_CASES: KeyRecordFoldCase[] = [
     "pos": 1,
     "tx": {
      "version": 1,
-     "locktime": 0,
+     "locktime": 1000,
      "inputs": [
       {
        "prevTxid": "0x0000000000000000000000000000000000000000000000000000000000000001",
@@ -1976,8 +4033,8 @@ export const KEY_RECORD_FOLD_CASES: KeyRecordFoldCase[] = [
       "expiresEpoch": 10000000
      }
     },
-    "txid": "0x5917be4517f01f3b842af9146a9616e6f66244240179809827124d78f02b39f7",
-    "txBytes": "0x01000000010000000000000000000000000000000000000000000000000000000000000000000000000000010000000000000000000000000100000000000000e803000000000000751e76e8199196d454941c45d1b3a323f1433bd6000000000100000007000000000000006373642e6b65791dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda1100000000000000736c682d6473612d736861322d313238738096980000000000"
+    "txid": "0xc2a44a0ae82a94cce22a71b18dfa4fac8bad2d86bbc99b0499cda67badf1eceb",
+    "txBytes": "0x01000000010000000000000000000000000000000000000000000000000000000000000000000000000000010000000000000000000000000100000000000000e803000000000000751e76e8199196d454941c45d1b3a323f1433bd6e80300000100000007000000000000006373642e6b65791dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda1100000000000000736c682d6473612d736861322d313238738096980000000000"
    },
    {
     "author": "0x751e76e8199196d454941c45d1b3a323f1433bd6",
@@ -1985,7 +4042,7 @@ export const KEY_RECORD_FOLD_CASES: KeyRecordFoldCase[] = [
     "pos": 1,
     "tx": {
      "version": 1,
-     "locktime": 0,
+     "locktime": 1000,
      "inputs": [
       {
        "prevTxid": "0x0000000000000000000000000000000000000000000000000000000000000001",
@@ -2007,8 +4064,8 @@ export const KEY_RECORD_FOLD_CASES: KeyRecordFoldCase[] = [
       "expiresEpoch": 10000000
      }
     },
-    "txid": "0x5917be4517f01f3b842af9146a9616e6f66244240179809827124d78f02b39f7",
-    "txBytes": "0x01000000010000000000000000000000000000000000000000000000000000000000000000000000000000010000000000000000000000000100000000000000e803000000000000751e76e8199196d454941c45d1b3a323f1433bd6000000000100000007000000000000006373642e6b65791dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda1100000000000000736c682d6473612d736861322d313238738096980000000000"
+    "txid": "0xc2a44a0ae82a94cce22a71b18dfa4fac8bad2d86bbc99b0499cda67badf1eceb",
+    "txBytes": "0x01000000010000000000000000000000000000000000000000000000000000000000000000000000000000010000000000000000000000000100000000000000e803000000000000751e76e8199196d454941c45d1b3a323f1433bd6e80300000100000007000000000000006373642e6b65791dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda1100000000000000736c682d6473612d736861322d313238738096980000000000"
    },
    {
     "author": "0x751e76e8199196d454941c45d1b3a323f1433bd6",
@@ -2016,7 +4073,7 @@ export const KEY_RECORD_FOLD_CASES: KeyRecordFoldCase[] = [
     "pos": 1,
     "tx": {
      "version": 1,
-     "locktime": 0,
+     "locktime": 1000,
      "inputs": [
       {
        "prevTxid": "0x0000000000000000000000000000000000000000000000000000000000000001",
@@ -2038,14 +4095,14 @@ export const KEY_RECORD_FOLD_CASES: KeyRecordFoldCase[] = [
       "expiresEpoch": 10000000
      }
     },
-    "txid": "0x5917be4517f01f3b842af9146a9616e6f66244240179809827124d78f02b39f7",
-    "txBytes": "0x01000000010000000000000000000000000000000000000000000000000000000000000000000000000000010000000000000000000000000100000000000000e803000000000000751e76e8199196d454941c45d1b3a323f1433bd6000000000100000007000000000000006373642e6b65791dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda1100000000000000736c682d6473612d736861322d313238738096980000000000"
+    "txid": "0xc2a44a0ae82a94cce22a71b18dfa4fac8bad2d86bbc99b0499cda67badf1eceb",
+    "txBytes": "0x01000000010000000000000000000000000000000000000000000000000000000000000000000000000000010000000000000000000000000100000000000000e803000000000000751e76e8199196d454941c45d1b3a323f1433bd6e80300000100000007000000000000006373642e6b65791dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda1100000000000000736c682d6473612d736861322d313238738096980000000000"
    }
   ],
   "expected": {
    "keys": [],
    "seen": [
-    "0x5917be4517f01f3b842af9146a9616e6f66244240179809827124d78f02b39f7"
+    "0xc2a44a0ae82a94cce22a71b18dfa4fac8bad2d86bbc99b0499cda67badf1eceb"
    ],
    "last": {
     "height": 2001,
@@ -2071,7 +4128,7 @@ export const KEY_RECORD_FOLD_CASES: KeyRecordFoldCase[] = [
     "pos": 1,
     "tx": {
      "version": 1,
-     "locktime": 0,
+     "locktime": 1000,
      "inputs": [
       {
        "prevTxid": "0x0000000000000000000000000000000000000000000000000000000000000002",
@@ -2093,8 +4150,8 @@ export const KEY_RECORD_FOLD_CASES: KeyRecordFoldCase[] = [
       "expiresEpoch": 10000000
      }
     },
-    "txid": "0xd37663243fc025022b5c56d926718aa01522d7ce01e2e81f66928f86b51d39aa",
-    "txBytes": "0x01000000010000000000000000000000000000000000000000000000000000000000000000000000000000020000000000000000000000000100000000000000e803000000000000751e76e8199196d454941c45d1b3a323f1433bd6000000000100000007000000000000006373642e6b65791dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda1100000000000000736c682d6473612d736861322d313238738096980000000000"
+    "txid": "0x54e9a112bd760ee0af3ebc75017521e9f9e7ebb0330c360a12487da026a6e46f",
+    "txBytes": "0x01000000010000000000000000000000000000000000000000000000000000000000000000000000000000020000000000000000000000000100000000000000e803000000000000751e76e8199196d454941c45d1b3a323f1433bd6e80300000100000007000000000000006373642e6b65791dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda1100000000000000736c682d6473612d736861322d313238738096980000000000"
    },
    {
     "author": "0x751e76e8199196d454941c45d1b3a323f1433bd6",
@@ -2102,10 +4159,10 @@ export const KEY_RECORD_FOLD_CASES: KeyRecordFoldCase[] = [
     "pos": 1,
     "tx": {
      "version": 1,
-     "locktime": 0,
+     "locktime": 1000,
      "inputs": [
       {
-       "prevTxid": "0x000000000000000000000000000000000000000000000000000000000000002d",
+       "prevTxid": "0x0000000000000000000000000000000000000000000000000000000000000041",
        "vout": 0,
        "scriptSig": "0x"
       }
@@ -2124,8 +4181,8 @@ export const KEY_RECORD_FOLD_CASES: KeyRecordFoldCase[] = [
       "expiresEpoch": 10000000
      }
     },
-    "txid": "0xda4e1b9920a69bb69f78a7f556d0f64eec53ce8e52a0fd33884c6825be6b9d7d",
-    "txBytes": "0x010000000100000000000000000000000000000000000000000000000000000000000000000000000000002d0000000000000000000000000100000000000000e803000000000000751e76e8199196d454941c45d1b3a323f1433bd6000000000100000007000000000000006373642e6b65798cc84561f9078bb42a629f83b012650ae650a4d71783228c0be3dd24abf99a161100000000000000736c682d6473612d736861322d313238738096980000000000"
+    "txid": "0x9e9c242b018fd690bb196f08ea5627439e12b7ba879cbfc6f3e9dee646534156",
+    "txBytes": "0x01000000010000000000000000000000000000000000000000000000000000000000000000000000000000410000000000000000000000000100000000000000e803000000000000751e76e8199196d454941c45d1b3a323f1433bd6e80300000100000007000000000000006373642e6b65798cc84561f9078bb42a629f83b012650ae650a4d71783228c0be3dd24abf99a161100000000000000736c682d6473612d736861322d313238738096980000000000"
    },
    {
     "author": "0x751e76e8199196d454941c45d1b3a323f1433bd6",
@@ -2133,7 +4190,7 @@ export const KEY_RECORD_FOLD_CASES: KeyRecordFoldCase[] = [
     "pos": 1,
     "tx": {
      "version": 1,
-     "locktime": 0,
+     "locktime": 1000,
      "inputs": [
       {
        "prevTxid": "0x0000000000000000000000000000000000000000000000000000000000000002",
@@ -2155,8 +4212,8 @@ export const KEY_RECORD_FOLD_CASES: KeyRecordFoldCase[] = [
       "expiresEpoch": 10000000
      }
     },
-    "txid": "0xd37663243fc025022b5c56d926718aa01522d7ce01e2e81f66928f86b51d39aa",
-    "txBytes": "0x01000000010000000000000000000000000000000000000000000000000000000000000000000000000000020000000000000000000000000100000000000000e803000000000000751e76e8199196d454941c45d1b3a323f1433bd6000000000100000007000000000000006373642e6b65791dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda1100000000000000736c682d6473612d736861322d313238738096980000000000"
+    "txid": "0x54e9a112bd760ee0af3ebc75017521e9f9e7ebb0330c360a12487da026a6e46f",
+    "txBytes": "0x01000000010000000000000000000000000000000000000000000000000000000000000000000000000000020000000000000000000000000100000000000000e803000000000000751e76e8199196d454941c45d1b3a323f1433bd6e80300000100000007000000000000006373642e6b65791dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda1100000000000000736c682d6473612d736861322d313238738096980000000000"
    }
   ],
   "expected": {
@@ -2165,14 +4222,14 @@ export const KEY_RECORD_FOLD_CASES: KeyRecordFoldCase[] = [
      "address": "0x751e76e8199196d454941c45d1b3a323f1433bd6",
      "entry": 1,
      "commitment": "0x8cc84561f9078bb42a629f83b012650ae650a4d71783228c0be3dd24abf99a16",
-     "txid": "0xda4e1b9920a69bb69f78a7f556d0f64eec53ce8e52a0fd33884c6825be6b9d7d",
+     "txid": "0x9e9c242b018fd690bb196f08ea5627439e12b7ba879cbfc6f3e9dee646534156",
      "height": 2000,
      "pos": 1
     }
    ],
    "seen": [
-    "0xd37663243fc025022b5c56d926718aa01522d7ce01e2e81f66928f86b51d39aa",
-    "0xda4e1b9920a69bb69f78a7f556d0f64eec53ce8e52a0fd33884c6825be6b9d7d"
+    "0x54e9a112bd760ee0af3ebc75017521e9f9e7ebb0330c360a12487da026a6e46f",
+    "0x9e9c242b018fd690bb196f08ea5627439e12b7ba879cbfc6f3e9dee646534156"
    ],
    "last": {
     "height": 2001,
@@ -2198,7 +4255,7 @@ export const KEY_RECORD_FOLD_CASES: KeyRecordFoldCase[] = [
     "pos": 1,
     "tx": {
      "version": 1,
-     "locktime": 0,
+     "locktime": 1000,
      "inputs": [
       {
        "prevTxid": "0x0000000000000000000000000000000000000000000000000000000000000003",
@@ -2220,8 +4277,8 @@ export const KEY_RECORD_FOLD_CASES: KeyRecordFoldCase[] = [
       "expiresEpoch": 10000000
      }
     },
-    "txid": "0xb40dad2dd7d0cb8384f2aee30e062bed36b0556495f69ddaeca4efb7c189f94b",
-    "txBytes": "0x01000000010000000000000000000000000000000000000000000000000000000000000000000000000000030000000000000000000000000100000000000000e803000000000000751e76e8199196d454941c45d1b3a323f1433bd6000000000100000007000000000000006373642e6b65791dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda1100000000000000736c682d6473612d736861322d313238738096980000000000"
+    "txid": "0x83aebf9e37c3fb81e3547084ef75f12f72efc1f198295da72c25a4d3e39e0d5e",
+    "txBytes": "0x01000000010000000000000000000000000000000000000000000000000000000000000000000000000000030000000000000000000000000100000000000000e803000000000000751e76e8199196d454941c45d1b3a323f1433bd6e80300000100000007000000000000006373642e6b65791dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda1100000000000000736c682d6473612d736861322d313238738096980000000000"
    },
    {
     "author": "0x751e76e8199196d454941c45d1b3a323f1433bd6",
@@ -2229,7 +4286,7 @@ export const KEY_RECORD_FOLD_CASES: KeyRecordFoldCase[] = [
     "pos": 1,
     "tx": {
      "version": 1,
-     "locktime": 0,
+     "locktime": 1000,
      "inputs": [
       {
        "prevTxid": "0x0000000000000000000000000000000000000000000000000000000000000003",
@@ -2251,8 +4308,8 @@ export const KEY_RECORD_FOLD_CASES: KeyRecordFoldCase[] = [
       "expiresEpoch": 10000000
      }
     },
-    "txid": "0xb40dad2dd7d0cb8384f2aee30e062bed36b0556495f69ddaeca4efb7c189f94b",
-    "txBytes": "0x01000000010000000000000000000000000000000000000000000000000000000000000000000000000000030000000000000000000000000100000000000000e803000000000000751e76e8199196d454941c45d1b3a323f1433bd6000000000100000007000000000000006373642e6b65791dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda1100000000000000736c682d6473612d736861322d313238738096980000000000"
+    "txid": "0x83aebf9e37c3fb81e3547084ef75f12f72efc1f198295da72c25a4d3e39e0d5e",
+    "txBytes": "0x01000000010000000000000000000000000000000000000000000000000000000000000000000000000000030000000000000000000000000100000000000000e803000000000000751e76e8199196d454941c45d1b3a323f1433bd6e80300000100000007000000000000006373642e6b65791dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda1100000000000000736c682d6473612d736861322d313238738096980000000000"
    }
   ],
   "expected": {
@@ -2261,13 +4318,13 @@ export const KEY_RECORD_FOLD_CASES: KeyRecordFoldCase[] = [
      "address": "0x751e76e8199196d454941c45d1b3a323f1433bd6",
      "entry": 0,
      "commitment": "0x1dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda",
-     "txid": "0xb40dad2dd7d0cb8384f2aee30e062bed36b0556495f69ddaeca4efb7c189f94b",
+     "txid": "0x83aebf9e37c3fb81e3547084ef75f12f72efc1f198295da72c25a4d3e39e0d5e",
      "height": 2000,
      "pos": 1
     }
    ],
    "seen": [
-    "0xb40dad2dd7d0cb8384f2aee30e062bed36b0556495f69ddaeca4efb7c189f94b"
+    "0x83aebf9e37c3fb81e3547084ef75f12f72efc1f198295da72c25a4d3e39e0d5e"
    ],
    "last": {
     "height": 2001,
@@ -2293,7 +4350,7 @@ export const KEY_RECORD_FOLD_CASES: KeyRecordFoldCase[] = [
     "pos": 1,
     "tx": {
      "version": 1,
-     "locktime": 0,
+     "locktime": 1000,
      "inputs": [
       {
        "prevTxid": "0x0000000000000000000000000000000000000000000000000000000000000002",
@@ -2315,8 +4372,8 @@ export const KEY_RECORD_FOLD_CASES: KeyRecordFoldCase[] = [
       "expiresEpoch": 10000000
      }
     },
-    "txid": "0xd37663243fc025022b5c56d926718aa01522d7ce01e2e81f66928f86b51d39aa",
-    "txBytes": "0x01000000010000000000000000000000000000000000000000000000000000000000000000000000000000020000000000000000000000000100000000000000e803000000000000751e76e8199196d454941c45d1b3a323f1433bd6000000000100000007000000000000006373642e6b65791dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda1100000000000000736c682d6473612d736861322d313238738096980000000000"
+    "txid": "0x54e9a112bd760ee0af3ebc75017521e9f9e7ebb0330c360a12487da026a6e46f",
+    "txBytes": "0x01000000010000000000000000000000000000000000000000000000000000000000000000000000000000020000000000000000000000000100000000000000e803000000000000751e76e8199196d454941c45d1b3a323f1433bd6e80300000100000007000000000000006373642e6b65791dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda1100000000000000736c682d6473612d736861322d313238738096980000000000"
    },
    {
     "author": "0x751e76e8199196d454941c45d1b3a323f1433bd6",
@@ -2324,7 +4381,7 @@ export const KEY_RECORD_FOLD_CASES: KeyRecordFoldCase[] = [
     "pos": 1,
     "tx": {
      "version": 1,
-     "locktime": 0,
+     "locktime": 1000,
      "inputs": [
       {
        "prevTxid": "0x0000000000000000000000000000000000000000000000000000000000000002",
@@ -2346,8 +4403,8 @@ export const KEY_RECORD_FOLD_CASES: KeyRecordFoldCase[] = [
       "expiresEpoch": 10000000
      }
     },
-    "txid": "0xd37663243fc025022b5c56d926718aa01522d7ce01e2e81f66928f86b51d39aa",
-    "txBytes": "0x01000000010000000000000000000000000000000000000000000000000000000000000000000000000000020000000000000000000000000100000000000000e803000000000000751e76e8199196d454941c45d1b3a323f1433bd6000000000100000007000000000000006373642e6b65791dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda1100000000000000736c682d6473612d736861322d313238738096980000000000"
+    "txid": "0x54e9a112bd760ee0af3ebc75017521e9f9e7ebb0330c360a12487da026a6e46f",
+    "txBytes": "0x01000000010000000000000000000000000000000000000000000000000000000000000000000000000000020000000000000000000000000100000000000000e803000000000000751e76e8199196d454941c45d1b3a323f1433bd6e80300000100000007000000000000006373642e6b65791dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda1100000000000000736c682d6473612d736861322d313238738096980000000000"
    }
   ],
   "expected": {
@@ -2356,13 +4413,13 @@ export const KEY_RECORD_FOLD_CASES: KeyRecordFoldCase[] = [
      "address": "0x751e76e8199196d454941c45d1b3a323f1433bd6",
      "entry": 0,
      "commitment": "0x1dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda",
-     "txid": "0xd37663243fc025022b5c56d926718aa01522d7ce01e2e81f66928f86b51d39aa",
+     "txid": "0x54e9a112bd760ee0af3ebc75017521e9f9e7ebb0330c360a12487da026a6e46f",
      "height": 1000,
      "pos": 1
     }
    ],
    "seen": [
-    "0xd37663243fc025022b5c56d926718aa01522d7ce01e2e81f66928f86b51d39aa"
+    "0x54e9a112bd760ee0af3ebc75017521e9f9e7ebb0330c360a12487da026a6e46f"
    ],
    "last": {
     "height": 1001,
@@ -2388,7 +4445,7 @@ export const KEY_RECORD_FOLD_CASES: KeyRecordFoldCase[] = [
     "pos": 1,
     "tx": {
      "version": 1,
-     "locktime": 0,
+     "locktime": 1000,
      "inputs": [
       {
        "prevTxid": "0x0000000000000000000000000000000000000000000000000000000000000001",
@@ -2410,8 +4467,8 @@ export const KEY_RECORD_FOLD_CASES: KeyRecordFoldCase[] = [
       "expiresEpoch": 10000000
      }
     },
-    "txid": "0x5917be4517f01f3b842af9146a9616e6f66244240179809827124d78f02b39f7",
-    "txBytes": "0x01000000010000000000000000000000000000000000000000000000000000000000000000000000000000010000000000000000000000000100000000000000e803000000000000751e76e8199196d454941c45d1b3a323f1433bd6000000000100000007000000000000006373642e6b65791dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda1100000000000000736c682d6473612d736861322d313238738096980000000000"
+    "txid": "0xc2a44a0ae82a94cce22a71b18dfa4fac8bad2d86bbc99b0499cda67badf1eceb",
+    "txBytes": "0x01000000010000000000000000000000000000000000000000000000000000000000000000000000000000010000000000000000000000000100000000000000e803000000000000751e76e8199196d454941c45d1b3a323f1433bd6e80300000100000007000000000000006373642e6b65791dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda1100000000000000736c682d6473612d736861322d313238738096980000000000"
    },
    {
     "author": "0x751e76e8199196d454941c45d1b3a323f1433bd6",
@@ -2419,7 +4476,7 @@ export const KEY_RECORD_FOLD_CASES: KeyRecordFoldCase[] = [
     "pos": 1,
     "tx": {
      "version": 1,
-     "locktime": 0,
+     "locktime": 1000,
      "inputs": [
       {
        "prevTxid": "0x0000000000000000000000000000000000000000000000000000000000000001",
@@ -2441,8 +4498,8 @@ export const KEY_RECORD_FOLD_CASES: KeyRecordFoldCase[] = [
       "expiresEpoch": 10000000
      }
     },
-    "txid": "0x5917be4517f01f3b842af9146a9616e6f66244240179809827124d78f02b39f7",
-    "txBytes": "0x01000000010000000000000000000000000000000000000000000000000000000000000000000000000000010000000000000000000000000100000000000000e803000000000000751e76e8199196d454941c45d1b3a323f1433bd6000000000100000007000000000000006373642e6b65791dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda1100000000000000736c682d6473612d736861322d313238738096980000000000"
+    "txid": "0xc2a44a0ae82a94cce22a71b18dfa4fac8bad2d86bbc99b0499cda67badf1eceb",
+    "txBytes": "0x01000000010000000000000000000000000000000000000000000000000000000000000000000000000000010000000000000000000000000100000000000000e803000000000000751e76e8199196d454941c45d1b3a323f1433bd6e80300000100000007000000000000006373642e6b65791dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda1100000000000000736c682d6473612d736861322d313238738096980000000000"
    },
    {
     "author": "0x751e76e8199196d454941c45d1b3a323f1433bd6",
@@ -2450,10 +4507,10 @@ export const KEY_RECORD_FOLD_CASES: KeyRecordFoldCase[] = [
     "pos": 2,
     "tx": {
      "version": 1,
-     "locktime": 0,
+     "locktime": 1000,
      "inputs": [
       {
-       "prevTxid": "0x000000000000000000000000000000000000000000000000000000000000002e",
+       "prevTxid": "0x0000000000000000000000000000000000000000000000000000000000000042",
        "vout": 0,
        "scriptSig": "0x"
       }
@@ -2472,8 +4529,8 @@ export const KEY_RECORD_FOLD_CASES: KeyRecordFoldCase[] = [
       "expiresEpoch": 10000000
      }
     },
-    "txid": "0x484af5e4ca07a327491ca1bee9c08c5a4037cb6136e2546c8c4e8dadebc9f8bc",
-    "txBytes": "0x010000000100000000000000000000000000000000000000000000000000000000000000000000000000002e0000000000000000000000000100000000000000e803000000000000751e76e8199196d454941c45d1b3a323f1433bd6000000000100000007000000000000006373642e6b65798cc84561f9078bb42a629f83b012650ae650a4d71783228c0be3dd24abf99a161100000000000000736c682d6473612d736861322d313238738096980000000000"
+    "txid": "0xda0224e1fd9ff79a5b500e9d6c06990c6af0b793021a87c04b49d758f0c77317",
+    "txBytes": "0x01000000010000000000000000000000000000000000000000000000000000000000000000000000000000420000000000000000000000000100000000000000e803000000000000751e76e8199196d454941c45d1b3a323f1433bd6e80300000100000007000000000000006373642e6b65798cc84561f9078bb42a629f83b012650ae650a4d71783228c0be3dd24abf99a161100000000000000736c682d6473612d736861322d313238738096980000000000"
    }
   ],
   "expected": {
@@ -2482,14 +4539,14 @@ export const KEY_RECORD_FOLD_CASES: KeyRecordFoldCase[] = [
      "address": "0x751e76e8199196d454941c45d1b3a323f1433bd6",
      "entry": 2,
      "commitment": "0x8cc84561f9078bb42a629f83b012650ae650a4d71783228c0be3dd24abf99a16",
-     "txid": "0x484af5e4ca07a327491ca1bee9c08c5a4037cb6136e2546c8c4e8dadebc9f8bc",
+     "txid": "0xda0224e1fd9ff79a5b500e9d6c06990c6af0b793021a87c04b49d758f0c77317",
      "height": 1000,
      "pos": 2
     }
    ],
    "seen": [
-    "0x484af5e4ca07a327491ca1bee9c08c5a4037cb6136e2546c8c4e8dadebc9f8bc",
-    "0x5917be4517f01f3b842af9146a9616e6f66244240179809827124d78f02b39f7"
+    "0xc2a44a0ae82a94cce22a71b18dfa4fac8bad2d86bbc99b0499cda67badf1eceb",
+    "0xda0224e1fd9ff79a5b500e9d6c06990c6af0b793021a87c04b49d758f0c77317"
    ],
    "last": {
     "height": 1000,
@@ -2515,7 +4572,7 @@ export const KEY_RECORD_FOLD_CASES: KeyRecordFoldCase[] = [
     "pos": 1,
     "tx": {
      "version": 1,
-     "locktime": 0,
+     "locktime": 1000,
      "inputs": [
       {
        "prevTxid": "0x0000000000000000000000000000000000000000000000000000000000000001",
@@ -2537,8 +4594,8 @@ export const KEY_RECORD_FOLD_CASES: KeyRecordFoldCase[] = [
       "expiresEpoch": 10000000
      }
     },
-    "txid": "0x5917be4517f01f3b842af9146a9616e6f66244240179809827124d78f02b39f7",
-    "txBytes": "0x01000000010000000000000000000000000000000000000000000000000000000000000000000000000000010000000000000000000000000100000000000000e803000000000000751e76e8199196d454941c45d1b3a323f1433bd6000000000100000007000000000000006373642e6b65791dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda1100000000000000736c682d6473612d736861322d313238738096980000000000"
+    "txid": "0xc2a44a0ae82a94cce22a71b18dfa4fac8bad2d86bbc99b0499cda67badf1eceb",
+    "txBytes": "0x01000000010000000000000000000000000000000000000000000000000000000000000000000000000000010000000000000000000000000100000000000000e803000000000000751e76e8199196d454941c45d1b3a323f1433bd6e80300000100000007000000000000006373642e6b65791dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda1100000000000000736c682d6473612d736861322d313238738096980000000000"
    },
    {
     "author": "0x751e76e8199196d454941c45d1b3a323f1433bd6",
@@ -2546,7 +4603,7 @@ export const KEY_RECORD_FOLD_CASES: KeyRecordFoldCase[] = [
     "pos": 1,
     "tx": {
      "version": 1,
-     "locktime": 0,
+     "locktime": 1000,
      "inputs": [
       {
        "prevTxid": "0x0000000000000000000000000000000000000000000000000000000000000001",
@@ -2568,14 +4625,14 @@ export const KEY_RECORD_FOLD_CASES: KeyRecordFoldCase[] = [
       "expiresEpoch": 10000000
      }
     },
-    "txid": "0x5917be4517f01f3b842af9146a9616e6f66244240179809827124d78f02b39f7",
-    "txBytes": "0x01000000010000000000000000000000000000000000000000000000000000000000000000000000000000010000000000000000000000000100000000000000e803000000000000751e76e8199196d454941c45d1b3a323f1433bd6000000000100000007000000000000006373642e6b65791dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda1100000000000000736c682d6473612d736861322d313238738096980000000000"
+    "txid": "0xc2a44a0ae82a94cce22a71b18dfa4fac8bad2d86bbc99b0499cda67badf1eceb",
+    "txBytes": "0x01000000010000000000000000000000000000000000000000000000000000000000000000000000000000010000000000000000000000000100000000000000e803000000000000751e76e8199196d454941c45d1b3a323f1433bd6e80300000100000007000000000000006373642e6b65791dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda1100000000000000736c682d6473612d736861322d313238738096980000000000"
    }
   ],
   "expected": {
    "keys": [],
    "seen": [
-    "0x5917be4517f01f3b842af9146a9616e6f66244240179809827124d78f02b39f7"
+    "0xc2a44a0ae82a94cce22a71b18dfa4fac8bad2d86bbc99b0499cda67badf1eceb"
    ],
    "last": {
     "height": 1000,
@@ -2592,7 +4649,7 @@ export const KEY_RECORD_FOLD_CASES: KeyRecordFoldCase[] = [
   "start": {
    "keys": [],
    "seen": [
-    "0x389780e8e88129499e65185fef3437a2076fd29caebe43766de426ee9e2bc042"
+    "0x70a6aee78b82d1494fc19055cc05fed221f10eacc6b720b8fe2e32da902641fd"
    ],
    "last": {
     "height": 999,
@@ -2606,7 +4663,7 @@ export const KEY_RECORD_FOLD_CASES: KeyRecordFoldCase[] = [
     "pos": 1,
     "tx": {
      "version": 1,
-     "locktime": 0,
+     "locktime": 1000,
      "inputs": [
       {
        "prevTxid": "0x0000000000000000000000000000000000000000000000000000000000000004",
@@ -2628,8 +4685,8 @@ export const KEY_RECORD_FOLD_CASES: KeyRecordFoldCase[] = [
       "expiresEpoch": 10000000
      }
     },
-    "txid": "0x389780e8e88129499e65185fef3437a2076fd29caebe43766de426ee9e2bc042",
-    "txBytes": "0x01000000010000000000000000000000000000000000000000000000000000000000000000000000000000040000000000000000000000000100000000000000e803000000000000751e76e8199196d454941c45d1b3a323f1433bd6000000000100000007000000000000006373642e6b65791dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda1100000000000000736c682d6473612d736861322d313238738096980000000000"
+    "txid": "0x70a6aee78b82d1494fc19055cc05fed221f10eacc6b720b8fe2e32da902641fd",
+    "txBytes": "0x01000000010000000000000000000000000000000000000000000000000000000000000000000000000000040000000000000000000000000100000000000000e803000000000000751e76e8199196d454941c45d1b3a323f1433bd6e80300000100000007000000000000006373642e6b65791dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda1100000000000000736c682d6473612d736861322d313238738096980000000000"
    },
    {
     "author": "0x751e76e8199196d454941c45d1b3a323f1433bd6",
@@ -2637,7 +4694,7 @@ export const KEY_RECORD_FOLD_CASES: KeyRecordFoldCase[] = [
     "pos": 1,
     "tx": {
      "version": 1,
-     "locktime": 0,
+     "locktime": 1000,
      "inputs": [
       {
        "prevTxid": "0x0000000000000000000000000000000000000000000000000000000000000004",
@@ -2659,14 +4716,14 @@ export const KEY_RECORD_FOLD_CASES: KeyRecordFoldCase[] = [
       "expiresEpoch": 10000000
      }
     },
-    "txid": "0x389780e8e88129499e65185fef3437a2076fd29caebe43766de426ee9e2bc042",
-    "txBytes": "0x01000000010000000000000000000000000000000000000000000000000000000000000000000000000000040000000000000000000000000100000000000000e803000000000000751e76e8199196d454941c45d1b3a323f1433bd6000000000100000007000000000000006373642e6b65791dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda1100000000000000736c682d6473612d736861322d313238738096980000000000"
+    "txid": "0x70a6aee78b82d1494fc19055cc05fed221f10eacc6b720b8fe2e32da902641fd",
+    "txBytes": "0x01000000010000000000000000000000000000000000000000000000000000000000000000000000000000040000000000000000000000000100000000000000e803000000000000751e76e8199196d454941c45d1b3a323f1433bd6e80300000100000007000000000000006373642e6b65791dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda1100000000000000736c682d6473612d736861322d313238738096980000000000"
    }
   ],
   "expected": {
    "keys": [],
    "seen": [
-    "0x389780e8e88129499e65185fef3437a2076fd29caebe43766de426ee9e2bc042"
+    "0x70a6aee78b82d1494fc19055cc05fed221f10eacc6b720b8fe2e32da902641fd"
    ],
    "last": {
     "height": 2000,
@@ -2705,10 +4762,10 @@ export const KEY_RECORD_FOLD_CASES: KeyRecordFoldCase[] = [
     "pos": 2,
     "tx": {
      "version": 1,
-     "locktime": 0,
+     "locktime": 1000,
      "inputs": [
       {
-       "prevTxid": "0x000000000000000000000000000000000000000000000000000000000000002f",
+       "prevTxid": "0x0000000000000000000000000000000000000000000000000000000000000043",
        "vout": 0,
        "scriptSig": "0x"
       }
@@ -2727,8 +4784,8 @@ export const KEY_RECORD_FOLD_CASES: KeyRecordFoldCase[] = [
       "expiresEpoch": 10000000
      }
     },
-    "txid": "0xc8555c0d9a5c908d49e93332db236a058c02af6e51182bc213ea888ef5addcdf",
-    "txBytes": "0x010000000100000000000000000000000000000000000000000000000000000000000000000000000000002f0000000000000000000000000100000000000000e803000000000000751e76e8199196d454941c45d1b3a323f1433bd6000000000100000007000000000000006373642e6b65798cc84561f9078bb42a629f83b012650ae650a4d71783228c0be3dd24abf99a161100000000000000736c682d6473612d736861322d313238738096980000000000"
+    "txid": "0xdbc54f1b27581879a4db7b5cbe863385e302e34d9fbbe682cfd2d93d37b48712",
+    "txBytes": "0x01000000010000000000000000000000000000000000000000000000000000000000000000000000000000430000000000000000000000000100000000000000e803000000000000751e76e8199196d454941c45d1b3a323f1433bd6e80300000100000007000000000000006373642e6b65798cc84561f9078bb42a629f83b012650ae650a4d71783228c0be3dd24abf99a161100000000000000736c682d6473612d736861322d313238738096980000000000"
    },
    {
     "author": "0x06afd46bcdfd22ef94ac122aa11f241244a37ecc",
@@ -2736,10 +4793,10 @@ export const KEY_RECORD_FOLD_CASES: KeyRecordFoldCase[] = [
     "pos": 1,
     "tx": {
      "version": 1,
-     "locktime": 0,
+     "locktime": 1000,
      "inputs": [
       {
-       "prevTxid": "0x0000000000000000000000000000000000000000000000000000000000000030",
+       "prevTxid": "0x0000000000000000000000000000000000000000000000000000000000000044",
        "vout": 0,
        "scriptSig": "0x"
       }
@@ -2758,8 +4815,8 @@ export const KEY_RECORD_FOLD_CASES: KeyRecordFoldCase[] = [
       "expiresEpoch": 10000000
      }
     },
-    "txid": "0xacf52e03229c56a94f86a669d790bc806980cc45091c4d6ef3b5f77969a5c99b",
-    "txBytes": "0x01000000010000000000000000000000000000000000000000000000000000000000000000000000000000300000000000000000000000000100000000000000e80300000000000006afd46bcdfd22ef94ac122aa11f241244a37ecc000000000100000007000000000000006373642e6b65798cc84561f9078bb42a629f83b012650ae650a4d71783228c0be3dd24abf99a161100000000000000736c682d6473612d736861322d313238738096980000000000"
+    "txid": "0x4cc82e83698c71a148d396a1789f2667cc5801c1b9e07242cb623cccd76ba491",
+    "txBytes": "0x01000000010000000000000000000000000000000000000000000000000000000000000000000000000000440000000000000000000000000100000000000000e80300000000000006afd46bcdfd22ef94ac122aa11f241244a37ecce80300000100000007000000000000006373642e6b65798cc84561f9078bb42a629f83b012650ae650a4d71783228c0be3dd24abf99a161100000000000000736c682d6473612d736861322d313238738096980000000000"
    },
    {
     "author": "0x751e76e8199196d454941c45d1b3a323f1433bd6",
@@ -2767,10 +4824,10 @@ export const KEY_RECORD_FOLD_CASES: KeyRecordFoldCase[] = [
     "pos": 1,
     "tx": {
      "version": 1,
-     "locktime": 0,
+     "locktime": 1000,
      "inputs": [
       {
-       "prevTxid": "0x0000000000000000000000000000000000000000000000000000000000000031",
+       "prevTxid": "0x0000000000000000000000000000000000000000000000000000000000000045",
        "vout": 0,
        "scriptSig": "0x"
       }
@@ -2789,8 +4846,8 @@ export const KEY_RECORD_FOLD_CASES: KeyRecordFoldCase[] = [
       "expiresEpoch": 10000000
      }
     },
-    "txid": "0xb2f15dfa349f182ca747e68989e37d7f5b66fc9f8d54d0c4d93eb665c6a54fdd",
-    "txBytes": "0x01000000010000000000000000000000000000000000000000000000000000000000000000000000000000310000000000000000000000000100000000000000e803000000000000751e76e8199196d454941c45d1b3a323f1433bd6000000000100000007000000000000006373642e6b65798cc84561f9078bb42a629f83b012650ae650a4d71783228c0be3dd24abf99a161100000000000000736c682d6473612d736861322d313238738096980000000000"
+    "txid": "0x3fbb7c96be7a05c73d4c0236c45110068d378522b34b916da809000911d7fa40",
+    "txBytes": "0x01000000010000000000000000000000000000000000000000000000000000000000000000000000000000450000000000000000000000000100000000000000e803000000000000751e76e8199196d454941c45d1b3a323f1433bd6e80300000100000007000000000000006373642e6b65798cc84561f9078bb42a629f83b012650ae650a4d71783228c0be3dd24abf99a161100000000000000736c682d6473612d736861322d313238738096980000000000"
    }
   ],
   "expected": {
@@ -2799,7 +4856,7 @@ export const KEY_RECORD_FOLD_CASES: KeyRecordFoldCase[] = [
      "address": "0x06afd46bcdfd22ef94ac122aa11f241244a37ecc",
      "entry": 1,
      "commitment": "0x8cc84561f9078bb42a629f83b012650ae650a4d71783228c0be3dd24abf99a16",
-     "txid": "0xacf52e03229c56a94f86a669d790bc806980cc45091c4d6ef3b5f77969a5c99b",
+     "txid": "0x4cc82e83698c71a148d396a1789f2667cc5801c1b9e07242cb623cccd76ba491",
      "height": 1999,
      "pos": 1
     },
@@ -2807,16 +4864,16 @@ export const KEY_RECORD_FOLD_CASES: KeyRecordFoldCase[] = [
      "address": "0x751e76e8199196d454941c45d1b3a323f1433bd6",
      "entry": 2,
      "commitment": "0x8cc84561f9078bb42a629f83b012650ae650a4d71783228c0be3dd24abf99a16",
-     "txid": "0xb2f15dfa349f182ca747e68989e37d7f5b66fc9f8d54d0c4d93eb665c6a54fdd",
+     "txid": "0x3fbb7c96be7a05c73d4c0236c45110068d378522b34b916da809000911d7fa40",
      "height": 2000,
      "pos": 1
     }
    ],
    "seen": [
+    "0x3fbb7c96be7a05c73d4c0236c45110068d378522b34b916da809000911d7fa40",
+    "0x4cc82e83698c71a148d396a1789f2667cc5801c1b9e07242cb623cccd76ba491",
     "0xabababababababababababababababababababababababababababababababab",
-    "0xacf52e03229c56a94f86a669d790bc806980cc45091c4d6ef3b5f77969a5c99b",
-    "0xb2f15dfa349f182ca747e68989e37d7f5b66fc9f8d54d0c4d93eb665c6a54fdd",
-    "0xc8555c0d9a5c908d49e93332db236a058c02af6e51182bc213ea888ef5addcdf"
+    "0xdbc54f1b27581879a4db7b5cbe863385e302e34d9fbbe682cfd2d93d37b48712"
    ],
    "last": {
     "height": 2000,
@@ -2855,10 +4912,10 @@ export const KEY_RECORD_FOLD_CASES: KeyRecordFoldCase[] = [
     "pos": 3,
     "tx": {
      "version": 1,
-     "locktime": 0,
+     "locktime": 1000,
      "inputs": [
       {
-       "prevTxid": "0x0000000000000000000000000000000000000000000000000000000000000032",
+       "prevTxid": "0x0000000000000000000000000000000000000000000000000000000000000046",
        "vout": 0,
        "scriptSig": "0x"
       }
@@ -2877,8 +4934,8 @@ export const KEY_RECORD_FOLD_CASES: KeyRecordFoldCase[] = [
       "expiresEpoch": 10000000
      }
     },
-    "txid": "0x026ee4685f1b20e33a03f3ed2e5587f16ce0122d6aa98fd6c94f5a2c9cd55a09",
-    "txBytes": "0x01000000010000000000000000000000000000000000000000000000000000000000000000000000000000320000000000000000000000000100000000000000e80300000000000006afd46bcdfd22ef94ac122aa11f241244a37ecc000000000100000007000000000000006373642e6b65798cc84561f9078bb42a629f83b012650ae650a4d71783228c0be3dd24abf99a161100000000000000736c682d6473612d736861322d313238738096980000000000"
+    "txid": "0x6ebc670e216aa885341f1fba7be810175c376fa22ceff7cebaf4d86712116cb6",
+    "txBytes": "0x01000000010000000000000000000000000000000000000000000000000000000000000000000000000000460000000000000000000000000100000000000000e80300000000000006afd46bcdfd22ef94ac122aa11f241244a37ecce80300000100000007000000000000006373642e6b65798cc84561f9078bb42a629f83b012650ae650a4d71783228c0be3dd24abf99a161100000000000000736c682d6473612d736861322d313238738096980000000000"
    }
   ],
   "expected": {
@@ -2887,7 +4944,7 @@ export const KEY_RECORD_FOLD_CASES: KeyRecordFoldCase[] = [
      "address": "0x06afd46bcdfd22ef94ac122aa11f241244a37ecc",
      "entry": 0,
      "commitment": "0x8cc84561f9078bb42a629f83b012650ae650a4d71783228c0be3dd24abf99a16",
-     "txid": "0x026ee4685f1b20e33a03f3ed2e5587f16ce0122d6aa98fd6c94f5a2c9cd55a09",
+     "txid": "0x6ebc670e216aa885341f1fba7be810175c376fa22ceff7cebaf4d86712116cb6",
      "height": 1000,
      "pos": 3
     },
@@ -2901,7 +4958,7 @@ export const KEY_RECORD_FOLD_CASES: KeyRecordFoldCase[] = [
     }
    ],
    "seen": [
-    "0x026ee4685f1b20e33a03f3ed2e5587f16ce0122d6aa98fd6c94f5a2c9cd55a09",
+    "0x6ebc670e216aa885341f1fba7be810175c376fa22ceff7cebaf4d86712116cb6",
     "0xabababababababababababababababababababababababababababababababab"
    ],
    "last": {
@@ -2975,10 +5032,10 @@ export const KEY_RECORD_REFUSED_FOLDS: { name: string; rules: KeyRecordFoldRules
     "pos": 1,
     "tx": {
      "version": 1,
-     "locktime": 0,
+     "locktime": 1000,
      "inputs": [
       {
-       "prevTxid": "0x0000000000000000000000000000000000000000000000000000000000000033",
+       "prevTxid": "0x0000000000000000000000000000000000000000000000000000000000000047",
        "vout": 0,
        "scriptSig": "0x"
       }
@@ -2997,8 +5054,8 @@ export const KEY_RECORD_REFUSED_FOLDS: { name: string; rules: KeyRecordFoldRules
       "expiresEpoch": 10000000
      }
     },
-    "txid": "0x8e21acaa8f0a886a93721da54db3feed3af64eb999c86bef1a0bd7be69cf6815",
-    "txBytes": "0x01000000010000000000000000000000000000000000000000000000000000000000000000000000000000330000000000000000000000000100000000000000e803000000000000751e76e8199196d454941c45d1b3a323f1433bd6000000000100000007000000000000006373642e6b65791dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda1100000000000000736c682d6473612d736861322d313238738096980000000000"
+    "txid": "0x0f0a95104626aa8c30cf47a2dc3666bd5c1aa6f063cc8a701ca7738d2e814ec2",
+    "txBytes": "0x01000000010000000000000000000000000000000000000000000000000000000000000000000000000000470000000000000000000000000100000000000000e803000000000000751e76e8199196d454941c45d1b3a323f1433bd6e80300000100000007000000000000006373642e6b65791dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda1100000000000000736c682d6473612d736861322d313238738096980000000000"
    }
   ]
  },
@@ -3014,6 +5071,51 @@ export const KEY_RECORD_REFUSED_FOLDS: { name: string; rules: KeyRecordFoldRules
    "last": null
   },
   "entries": []
+ },
+ {
+  "name": "K past 2^32 - 1, which no locktime holds",
+  "rules": {
+   "keyRecordsFrom": 4294967296,
+   "pqHeight": null
+  },
+  "start": {
+   "keys": [],
+   "seen": [],
+   "last": null
+  },
+  "entries": [
+   {
+    "author": "0x751e76e8199196d454941c45d1b3a323f1433bd6",
+    "height": 4294967296,
+    "pos": 1,
+    "tx": {
+     "version": 1,
+     "locktime": 0,
+     "inputs": [
+      {
+       "prevTxid": "0x0000000000000000000000000000000000000000000000000000000000000048",
+       "vout": 0,
+       "scriptSig": "0x"
+      }
+     ],
+     "outputs": [
+      {
+       "value": 1000,
+       "scriptPubkey": "0x751e76e8199196d454941c45d1b3a323f1433bd6"
+      }
+     ],
+     "app": {
+      "type": "Propose",
+      "domain": "csd.key",
+      "payloadHash": "0x1dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda",
+      "uri": "slh-dsa-sha2-128s",
+      "expiresEpoch": 10000000
+     }
+    },
+    "txid": "0xd58a11730a0812f7de6ca0fa108ae060af5f1094268af56c1b61597aecda0f52",
+    "txBytes": "0x01000000010000000000000000000000000000000000000000000000000000000000000000000000000000480000000000000000000000000100000000000000e803000000000000751e76e8199196d454941c45d1b3a323f1433bd6000000000100000007000000000000006373642e6b65791dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda1100000000000000736c682d6473612d736861322d313238738096980000000000"
+   }
+  ]
  },
  {
   "name": "H not an integer",
@@ -3046,10 +5148,10 @@ export const KEY_RECORD_REFUSED_FOLDS: { name: string; rules: KeyRecordFoldRules
     "pos": 3,
     "tx": {
      "version": 1,
-     "locktime": 0,
+     "locktime": 1000,
      "inputs": [
       {
-       "prevTxid": "0x0000000000000000000000000000000000000000000000000000000000000034",
+       "prevTxid": "0x0000000000000000000000000000000000000000000000000000000000000049",
        "vout": 0,
        "scriptSig": "0x"
       }
@@ -3068,8 +5170,8 @@ export const KEY_RECORD_REFUSED_FOLDS: { name: string; rules: KeyRecordFoldRules
       "expiresEpoch": 10000000
      }
     },
-    "txid": "0xa98e32e294498a496a509be00df1cd538a702c9499d94b17b4e24af4631caa87",
-    "txBytes": "0x01000000010000000000000000000000000000000000000000000000000000000000000000000000000000340000000000000000000000000100000000000000e803000000000000751e76e8199196d454941c45d1b3a323f1433bd6000000000100000007000000000000006373642e6b65791dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda1100000000000000736c682d6473612d736861322d313238738096980000000000"
+    "txid": "0xa8dc36fee388b31f4b70e37d914ae8b474a1236cf1e28cdeecd4af7bd21742f0",
+    "txBytes": "0x01000000010000000000000000000000000000000000000000000000000000000000000000000000000000490000000000000000000000000100000000000000e803000000000000751e76e8199196d454941c45d1b3a323f1433bd6e80300000100000007000000000000006373642e6b65791dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda1100000000000000736c682d6473612d736861322d313238738096980000000000"
    },
    {
     "author": "0x06afd46bcdfd22ef94ac122aa11f241244a37ecc",
@@ -3077,10 +5179,10 @@ export const KEY_RECORD_REFUSED_FOLDS: { name: string; rules: KeyRecordFoldRules
     "pos": 3,
     "tx": {
      "version": 1,
-     "locktime": 0,
+     "locktime": 1000,
      "inputs": [
       {
-       "prevTxid": "0x0000000000000000000000000000000000000000000000000000000000000035",
+       "prevTxid": "0x000000000000000000000000000000000000000000000000000000000000004a",
        "vout": 0,
        "scriptSig": "0x"
       }
@@ -3099,8 +5201,8 @@ export const KEY_RECORD_REFUSED_FOLDS: { name: string; rules: KeyRecordFoldRules
       "expiresEpoch": 10000000
      }
     },
-    "txid": "0x0085000a574fd28c3242be2b74a5a3ef68731e1ff4b90bf58c9f8ad1b134e0a4",
-    "txBytes": "0x01000000010000000000000000000000000000000000000000000000000000000000000000000000000000350000000000000000000000000100000000000000e80300000000000006afd46bcdfd22ef94ac122aa11f241244a37ecc000000000100000007000000000000006373642e6b65798cc84561f9078bb42a629f83b012650ae650a4d71783228c0be3dd24abf99a161100000000000000736c682d6473612d736861322d313238738096980000000000"
+    "txid": "0x97f0a304c8e645d6afd114c8c704b8768ceaf3b70a2c81f55f9b0849581f5324",
+    "txBytes": "0x010000000100000000000000000000000000000000000000000000000000000000000000000000000000004a0000000000000000000000000100000000000000e80300000000000006afd46bcdfd22ef94ac122aa11f241244a37ecce80300000100000007000000000000006373642e6b65798cc84561f9078bb42a629f83b012650ae650a4d71783228c0be3dd24abf99a161100000000000000736c682d6473612d736861322d313238738096980000000000"
    }
   ]
  },
@@ -3122,10 +5224,10 @@ export const KEY_RECORD_REFUSED_FOLDS: { name: string; rules: KeyRecordFoldRules
     "pos": 3,
     "tx": {
      "version": 1,
-     "locktime": 0,
+     "locktime": 1000,
      "inputs": [
       {
-       "prevTxid": "0x0000000000000000000000000000000000000000000000000000000000000036",
+       "prevTxid": "0x000000000000000000000000000000000000000000000000000000000000004b",
        "vout": 0,
        "scriptSig": "0x"
       }
@@ -3144,8 +5246,8 @@ export const KEY_RECORD_REFUSED_FOLDS: { name: string; rules: KeyRecordFoldRules
       "expiresEpoch": 10000000
      }
     },
-    "txid": "0xb029bf1c62b543988ac4dc8d4c876bcb97a92d85b7aeaa78a5890f0c11debbb1",
-    "txBytes": "0x01000000010000000000000000000000000000000000000000000000000000000000000000000000000000360000000000000000000000000100000000000000e803000000000000751e76e8199196d454941c45d1b3a323f1433bd6000000000100000007000000000000006373642e6b65791dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda1100000000000000736c682d6473612d736861322d313238738096980000000000"
+    "txid": "0x4857391e130bf74f85a5f9b69296499d4f6050ab26e68e711d0dc9405a5cbb28",
+    "txBytes": "0x010000000100000000000000000000000000000000000000000000000000000000000000000000000000004b0000000000000000000000000100000000000000e803000000000000751e76e8199196d454941c45d1b3a323f1433bd6e80300000100000007000000000000006373642e6b65791dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda1100000000000000736c682d6473612d736861322d313238738096980000000000"
    },
    {
     "author": "0x06afd46bcdfd22ef94ac122aa11f241244a37ecc",
@@ -3153,10 +5255,10 @@ export const KEY_RECORD_REFUSED_FOLDS: { name: string; rules: KeyRecordFoldRules
     "pos": 2,
     "tx": {
      "version": 1,
-     "locktime": 0,
+     "locktime": 1000,
      "inputs": [
       {
-       "prevTxid": "0x0000000000000000000000000000000000000000000000000000000000000037",
+       "prevTxid": "0x000000000000000000000000000000000000000000000000000000000000004c",
        "vout": 0,
        "scriptSig": "0x"
       }
@@ -3175,8 +5277,8 @@ export const KEY_RECORD_REFUSED_FOLDS: { name: string; rules: KeyRecordFoldRules
       "expiresEpoch": 10000000
      }
     },
-    "txid": "0x6735eef1e9d4b85607b55a8b8c994b4fe2a1c97ed8b802114fa9d33798aa04c4",
-    "txBytes": "0x01000000010000000000000000000000000000000000000000000000000000000000000000000000000000370000000000000000000000000100000000000000e80300000000000006afd46bcdfd22ef94ac122aa11f241244a37ecc000000000100000007000000000000006373642e6b65798cc84561f9078bb42a629f83b012650ae650a4d71783228c0be3dd24abf99a161100000000000000736c682d6473612d736861322d313238738096980000000000"
+    "txid": "0xc31c51b314a384535e91ba236f8328edcca48d3be21f58891538f34370f30e6a",
+    "txBytes": "0x010000000100000000000000000000000000000000000000000000000000000000000000000000000000004c0000000000000000000000000100000000000000e80300000000000006afd46bcdfd22ef94ac122aa11f241244a37ecce80300000100000007000000000000006373642e6b65798cc84561f9078bb42a629f83b012650ae650a4d71783228c0be3dd24abf99a161100000000000000736c682d6473612d736861322d313238738096980000000000"
    }
   ]
  },
@@ -3198,10 +5300,10 @@ export const KEY_RECORD_REFUSED_FOLDS: { name: string; rules: KeyRecordFoldRules
     "pos": 1,
     "tx": {
      "version": 1,
-     "locktime": 0,
+     "locktime": 1000,
      "inputs": [
       {
-       "prevTxid": "0x0000000000000000000000000000000000000000000000000000000000000038",
+       "prevTxid": "0x000000000000000000000000000000000000000000000000000000000000004d",
        "vout": 0,
        "scriptSig": "0x"
       }
@@ -3220,8 +5322,8 @@ export const KEY_RECORD_REFUSED_FOLDS: { name: string; rules: KeyRecordFoldRules
       "expiresEpoch": 10000000
      }
     },
-    "txid": "0xa5903877ccae5a0cfd55e9808739b80aeefe480b8716313fcd87294b23326cb7",
-    "txBytes": "0x01000000010000000000000000000000000000000000000000000000000000000000000000000000000000380000000000000000000000000100000000000000e803000000000000751e76e8199196d454941c45d1b3a323f1433bd6000000000100000007000000000000006373642e6b65791dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda1100000000000000736c682d6473612d736861322d313238738096980000000000"
+    "txid": "0x4b496f493b2da9178aa8ce5b2bc5a1e88008b0e84e47ec71dfeff468f1ac8e06",
+    "txBytes": "0x010000000100000000000000000000000000000000000000000000000000000000000000000000000000004d0000000000000000000000000100000000000000e803000000000000751e76e8199196d454941c45d1b3a323f1433bd6e80300000100000007000000000000006373642e6b65791dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda1100000000000000736c682d6473612d736861322d313238738096980000000000"
    },
    {
     "author": "0x06afd46bcdfd22ef94ac122aa11f241244a37ecc",
@@ -3229,10 +5331,10 @@ export const KEY_RECORD_REFUSED_FOLDS: { name: string; rules: KeyRecordFoldRules
     "pos": 1,
     "tx": {
      "version": 1,
-     "locktime": 0,
+     "locktime": 1000,
      "inputs": [
       {
-       "prevTxid": "0x0000000000000000000000000000000000000000000000000000000000000039",
+       "prevTxid": "0x000000000000000000000000000000000000000000000000000000000000004e",
        "vout": 0,
        "scriptSig": "0x"
       }
@@ -3251,8 +5353,8 @@ export const KEY_RECORD_REFUSED_FOLDS: { name: string; rules: KeyRecordFoldRules
       "expiresEpoch": 10000000
      }
     },
-    "txid": "0x5cfea46e67d6f337cc1170161721f687d0cf95aed0c7370fcee62b23ffe60673",
-    "txBytes": "0x01000000010000000000000000000000000000000000000000000000000000000000000000000000000000390000000000000000000000000100000000000000e80300000000000006afd46bcdfd22ef94ac122aa11f241244a37ecc000000000100000007000000000000006373642e6b65798cc84561f9078bb42a629f83b012650ae650a4d71783228c0be3dd24abf99a161100000000000000736c682d6473612d736861322d313238738096980000000000"
+    "txid": "0x5471f34498e99e57c71f68e86ba82b9500a036f8bce279e959f96359a90a15ec",
+    "txBytes": "0x010000000100000000000000000000000000000000000000000000000000000000000000000000000000004e0000000000000000000000000100000000000000e80300000000000006afd46bcdfd22ef94ac122aa11f241244a37ecce80300000100000007000000000000006373642e6b65798cc84561f9078bb42a629f83b012650ae650a4d71783228c0be3dd24abf99a161100000000000000736c682d6473612d736861322d313238738096980000000000"
    }
   ]
  },
@@ -3277,10 +5379,10 @@ export const KEY_RECORD_REFUSED_FOLDS: { name: string; rules: KeyRecordFoldRules
     "pos": 4,
     "tx": {
      "version": 1,
-     "locktime": 0,
+     "locktime": 1000,
      "inputs": [
       {
-       "prevTxid": "0x000000000000000000000000000000000000000000000000000000000000003a",
+       "prevTxid": "0x000000000000000000000000000000000000000000000000000000000000004f",
        "vout": 0,
        "scriptSig": "0x"
       }
@@ -3299,8 +5401,8 @@ export const KEY_RECORD_REFUSED_FOLDS: { name: string; rules: KeyRecordFoldRules
       "expiresEpoch": 10000000
      }
     },
-    "txid": "0x9c08f9e85ffa404423db210a01cd02d38ba5ac04de1b863d7f8ca5846f55423d",
-    "txBytes": "0x010000000100000000000000000000000000000000000000000000000000000000000000000000000000003a0000000000000000000000000100000000000000e803000000000000751e76e8199196d454941c45d1b3a323f1433bd6000000000100000007000000000000006373642e6b65791dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda1100000000000000736c682d6473612d736861322d313238738096980000000000"
+    "txid": "0xd8e9734f9987c7e97636a73dc9c208707116e44208b92c6f9dd3c7209c9cb0eb",
+    "txBytes": "0x010000000100000000000000000000000000000000000000000000000000000000000000000000000000004f0000000000000000000000000100000000000000e803000000000000751e76e8199196d454941c45d1b3a323f1433bd6e80300000100000007000000000000006373642e6b65791dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda1100000000000000736c682d6473612d736861322d313238738096980000000000"
    }
   ]
  },
@@ -3322,10 +5424,10 @@ export const KEY_RECORD_REFUSED_FOLDS: { name: string; rules: KeyRecordFoldRules
     "pos": 1,
     "tx": {
      "version": 1,
-     "locktime": 0,
+     "locktime": 1000,
      "inputs": [
       {
-       "prevTxid": "0x000000000000000000000000000000000000000000000000000000000000003b",
+       "prevTxid": "0x0000000000000000000000000000000000000000000000000000000000000050",
        "vout": 0,
        "scriptSig": "0x"
       }
@@ -3344,8 +5446,8 @@ export const KEY_RECORD_REFUSED_FOLDS: { name: string; rules: KeyRecordFoldRules
       "expiresEpoch": 10000000
      }
     },
-    "txid": "0x87975c351fe228aad7bbd55711f91bcfbbc93e8ef9c945db632709e861141341",
-    "txBytes": "0x010000000100000000000000000000000000000000000000000000000000000000000000000000000000003b0000000000000000000000000100000000000000e803000000000000751e76e8199196d454941c45d1b3a323f1433bd6000000000100000007000000000000006373642e6b65791dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda1100000000000000736c682d6473612d736861322d313238738096980000000000"
+    "txid": "0x8a8b2c0498897efa8bbf2f3fe03f0ffc2dd978e2b226cf10f92757c7de183a59",
+    "txBytes": "0x01000000010000000000000000000000000000000000000000000000000000000000000000000000000000500000000000000000000000000100000000000000e803000000000000751e76e8199196d454941c45d1b3a323f1433bd6e80300000100000007000000000000006373642e6b65791dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda1100000000000000736c682d6473612d736861322d313238738096980000000000"
    }
   ]
  },
@@ -3367,10 +5469,10 @@ export const KEY_RECORD_REFUSED_FOLDS: { name: string; rules: KeyRecordFoldRules
     "pos": 1,
     "tx": {
      "version": 1,
-     "locktime": 0,
+     "locktime": 1000,
      "inputs": [
       {
-       "prevTxid": "0x000000000000000000000000000000000000000000000000000000000000003c",
+       "prevTxid": "0x0000000000000000000000000000000000000000000000000000000000000051",
        "vout": 0,
        "scriptSig": "0x"
       }
@@ -3389,8 +5491,8 @@ export const KEY_RECORD_REFUSED_FOLDS: { name: string; rules: KeyRecordFoldRules
       "expiresEpoch": 10000000
      }
     },
-    "txid": "0x73a2d91d7c84658f335a8dec9c1afbd4a9a9e301a891fe453adc9b678121db9f",
-    "txBytes": "0x010000000100000000000000000000000000000000000000000000000000000000000000000000000000003c0000000000000000000000000100000000000000e803000000000000751e76e8199196d454941c45d1b3a323f1433bd6000000000100000007000000000000006373642e6b65791dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda1100000000000000736c682d6473612d736861322d313238738096980000000000"
+    "txid": "0x5e88adfd54eb49767ca0f2dedb8bb1044ff0708535ef077dae7c80a9843c927f",
+    "txBytes": "0x01000000010000000000000000000000000000000000000000000000000000000000000000000000000000510000000000000000000000000100000000000000e803000000000000751e76e8199196d454941c45d1b3a323f1433bd6e80300000100000007000000000000006373642e6b65791dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda1100000000000000736c682d6473612d736861322d313238738096980000000000"
    }
   ]
  },
@@ -3412,10 +5514,10 @@ export const KEY_RECORD_REFUSED_FOLDS: { name: string; rules: KeyRecordFoldRules
     "pos": 1,
     "tx": {
      "version": 1,
-     "locktime": 0,
+     "locktime": 1000,
      "inputs": [
       {
-       "prevTxid": "0x000000000000000000000000000000000000000000000000000000000000003d",
+       "prevTxid": "0x0000000000000000000000000000000000000000000000000000000000000052",
        "vout": 0,
        "scriptSig": "0x"
       }
@@ -3434,8 +5536,8 @@ export const KEY_RECORD_REFUSED_FOLDS: { name: string; rules: KeyRecordFoldRules
       "expiresEpoch": 10000000
      }
     },
-    "txid": "0x8ab2c79e07a4b7e1f0f43ef27cd3c552118fc4cf51d05e98f60a2fe5b5db3a55",
-    "txBytes": "0x010000000100000000000000000000000000000000000000000000000000000000000000000000000000003d0000000000000000000000000100000000000000e803000000000000751e76e8199196d454941c45d1b3a323f1433bd6000000000100000007000000000000006373642e6b65791dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda1100000000000000736c682d6473612d736861322d313238738096980000000000"
+    "txid": "0xc0240236c689c0b77c8772d75324184eed3c0410642e8e1c18a02f25febef6e1",
+    "txBytes": "0x01000000010000000000000000000000000000000000000000000000000000000000000000000000000000520000000000000000000000000100000000000000e803000000000000751e76e8199196d454941c45d1b3a323f1433bd6e80300000100000007000000000000006373642e6b65791dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda1100000000000000736c682d6473612d736861322d313238738096980000000000"
    }
   ]
  },
@@ -3457,10 +5559,10 @@ export const KEY_RECORD_REFUSED_FOLDS: { name: string; rules: KeyRecordFoldRules
     "pos": -1,
     "tx": {
      "version": 1,
-     "locktime": 0,
+     "locktime": 1000,
      "inputs": [
       {
-       "prevTxid": "0x000000000000000000000000000000000000000000000000000000000000003e",
+       "prevTxid": "0x0000000000000000000000000000000000000000000000000000000000000053",
        "vout": 0,
        "scriptSig": "0x"
       }
@@ -3479,8 +5581,8 @@ export const KEY_RECORD_REFUSED_FOLDS: { name: string; rules: KeyRecordFoldRules
       "expiresEpoch": 10000000
      }
     },
-    "txid": "0x8231e4b9f1919abdc48cc25113f0d8af07c1488fdbf25590a54bfbafa1671f17",
-    "txBytes": "0x010000000100000000000000000000000000000000000000000000000000000000000000000000000000003e0000000000000000000000000100000000000000e803000000000000751e76e8199196d454941c45d1b3a323f1433bd6000000000100000007000000000000006373642e6b65791dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda1100000000000000736c682d6473612d736861322d313238738096980000000000"
+    "txid": "0xf9e405040fa5c16e12423cac392a56c6704228653ffbda366ccf65270745252f",
+    "txBytes": "0x01000000010000000000000000000000000000000000000000000000000000000000000000000000000000530000000000000000000000000100000000000000e803000000000000751e76e8199196d454941c45d1b3a323f1433bd6e80300000100000007000000000000006373642e6b65791dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda1100000000000000736c682d6473612d736861322d313238738096980000000000"
    }
   ]
  },
@@ -3538,10 +5640,10 @@ export const KEY_RECORD_REFUSED_FOLDS: { name: string; rules: KeyRecordFoldRules
     "pos": 3,
     "tx": {
      "version": 1,
-     "locktime": 0,
+     "locktime": 1000,
      "inputs": [
       {
-       "prevTxid": "0x000000000000000000000000000000000000000000000000000000000000003f",
+       "prevTxid": "0x0000000000000000000000000000000000000000000000000000000000000054",
        "vout": 0,
        "scriptSig": "0x"
       }
@@ -3560,8 +5662,8 @@ export const KEY_RECORD_REFUSED_FOLDS: { name: string; rules: KeyRecordFoldRules
       "expiresEpoch": 10000000
      }
     },
-    "txid": "0xa2640bd308269847becb852f60bb64c1a88e8d74e83ab151befaa24a386bdcd0",
-    "txBytes": "0x010000000100000000000000000000000000000000000000000000000000000000000000000000000000003f0000000000000000000000000100000000000000e80300000000000006afd46bcdfd22ef94ac122aa11f241244a37ecc000000000100000007000000000000006373642e6b65798cc84561f9078bb42a629f83b012650ae650a4d71783228c0be3dd24abf99a161100000000000000736c682d6473612d736861322d313238738096980000000000"
+    "txid": "0x5234683f997fb58b1408deb52e8711a3d506c6d49be7781be9ab87295742c487",
+    "txBytes": "0x01000000010000000000000000000000000000000000000000000000000000000000000000000000000000540000000000000000000000000100000000000000e80300000000000006afd46bcdfd22ef94ac122aa11f241244a37ecce80300000100000007000000000000006373642e6b65798cc84561f9078bb42a629f83b012650ae650a4d71783228c0be3dd24abf99a161100000000000000736c682d6473612d736861322d313238738096980000000000"
    }
   ]
  },
@@ -3585,10 +5687,10 @@ export const KEY_RECORD_REFUSED_FOLDS: { name: string; rules: KeyRecordFoldRules
     "pos": 1,
     "tx": {
      "version": 1,
-     "locktime": 0,
+     "locktime": 1000,
      "inputs": [
       {
-       "prevTxid": "0x0000000000000000000000000000000000000000000000000000000000000040",
+       "prevTxid": "0x0000000000000000000000000000000000000000000000000000000000000055",
        "vout": 0,
        "scriptSig": "0x"
       }
@@ -3607,8 +5709,8 @@ export const KEY_RECORD_REFUSED_FOLDS: { name: string; rules: KeyRecordFoldRules
       "expiresEpoch": 10000000
      }
     },
-    "txid": "0x3f654804c08a65165d5d284b62653c458faa02f224a808e6d54e5c80dc1b8606",
-    "txBytes": "0x01000000010000000000000000000000000000000000000000000000000000000000000000000000000000400000000000000000000000000100000000000000e803000000000000751e76e8199196d454941c45d1b3a323f1433bd6000000000100000007000000000000006373642e6b65791dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda1100000000000000736c682d6473612d736861322d313238738096980000000000"
+    "txid": "0x260fbf2609f8b22f536d884f67229c97553053c4e80b8b5b881672eb524e073c",
+    "txBytes": "0x01000000010000000000000000000000000000000000000000000000000000000000000000000000000000550000000000000000000000000100000000000000e803000000000000751e76e8199196d454941c45d1b3a323f1433bd6e80300000100000007000000000000006373642e6b65791dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda1100000000000000736c682d6473612d736861322d313238738096980000000000"
    }
   ]
  },

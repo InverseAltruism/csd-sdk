@@ -59,6 +59,40 @@ change adds a feature the audit fuel does not exercise, extend the fuel first (s
 
 ## History
 
+## csd-codec 0.1.23, csd-light 0.1.33, csd-slh 0.1.2, csd-tx 0.1.30, csd-vectors 0.1.20, with csd-crypto 0.1.26, csd-client 0.1.26, csd-siwc 0.1.27, cairnx-core 0.2.17, cairnx-api 1.0.7 and cairnx-replica 0.2.9 on the new pins (2026-12-12, Plan 94 wave 8; unreleased; dormant while K is null; no byte of any builder but the key record's changes) - a key record carries K in its transaction's locktime
+
+The node counts a record in `csd.key` as a key record only when its transaction's locktime equals K, the height key
+records count from (upstream `88383e8`, `src/state/keys.rs` `key_record_commitment`): with any other locktime it binds
+nobody at any height, and from H its transaction is refused (`src/state/utxo.rs`, the key topic holds key records
+only). The same in csd-sdk:
+
+- csd-codec: `keyRecordCommitment(tx, keyRecordsFrom)` takes K as a required argument and returns null unless
+  `tx.locktime === K`; null for every transaction while K is null; a RangeError on a K no node names (0, past
+  2^32 - 1). `keyRecordShapeCommitment(app)` is the payload's shape alone, which binds nobody; `isKeyRecordsFrom`.
+- csd-light: `applyKeyRecords` binds only through `keyRecordCommitment(tx, rules.keyRecordsFrom)`. Its `seen` set takes
+  every payload of the shape, whatever its locktime: a superset of the key records under any K (the node's own
+  first-appearance check reads every proposal). A state is carried on under the rules it was folded under; one folded
+  while K or H was null carries on under a named height only if its last position is below that height, else fold
+  again from `emptyKeyRecordState()`.
+- csd-slh: `VerifyTxContext.keyRecordsFrom`; from H a key-topic record whose locktime is not K is
+  `key-topic-not-key-record`.
+- csd-tx: `buildKeyRecordVerified` writes K into the locktime and every other builder 0; none takes a locktime from
+  its arguments (a test lists every exported builder). `keyRecordTiming` signs only once the tip has reached K (the
+  next block above K); a record mined below K binds nobody and is used up. It reads K and the next height once, and
+  the record carries the values it checked. `buildPropose` and `buildProposeVerified` refuse the key topic at every
+  height: a record in it is built only by `buildKeyRecordVerified`.
+- csd-vectors: `KEY_RECORD_BINDING_TX_700`, the maintainer's section 3 where K is 700 (txid `0x9a69f459...a80f`),
+  which `buildKeyRecordVerified` and the codec make byte for byte; `KEY_RECORD_BINDING_TX` is the historical
+  locktime-0 fixture of a network where key records counted from block 0, a key record under no supported rules (they
+  refuse K = 0). The fold cases carry K in each record's locktime, the locktimes 0, K - 1, K + 1 and 2^32 - 1, and
+  four records whose inputs spend two addresses' coins (one paying a third address, one paying the other owner), which
+  bind the owner of the coin input 0 spends; `keyrecord_ref.py` keeps the same rule and derives that author from the
+  inputs' sources alone.
+
+Consumers: every caller of `keyRecordCommitment` passes K, every builder of a `VerifyTxContext` passes
+`keyRecordsFrom`, and a reader that folds a record's payload without its transaction (an index that stores no
+locktime) gives each entry its real locktime: a payload folded with locktime 0 binds nobody once K is named.
+
 ## cairnx-core 0.2.15, csd-client 0.1.25, cairnx-replica 0.2.7, with csd-light 0.1.32 and cairnx-api 1.0.5 on the new pins (2026-12-08, Plan 94 wave 6; unreleased; no event and no replay changes while H is null) - the readers' fee, and the offer's fee in the admission check
 
 Gate file: [`docs/gates/v2.10.md`](docs/gates/v2.10.md) (its rollout lists the readers and callers below).

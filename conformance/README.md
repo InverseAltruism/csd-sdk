@@ -62,9 +62,10 @@ this directory, only the JS implementation existed, so the contract was asserted
   events job does.
 - **`keyrecord-crosslang.mjs`:** the key record of the node's post-quantum rule: csd-vectors' frozen key-record set
   (the commitment and the new address of keys A and B, their 84-byte records) and every fold case of
-  `KEY_RECORD_FOLD_CASES`, through the JS (csd-crypto `keyCommitment` and `newAddress`, csd-light `keyRecordCommitment`
-  and `applyKeyRecords`) and `keyrecord_ref.py`, written from the node's rule: it reads each transaction from its
-  bytes, derives its txid and its record itself, and carries its own RIPEMD-160. Keys that are not 0x and 64
+  `KEY_RECORD_FOLD_CASES`, through the JS (csd-crypto `keyCommitment` and `newAddress`, csd-light `keyRecordCommitment`,
+  `keyRecordShapeCommitment` and `applyKeyRecords`) and `keyrecord_ref.py`, written from the node's rule: it reads each
+  transaction from its bytes, derives its txid, its record and its locktime itself, counts a record only with K in its
+  locktime, and carries its own RIPEMD-160. Section 3 where K is 700 (`KEY_RECORD_BINDING_TX_700`) is read by both. Keys that are not 0x and 64
   lower-case hex digits, transaction bytes with a byte too many or too few, and every case of
   `KEY_RECORD_REFUSED_FOLDS` (rules no node build can have, entries out of order, authors and state keys not written as
   the node writes an address, a start without the set of records already seen or with a binding outside it) must be

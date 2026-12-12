@@ -2,6 +2,10 @@
 
 Releases up to 0.1.23 are described in the repository's `CONSENSUS_CHANGES.md` and in the commit history.
 
+## 0.1.26 (unreleased)
+
+- Pins `@inversealtruism/csd-codec` 0.1.23. No csd-client source change.
+
 ## 0.1.25 (unreleased)
 
 - `readCappedText(r, max, tooLarge)`, the client's capped body read, is exported: a declared length or a streamed body

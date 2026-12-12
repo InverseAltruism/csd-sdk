@@ -37,7 +37,10 @@ export function curveSigner(priv: string): TxSigner {
 const AREA_HEX = /^0x(?:[0-9a-fA-F]{2})*$/;
 
 /** Sign an already-constructed tx with `key`: a secp256k1 key (the curve signer) or a TxSigner. One sighash signs every
- *  input (CSD blanks every input). Throws when the signer does, or returns anything but one 0x-hex area per input. */
+ *  input (CSD blanks every input). It signs the caller's whole transaction as given, its locktime and payload
+ *  included, so a key holder does not pass it a transaction another party assembled; the builders write the locktime
+ *  themselves (0, or K for a key record). Throws when the signer does, or returns anything but one 0x-hex area per
+ *  input. */
 export function signTx(tx: Tx, key: string | TxSigner): Signed {
   const signer = typeof key === "string" ? curveSigner(key) : key;
   const sh = sighash(tx);

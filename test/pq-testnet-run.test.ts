@@ -105,7 +105,7 @@ function standIn(fund: { owner: string; value: number }[], q: Quirks = {}) {
       tx.outputs.forEach((o, v) => coins.set(op(id, v), { value: Number(o.value), owner: o.scriptPubkey, height: h, coinbase: tx === cb }));
       mined.set(id, { hash, height: h, json: txJson(tx) });
       const app = tx.app;
-      if (tx !== cb && app.type === "Propose" && app.domain === KEY_RECORD_DOMAIN && app.uri === KEY_RECORD_URI && h >= K && !(q.staleKeyFromH && h >= H)) {
+      if (tx !== cb && app.type === "Propose" && app.domain === KEY_RECORD_DOMAIN && app.uri === KEY_RECORD_URI && tx.locktime === K && h >= K && !(q.staleKeyFromH && h >= H)) {
         const author = (tx as Tx & { author: string }).author;
         if (h >= H || !keys.has(author)) keys.set(author, { commitment: app.payloadHash, txid: id, height: h });
       }
@@ -264,14 +264,15 @@ ok("a tip or H at mainnet's height, no H and K, or K not below H: refused before
   assert.equal(s.submitted.length, 0);
   ok("a network already past H: refused before the key record is sent");
 }
-await refuses({ fundAt: H - 3, mineOnTx: true }, /the key record: the next block \d+ is no longer in \[K 30, H 40\): nothing sent/, 0);
+await refuses({ fundAt: H - 3, mineOnTx: true }, /the key record: the next block \d+ is no longer in \(K 30, H 40\): nothing sent/, 0);
 ok("H reached while the record is built: refused right before the send, nothing sent");
 // /rules is read, then the tip: a tip that reached H - 1 between the two reads means the next block is H.
-await refuses({ tipJump: { read: 2, to: H - 1 } }, /the key record: the next block 40 is no longer in \[K 30, H 40\): nothing sent/, 0);
+await refuses({ tipJump: { read: 2, to: H - 1 } }, /the key record: the next block 40 is no longer in \(K 30, H 40\): nothing sent/, 0);
 ok("the tip read right before the send has reached H - 1 while /rules still said otherwise: refused, nothing sent");
-// The other way round: /rules, read right before the send, names H as the next block while the tip lags. Read 29 is
-// that read in this stand-in (each /rules read mines a block); at another index the message differs and the check fails.
-await refuses({ rulesNext: { read: 29, next: H } }, /the key record: the next block 40 is no longer in \[K 30, H 40\): nothing sent/, 0);
+// The other way round: /rules, read right before the send, names H as the next block while the tip lags. Read 30 is
+// that read in this stand-in (each /rules read mines a block, and the run waits for the tip to reach K); at another
+// index the message differs and the check fails.
+await refuses({ rulesNext: { read: 30, next: H } }, /the key record: the next block 40 is no longer in \(K 30, H 40\): nothing sent/, 0);
 ok("/rules read right before the send names H as the next block while the tip lags: refused, nothing sent");
 await refuses({ moveHOnceBound: true }, /the payment: \/rules now names H 41 and K 30, not 40 and 30: nothing sent/, 1);
 ok("H moved after step 1: the next send is refused");

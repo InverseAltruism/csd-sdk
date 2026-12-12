@@ -91,9 +91,10 @@ export const KEY_DERIVATION_PASSPHRASES: readonly { passphrase: string; same: re
   { passphrase: " My  Pass ", same: [], seed64: "0x849933ab0809b28e0fd8af5911c782013d8f0eea532ee5b955e2585f78d3b017311dcc29b90085b9e08ee5b95dfc56135e664f36a58b26344f7b9e8aa5b93af5" },
 ];
 
-/** One whole binding with a derived key: the first phrase's kind-2 key, generation 0, of the old address of the
- *  key-record vectors' section 3 (its test key 0x00..01), bound by that section's transaction shape with this key's
- *  commitment; then this key's deterministic FIPS 205 signature under `csd/tx/v1` over the record's digest, which pins
+/** One whole binding with a derived key, in the historical locktime-0 fixture of a network where key records counted from
+ *  block 0 (supported rules refuse K = 0, csd-codec isKeyRecordsFrom): the first phrase's kind-2
+ *  key, generation 0, of the old address of the key-record vectors' section 3 (its test key 0x00..01), bound by that
+ *  section's transaction shape with this key's commitment, whose locktime is 0, so under supported rules it is no key record; then this key's deterministic FIPS 205 signature under `csd/tx/v1` over the record's digest, which pins
  *  SK.prf (no public key shows it). The public keys of every case above and this signature were made identically by
  *  @noble/post-quantum 0.7.1 and by the node's fips205 0.5.0 on 2026-12-07. */
 export const KEY_DERIVATION_BINDING = {

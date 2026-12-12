@@ -50,7 +50,7 @@ All bytes are `Uint8Array`. The lengths and the context come from csd-codec (`SL
 | `signingSeed(secret32)` | Stage 2, upstream Doorway's, unchanged: the 48 bytes key generation takes, `HKDF-SHA256(ikm = secret32, salt = "csd.sign", info = "csd.sign/v1 slh-dsa-sha2-128s", 48)`. A 32-byte secret moved between the two wallets is the same key in both. Throws on a secret other than 32 bytes. |
 | `deriveKey(seed64, slot)` | `slhKeygen(signingSeed(deriveSecret(seed64, slot)))`, the intermediate bytes overwritten before return. |
 | `slhTxSigner(key, addr)` | The signer csd-tx's builders and `signTx` take as `signer`: `{ addr, signInputs(digest, inputs), areaBytes }`, the 0x-hex areas of a transaction whose inputs are all coins of `addr`, the new form on the first and the single byte 2 on every later one; `areaBytes` names their lengths (7,889 and 1), which a builder computing a fee reads instead of asking for a signature to measure. `addr` is an input, never derived from the key: an old address a key record binds to `key`, or the key's own new address (csd-crypto `newAddress`). Each signature is hedged and verified under the key before it is returned; one that does not verify throws, and the builder signs nothing. csd-tx's Verified builders spend only coins that pay `addr`, by the owners csd-client's `verifyInputValues` names. Throws at once on a key pair whose secret key does not end with its public key. |
-| `verifyTx(tx, ctx)` | The node's verdict on a transaction other than a coinbase: `{ ok: true, fee }` (a bigint) when its transaction rules admit it, else `{ ok: false, code }` with the first refusal in the node's order (below). `ctx` is `{ height, pqHeight, coins, keys }`: the block it is judged for (a waiting transaction: the next block), H (null while unnamed), `coins[i]` the coin input `i` spends (`{ address, value, coinbase, height }`, the value a bigint, or `null` when there is none) and `keys` the key record commitment of each address that has one. Pure: no network. Throws on a transaction the codec cannot encode and on a malformed `ctx`. |
+| `verifyTx(tx, ctx)` | The node's verdict on a transaction other than a coinbase: `{ ok: true, fee }` (a bigint) when its transaction rules admit it, else `{ ok: false, code }` with the first refusal in the node's order (below). `ctx` is `{ height, pqHeight, keyRecordsFrom, coins, keys }`: the block it is judged for (a waiting transaction: the next block), H (null while unnamed), K (the height key records count from, null while unnamed, named and at most H whenever H is), `coins[i]` the coin input `i` spends (`{ address, value, coinbase, height }`, the value a bigint, or `null` when there is none) and `keys` the key record commitment of each address that has one. Pure: no network. Throws on a transaction the codec cannot encode and on a malformed `ctx`. |
 | `TX_REFUSALS` | The closed list of `verifyTx`'s reason codes, one per refusal the node makes; `TxRefusal` is its type. |
 | `KIND_NEW_ADDRESS`, `KIND_ADDRESS` | 1 and 2. |
 | `SLH_SEED_BYTES`, `SLH_SECRET_BYTES` | 48 and 64. |
@@ -84,7 +84,9 @@ other rules, so a transaction refused for a bad signature and a later rule is re
 verdict is the same. Outpoints are compared as bytes. Left to the caller, since the node checks them outside those
 functions: a record's `expires_epoch` against the epoch of the block it is judged for (a check that needs only the
 height, made in the node's `validate_tx_for_mempool` and in a block), an attestation's record (whether it exists and
-has not expired), and the node's relay policy (its fee rate minimum, its pool's limits). A comparison with
+has not expired), and the node's relay policy (its fee rate minimum, its pool's limits, and the rule that a node which
+names a height keeps and relays no record in the key topic that is not a key record, at any height; `verifyTx` is the
+block rule, which refuses one only from H). A comparison with
 `validate_tx_for_mempool` filters the first two. The signature areas are classified by `parseSigArea`, the old form
 checked by csd-crypto's `verifyDigest` and the new by `verifyTxDigest`; the constants are csd-codec's.
 
@@ -120,7 +122,7 @@ checked by csd-crypto's `verifyDigest` and the new by `verifyTxDigest`; the cons
 | `uri-chars` | from H, a text byte below 32 other than tab and line feed, or 127 |
 | `expiry-too-large` | from H, an expiry past 2^32 - 1 |
 | `payload-hash-zero`, `proposal-id-zero` | a record's payload hash, or an attestation's proposal, is all zero |
-| `key-topic-not-key-record` | from H, a record in the topic `csd.key` that is not a key record exactly (csd-codec `keyRecordCommitment`) |
+| `key-topic-not-key-record` | from H, a record in the topic `csd.key` that is not a key record exactly: its transaction's locktime is not `ctx.keyRecordsFrom` (K), or its payload is not a key record's (csd-codec `keyRecordCommitment`) |
 
 The derivation was frozen on 2026-12-07. Once a key record commits to a key made by it, these bytes can never change
 for that address, since only the derivation finds the key again from the seed: the salts, the info layout, the kinds and
@@ -152,8 +154,9 @@ verify (a module hook, Node 22.15 or later): `signTxDigest`, `signSignInDigest`,
 the same result as this realm's, and refuses what only looks like bytes (another typed array or a DataView of the same
 length, one whose `constructor` was changed or removed, a plain object) with a refusal, a null or a false, never a
 throw from a verifier or the parser.
-`test/txsigner.test.ts` runs `slhTxSigner` through csd-tx's builders: section 3's key record signed in the new form
-by key A against section 4's area and signature, one signature then the byte 2 on three coins, hedged signatures that
+`test/txsigner.test.ts` runs `slhTxSigner` through csd-tx: section 3's body (the historical locktime-0 fixture) signed in the new form
+by key A against section 4's area and signature, the key record `buildKeyRecordVerified` makes where K is 700 (section
+3 with 700 in its locktime) signed by key A, one signature then the byte 2 on three coins, hedged signatures that
 differ and verify, a signature that does not verify (a changed bit, another key's) refused with nothing signed, a
 change of key signed by the current generation and a new address's spend by its own key.
 `verifytx.test.ts` builds, for every reason code, a transaction the node refuses for exactly that reason, and the
