@@ -622,8 +622,9 @@ or off: the record's raw transaction recomputed to its txid and the source trans
 cairnx-core `feeFromSources` (each source under its recomputed txid, the coin at the input's output index; a coinbase
 input or an outpoint two inputs spend is refused). A source `rawTxAt` cannot give, or one that does not recompute to
 its txid, fails the scan, and nothing short of it is kept; the next scan reads it again. With `verifyInclusion` off
-the event takes the row's height, so a fee is read only when the indexer's `/tx` answer gives the same height; when
-the two differ the record carries none. Without `rawTxAt` a record from H carries no fee, and resolve() decides
+the event takes the row's height, and the fee is read where the indexer's `/tx` answer places the transaction: a
+record from H whose two heights differ fails the scan in the same way, before anything of it is cached, so a scan
+after the indexer agrees again reads it with its fee. Without `rawTxAt` a record from H carries no fee, and resolve() decides
 nothing on it (`FeeUnknownError`, "absent"), so a feed that replays from H needs `rawTxAt`. Below H no fee is read
 (`test/scan/scan-fee.test.ts`).
 
