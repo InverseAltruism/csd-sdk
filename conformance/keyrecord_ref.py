@@ -154,7 +154,8 @@ def record_commitment(app_hex):
 
 def parse_tx(tx_hex):
     """A transaction from its bytes: its txid (sha256d of its encoding with every non-coinbase signature area emptied),
-    its inputs as (prev_txid, vout), its outputs' values and its payload (read_payload)."""
+    its inputs as (prev_txid, vout), its outputs' values, its payload (read_payload), its locktime and its outputs'
+    addresses."""
     r = _Bytes(unhex(tx_hex))
     stripped = [r.take(4)]                                  # version
     n_in = r.u64(); stripped.append(struct.pack("<Q", n_in))
@@ -167,21 +168,31 @@ def parse_tx(tx_hex):
         stripped += [prev, vout, struct.pack("<Q", len(kept)), kept]
         inputs.append(("0x" + prev.hex(), struct.unpack("<I", vout)[0]))
     n_out = r.u64(); stripped.append(struct.pack("<Q", n_out))
-    values = []
+    values, owners = [], []
     for _ in range(n_out):
         out = r.take(8 + 20)
-        stripped.append(out); values.append(struct.unpack("<Q", out[:8])[0])
+        stripped.append(out); values.append(struct.unpack("<Q", out[:8])[0]); owners.append("0x" + out[8:].hex())
     lock = r.take(4); stripped.append(lock)                 # locktime
     start = r.at
     payload = read_payload(r)
     stripped.append(r.b[start:r.at])
     if r.at != len(r.b): raise ValueError("bytes after the transaction")
-    return "0x" + sha256(sha256(b"".join(stripped))).hex(), inputs, values, payload, struct.unpack("<I", lock)[0]
+    return "0x" + sha256(sha256(b"".join(stripped))).hex(), inputs, values, payload, struct.unpack("<I", lock)[0], owners
 
 def read_tx(tx_hex):
     """A transaction's txid, its record and its locktime."""
-    tid, _, _, payload, locktime = parse_tx(tx_hex)
+    tid, _, _, payload, locktime, _ = parse_tx(tx_hex)
     return tid, key_record_of(payload), locktime
+
+def first_coin_owner(tx_hex, sources):
+    """The owner of the coin a transaction's first input spends, read from its source among `sources`."""
+    prev, vout = parse_tx(tx_hex)[1][0]
+    for s in sources:
+        tid, _, _, _, _, owners = parse_tx(s)
+        if tid == prev:
+            if vout >= len(owners): raise ValueError("the first input spends an output its source does not hold")
+            return owners[vout]
+    raise ValueError("no source for the first input")
 
 # ---- the rule (the node's keys.rs, in this file's words) ----
 #
@@ -232,7 +243,8 @@ def fold(rules, start, entries):
         here = (whole_number(e["height"]), whole_number(e["pos"]))
         if at is not None and here <= at: raise ValueError("an entry does not come after the one before it")
         at = here
-        who = address(e["author"])
+        # The author is the owner of the coin the first input spends: from the sources where an entry gives them.
+        who = address(first_coin_owner(e["txBytes"], e["sources"]) if "sources" in e else e["author"])
         tid, commitment, locktime = read_tx(e["txBytes"])
         if commitment is None: continue
         first = tid not in met

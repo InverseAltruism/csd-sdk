@@ -1182,10 +1182,10 @@ def fee_from_sources(tx_hex, sources):
     source (bytes as hex, in any order) whose recomputed txid is its prev_txid. Refused: a coinbase input, an outpoint
     two inputs spend, an input whose source is not given, an output index the source does not hold, and what
     fee_of_tx refuses."""
-    _, inputs, outputs, _, _ = parse_tx(tx_hex)
+    _, inputs, outputs, *_ = parse_tx(tx_hex)
     by_id = {}
     for s in sources:
-        tid, _, values, _, _ = parse_tx(s)
+        tid, _, values, *_ = parse_tx(s)
         by_id[tid] = values
     seen, spent = set(), []
     for prev, vout in inputs:

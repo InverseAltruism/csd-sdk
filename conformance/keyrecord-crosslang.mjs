@@ -24,7 +24,7 @@ const BAD_PUBS = ["0x" + "20".repeat(31), "0x" + "20".repeat(33), "0x" + "zz".re
 const entries = KEY_RECORD_FOLD_CASES.flatMap((c) => c.entries);
 // Transactions both must refuse: a trailing byte, a truncated body.
 const BAD_TXS = [KEY_RECORD_BINDING_TX.bytes + "00", KEY_RECORD_BINDING_TX.bytes.slice(0, -2)];
-const plain = (c) => ({ rules: c.rules, start: c.start, entries: c.entries.map(({ author, height, pos, txBytes }) => ({ author, height, pos, txBytes })) });
+const plain = (c) => ({ rules: c.rules, start: c.start, entries: c.entries.map(({ author, height, pos, txBytes, sources }) => ({ author, height, pos, txBytes, ...(sources ? { sources } : {}) })) });
 const job = {
   pubs: KEY_RECORD_KEYS.map((k) => k.pub32),
   badPubs: BAD_PUBS,

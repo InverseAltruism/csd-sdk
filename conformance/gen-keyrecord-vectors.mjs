@@ -9,14 +9,15 @@
 // their folds against the file.
 // Run: node conformance/gen-keyrecord-vectors.mjs [--check] (after building packages/codec, crypto and vectors).
 import { readFileSync, writeFileSync } from "node:fs";
-import { hb, hx, KEY_RECORD_DOMAIN, KEY_RECORD_URI, keyRecordShapeCommitment, serialize, txid } from "../packages/codec/dist/index.js";
-import { addrFromPriv } from "../packages/crypto/dist/index.js";
+import { hb, hx, KEY_RECORD_DOMAIN, KEY_RECORD_URI, keyRecordShapeCommitment, serialize, sighash, txid } from "../packages/codec/dist/index.js";
+import { addrFromPriv, buildScriptSig, signDigest } from "../packages/crypto/dist/index.js";
 import { KEY_RECORD_BAD_TEXTS, KEY_RECORD_BINDING_TX, KEY_RECORD_BINDING_TX_700, KEY_RECORD_KEY_A, KEY_RECORD_KEY_B } from "../packages/vectors/dist/index.js";
 
 const OUT = new URL("../packages/vectors/src/keyrecord-fold.ts", import.meta.url);
 const CA = KEY_RECORD_KEY_A.commitment, CB = KEY_RECORD_KEY_B.commitment;
 const X = KEY_RECORD_BINDING_TX.author;
-const Y = addrFromPriv("0x" + "00".repeat(31) + "02");
+const PRIV_X = KEY_RECORD_BINDING_TX.oldPriv, PRIV_Y = "0x" + "00".repeat(31) + "02";
+const Y = addrFromPriv(PRIV_Y);
 const K = 1000, H = 2000, RULES = { keyRecordsFrom: K, pqHeight: H };
 const EXPIRY = 10_000_000;
 
@@ -44,7 +45,7 @@ function placed(entries) {
   return entries.map((e) => {
     const pos = e.pos ?? (next.get(e.height) ?? 1);
     next.set(e.height, pos + 1);
-    return { author: e.author, height: e.height, pos, tx: e.tx, txid: txid(e.tx), txBytes: hx(serialize(e.tx)) };
+    return { author: e.author, height: e.height, pos, tx: e.tx, txid: txid(e.tx), txBytes: hx(serialize(e.tx)), ...(e.sources ? { sources: e.sources } : {}) };
   });
 }
 
@@ -60,6 +61,20 @@ const section3 = (locktime) => locktime === 0 ? KEY_RECORD_BINDING_TX.tx : lockt
 const SECTION_3_GRID = [0, K7 - 1, K7, K7 + 1].flatMap((lt) => [K7 - 1, K7, 800, 1_005].map((height) =>
   [`section 3 with locktime ${lt} first mined at ${height} where K is ${K7} and H 1000 ${lt === K7 && height >= K7 ? "binds" : "binds nothing"}`,
     RULES_700, EMPTY, [{ author: X, height, tx: section3(lt) }], lt === K7 && height >= K7 ? [[X, 0]] : []]));
+// A key record whose inputs spend coins of two addresses, each signed in the old form by its owner: it binds the owner
+// of the coin input 0 spends, and nobody else. `sources` are the inputs' source transactions, in input order.
+const OWNER = { [X]: PRIV_X, [Y]: PRIV_Y };
+const sourceOf = (owner, n) => ({ version: 1, locktime: 0, app: { type: "None" },
+  inputs: [{ prevTxid: "0x" + (0xf000 + n).toString(16).padStart(64, "0"), vout: 0, scriptSig: "0x" }], outputs: [{ value: 50_000_000, scriptPubkey: owner }] });
+function twoOwners(first, second, height) {
+  const srcs = [sourceOf(first, 1), sourceOf(second, 2)];
+  const body = { version: 1, locktime: K, app: propose(CA), outputs: [{ value: 75_000_000, scriptPubkey: first }],
+    inputs: srcs.map((src) => ({ prevTxid: txid(src), vout: 0, scriptSig: "0x" })) };
+  const digest = sighash(body);
+  const areas = [first, second].map((o) => { const s = signDigest(digest, OWNER[o]); return buildScriptSig(s.sig64, s.pub33); });
+  if (srcs[0].outputs[0].scriptPubkey !== first) throw new Error("twoOwners: input 0's coin is not the first owner's");
+  return { author: first, height, tx: { ...body, inputs: body.inputs.map((i, n) => ({ ...i, scriptSig: areas[n] })) }, sources: srcs.map((t) => hx(serialize(t))) };
+}
 // Locktimes that are not K: 0, K - 1, K + 1 and the largest u32, each mined at `h`; none binds or takes the first place.
 const NOT_K = [0, K - 1, K + 1, 2 ** 32 - 1];
 const wrongLocktimes = (h) => NOT_K.map((locktime) => rec(X, h, CA, { locktime }));
@@ -71,6 +86,8 @@ const CASES = [
     [...wrongLocktimes(h), rec(X, H - 1, CB)], [[X, NOT_K.length]]]),
   ["from H a record whose locktime is not K binds nothing and replaces nothing", RULES, EMPTY,
     [rec(X, K, CA), ...wrongLocktimes(H)], [[X, 0]]],
+  ["inputs of two addresses, X's coin first: the record binds X and not Y", RULES, EMPTY, [twoOwners(X, Y, K + 1)], [[X, 0]]],
+  ["inputs of two addresses, Y's coin first: the record binds Y and not X", RULES, EMPTY, [twoOwners(Y, X, K + 1)], [[Y, 0]]],
   ["the frozen section 3 (locktime 0) binds nothing where K is named", RULES, EMPTY, [{ author: X, height: K, tx: KEY_RECORD_BINDING_TX.tx }], []],
   ["a record below K binds nothing", RULES, EMPTY, [rec(X, K - 1, CA)], []],
   ["a record below K uses no first place: a record at K binds", RULES, EMPTY, [rec(X, K - 1, CB), rec(X, K, CA)], [[X, 1]]],
@@ -164,7 +181,9 @@ import type { VTx } from "./index.js";
 
 export interface KeyRecordFoldRules { keyRecordsFrom: number | null; pqHeight: number | null }
 export interface KeyRecordFoldPosition { height: number; pos: number }
-export interface KeyRecordFoldEntry { author: string; height: number; pos: number; tx: VTx; txid: string; txBytes: string }
+/** \`author\` is the owner of the coin input 0 spends; where an entry gives \`sources\` (each input's source transaction,
+ *  in input order, as the node encodes it), a reader derives it from them. */
+export interface KeyRecordFoldEntry { author: string; height: number; pos: number; tx: VTx; txid: string; txBytes: string; sources?: string[] }
 export interface KeyRecordFoldBinding { address: string; commitment: string; txid: string; height: number; pos: number }
 export interface KeyRecordFoldState { keys: KeyRecordFoldBinding[]; seen: string[]; last: KeyRecordFoldPosition | null }
 /** A start a refused fold may have: one without the seen set among them. */

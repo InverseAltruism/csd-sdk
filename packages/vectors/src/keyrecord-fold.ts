@@ -10,7 +10,9 @@ import type { VTx } from "./index.js";
 
 export interface KeyRecordFoldRules { keyRecordsFrom: number | null; pqHeight: number | null }
 export interface KeyRecordFoldPosition { height: number; pos: number }
-export interface KeyRecordFoldEntry { author: string; height: number; pos: number; tx: VTx; txid: string; txBytes: string }
+/** `author` is the owner of the coin input 0 spends; where an entry gives `sources` (each input's source transaction,
+ *  in input order, as the node encodes it), a reader derives it from them. */
+export interface KeyRecordFoldEntry { author: string; height: number; pos: number; tx: VTx; txid: string; txBytes: string; sources?: string[] }
 export interface KeyRecordFoldBinding { address: string; commitment: string; txid: string; height: number; pos: number }
 export interface KeyRecordFoldState { keys: KeyRecordFoldBinding[]; seen: string[]; last: KeyRecordFoldPosition | null }
 /** A start a refused fold may have: one without the seen set among them. */
@@ -1792,6 +1794,152 @@ export const KEY_RECORD_FOLD_CASES: KeyRecordFoldCase[] = [
    "last": {
     "height": 2000,
     "pos": 4
+   }
+  }
+ },
+ {
+  "name": "inputs of two addresses, X's coin first: the record binds X and not Y",
+  "rules": {
+   "keyRecordsFrom": 1000,
+   "pqHeight": 2000
+  },
+  "start": {
+   "keys": [],
+   "seen": [],
+   "last": null
+  },
+  "entries": [
+   {
+    "author": "0x751e76e8199196d454941c45d1b3a323f1433bd6",
+    "height": 1001,
+    "pos": 1,
+    "tx": {
+     "version": 1,
+     "locktime": 1000,
+     "app": {
+      "type": "Propose",
+      "domain": "csd.key",
+      "payloadHash": "0x1dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda",
+      "uri": "slh-dsa-sha2-128s",
+      "expiresEpoch": 10000000
+     },
+     "outputs": [
+      {
+       "value": 75000000,
+       "scriptPubkey": "0x751e76e8199196d454941c45d1b3a323f1433bd6"
+      }
+     ],
+     "inputs": [
+      {
+       "prevTxid": "0x139f3b3d143eefa1783b40f2c6dd0df9c24d3f9fab1e950365635e38305cb9ad",
+       "vout": 0,
+       "scriptSig": "0x40965ae0f84cd131fbc0f632ca4b41ae04b0dfd55163088f8e3e71cec6a0ac32757dd92d6c11d15ad48402ba62ffc33d5c9aebcb583342fe379344de87cc1eb634210279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798"
+      },
+      {
+       "prevTxid": "0x668f1b84653d21b481615d1bed51bd230b19dd6d4dc00d0c31315606cc26473b",
+       "vout": 0,
+       "scriptSig": "0x40f87df0668f9a03a7f36f300b3b401a1f5a83d39c322aed15a10f53c50120da521996bf2265a029ec1c0b300b511e11bd6a034f8f870e4db927dbb16fd86d43922102c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5"
+      }
+     ]
+    },
+    "txid": "0x5d01daaf48ab6b7f1427298dfed51811a04aacd1fdcab924750860ae0b96f9da",
+    "txBytes": "0x010000000200000000000000139f3b3d143eefa1783b40f2c6dd0df9c24d3f9fab1e950365635e38305cb9ad00000000630000000000000040965ae0f84cd131fbc0f632ca4b41ae04b0dfd55163088f8e3e71cec6a0ac32757dd92d6c11d15ad48402ba62ffc33d5c9aebcb583342fe379344de87cc1eb634210279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798668f1b84653d21b481615d1bed51bd230b19dd6d4dc00d0c31315606cc26473b00000000630000000000000040f87df0668f9a03a7f36f300b3b401a1f5a83d39c322aed15a10f53c50120da521996bf2265a029ec1c0b300b511e11bd6a034f8f870e4db927dbb16fd86d43922102c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee50100000000000000c068780400000000751e76e8199196d454941c45d1b3a323f1433bd6e80300000100000007000000000000006373642e6b65791dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda1100000000000000736c682d6473612d736861322d313238738096980000000000",
+    "sources": [
+     "0x010000000100000000000000000000000000000000000000000000000000000000000000000000000000f001000000000000000000000000010000000000000080f0fa0200000000751e76e8199196d454941c45d1b3a323f1433bd60000000000000000",
+     "0x010000000100000000000000000000000000000000000000000000000000000000000000000000000000f002000000000000000000000000010000000000000080f0fa020000000006afd46bcdfd22ef94ac122aa11f241244a37ecc0000000000000000"
+    ]
+   }
+  ],
+  "expected": {
+   "keys": [
+    {
+     "address": "0x751e76e8199196d454941c45d1b3a323f1433bd6",
+     "entry": 0,
+     "commitment": "0x1dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda",
+     "txid": "0x5d01daaf48ab6b7f1427298dfed51811a04aacd1fdcab924750860ae0b96f9da",
+     "height": 1001,
+     "pos": 1
+    }
+   ],
+   "seen": [
+    "0x5d01daaf48ab6b7f1427298dfed51811a04aacd1fdcab924750860ae0b96f9da"
+   ],
+   "last": {
+    "height": 1001,
+    "pos": 1
+   }
+  }
+ },
+ {
+  "name": "inputs of two addresses, Y's coin first: the record binds Y and not X",
+  "rules": {
+   "keyRecordsFrom": 1000,
+   "pqHeight": 2000
+  },
+  "start": {
+   "keys": [],
+   "seen": [],
+   "last": null
+  },
+  "entries": [
+   {
+    "author": "0x06afd46bcdfd22ef94ac122aa11f241244a37ecc",
+    "height": 1001,
+    "pos": 1,
+    "tx": {
+     "version": 1,
+     "locktime": 1000,
+     "app": {
+      "type": "Propose",
+      "domain": "csd.key",
+      "payloadHash": "0x1dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda",
+      "uri": "slh-dsa-sha2-128s",
+      "expiresEpoch": 10000000
+     },
+     "outputs": [
+      {
+       "value": 75000000,
+       "scriptPubkey": "0x06afd46bcdfd22ef94ac122aa11f241244a37ecc"
+      }
+     ],
+     "inputs": [
+      {
+       "prevTxid": "0xc5db3bbfe2a7b01b07fd77849ed5c6d3b99c4e8b8785385b9ae68bddd48e91e3",
+       "vout": 0,
+       "scriptSig": "0x40e3ecfa6c4e1b850765ad9b8b4648fe774673f8bc0f0688e83197c3b3f345bbe34a86e9103334c47d016c47f1e22a1c30480d85a9472d3da75360d7febf9381462102c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5"
+      },
+      {
+       "prevTxid": "0x2a573ba1f8d952f64dc1d98d6e559d27e75b23ff76127a59b39efa7fa8485dda",
+       "vout": 0,
+       "scriptSig": "0x40df8295963ca9db3fd6c1f1ba227bbaea612a8c240ec5bea63354b0a4f9f5b9d1465d53d0f1217c9fa0cfc676d0085bfd21c0746cf85ca03f48d07586b8776d0b210279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798"
+      }
+     ]
+    },
+    "txid": "0x2ccca1b15ab96459f2b2ed3aacfc020bfb38986c1f2548af5be525766f024d37",
+    "txBytes": "0x010000000200000000000000c5db3bbfe2a7b01b07fd77849ed5c6d3b99c4e8b8785385b9ae68bddd48e91e300000000630000000000000040e3ecfa6c4e1b850765ad9b8b4648fe774673f8bc0f0688e83197c3b3f345bbe34a86e9103334c47d016c47f1e22a1c30480d85a9472d3da75360d7febf9381462102c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee52a573ba1f8d952f64dc1d98d6e559d27e75b23ff76127a59b39efa7fa8485dda00000000630000000000000040df8295963ca9db3fd6c1f1ba227bbaea612a8c240ec5bea63354b0a4f9f5b9d1465d53d0f1217c9fa0cfc676d0085bfd21c0746cf85ca03f48d07586b8776d0b210279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f817980100000000000000c06878040000000006afd46bcdfd22ef94ac122aa11f241244a37ecce80300000100000007000000000000006373642e6b65791dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda1100000000000000736c682d6473612d736861322d313238738096980000000000",
+    "sources": [
+     "0x010000000100000000000000000000000000000000000000000000000000000000000000000000000000f001000000000000000000000000010000000000000080f0fa020000000006afd46bcdfd22ef94ac122aa11f241244a37ecc0000000000000000",
+     "0x010000000100000000000000000000000000000000000000000000000000000000000000000000000000f002000000000000000000000000010000000000000080f0fa0200000000751e76e8199196d454941c45d1b3a323f1433bd60000000000000000"
+    ]
+   }
+  ],
+  "expected": {
+   "keys": [
+    {
+     "address": "0x06afd46bcdfd22ef94ac122aa11f241244a37ecc",
+     "entry": 0,
+     "commitment": "0x1dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda",
+     "txid": "0x2ccca1b15ab96459f2b2ed3aacfc020bfb38986c1f2548af5be525766f024d37",
+     "height": 1001,
+     "pos": 1
+    }
+   ],
+   "seen": [
+    "0x2ccca1b15ab96459f2b2ed3aacfc020bfb38986c1f2548af5be525766f024d37"
+   ],
+   "last": {
+    "height": 1001,
+    "pos": 1
    }
   }
  },
