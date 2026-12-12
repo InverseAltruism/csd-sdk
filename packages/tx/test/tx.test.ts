@@ -395,6 +395,8 @@ console.log("\nkeyRecordTiming with K named by the build:");
   const own = KEY_RECORDS_FROM ?? K7;
   ok(`no K given: the node's K equal to the build's builds, another is refused while the build names one (KEY_RECORDS_FROM ${KEY_RECORDS_FROM})`,
     csdTx.keyRecordTiming({ height: own + 2, keyRecordsFrom: own + 1 }).ok === (KEY_RECORDS_FROM === null) &&
+    (await buildKeyRecordVerified({ pub32: KEY_RECORD_KEY_A.pub32, expiresEpoch: b.tx.app.expiresEpoch, next: { height: own + 2, keyRecordsFrom: own + 1 }, utxos: [coin], priv: b.oldPriv,
+      verify: async () => ({ ok: true, total: b.coin.value }) })).ok === (KEY_RECORDS_FROM === null) &&
     (await buildKeyRecordVerified({ pub32: KEY_RECORD_KEY_A.pub32, expiresEpoch: b.tx.app.expiresEpoch, next: { height: own + 1, keyRecordsFrom: own }, utxos: [coin], priv: b.oldPriv,
       verify: async () => ({ ok: true, total: b.coin.value }) })).ok === true);
 }

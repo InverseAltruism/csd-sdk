@@ -25,10 +25,9 @@ const ok = (name: string, cond: boolean) => { cond ? pass++ : fail++; console.lo
 const EP = (h: number) => epochOf(h);
 const feeTo = (addr: string, v: bigint): Record<string, string> => ({ [addr]: v.toString() });
 
-// namehist deltas (explicit, scanner-shape parity with the live feed): proposer/attester lowercased,
-// expiresEpoch = epoch + 4 (a live anchor's short expiry), attests carry confidence 100.
-// Each event carries the convention's minimum fee, so it is decided the same below and from H: nameHistory resolves
-// with the H of the build, and these heights lie above any H a release names.
+// namehist deltas (explicit): proposer/attester lowercased, expiresEpoch = epoch + 4 (a live anchor's short expiry),
+// attests carry confidence 100. Each event carries the convention's minimum fee at every height (the live feed
+// carries a fee only from H), so it is decided the same below and from H: nameHistory resolves with the build's H.
 const made = fixtures({ expiryEpochs: 4, lower: true, attConfidence: 100 });
 const prop = (...a: Parameters<typeof made.prop>): ProposeEvent => ({ ...made.prop(...a), fee: CONVENTION_MIN_FEE_PROPOSE.toString() });
 const att = (...a: Parameters<typeof made.att>): AttestEvent => ({ ...made.att(...a), fee: CONVENTION_MIN_FEE_ATTEST.toString() });

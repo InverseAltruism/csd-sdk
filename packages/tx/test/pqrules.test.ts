@@ -3,7 +3,7 @@
 // src/state/utxo.rs:803-809, the fee floor 1117-1128, the reward wait 965-970, a node's default price
 // src/net/mempool.rs:40-41.
 import { selectInputs, buildSend, buildSendVerified, buildPropose, buildAttest, buildProposeVerified, buildAttestVerified, buildKeyRecordVerified, curveSigner, LEAST_CHANGE, type Utxo, type BuildResult, type TxSigner } from "../src/index.js";
-import { serialize, MIN_FEE_PROPOSE, MIN_FEE_ATTEST, MIN_OUTPUT_VALUE, MIN_FEE_TX, COINBASE_MATURITY, DEFAULT_MIN_FEE_TX, MAX_TX_BYTES, rulesFeeFloor, nodeFeeFloor } from "@inversealtruism/csd-codec";
+import { serialize, MIN_FEE_PROPOSE, MIN_FEE_ATTEST, MIN_OUTPUT_VALUE, MIN_FEE_TX, COINBASE_MATURITY, DEFAULT_MIN_FEE_TX, MAX_TX_BYTES, rulesFeeFloor, nodeFeeFloor, PQ_HEIGHT } from "@inversealtruism/csd-codec";
 import { KEY_RECORD_BINDING_TX, KEY_RECORD_KEY_A } from "@inversealtruism/csd-vectors";
 import { addrFromPriv } from "@inversealtruism/csd-crypto";
 
@@ -42,6 +42,13 @@ console.log("which rules: H named needs the block's height; H null reads none:")
   const plain = buildSend({ pqHeight: null, outputs: [{ to: RCPT, value: 50_000 }], fee: 20_000, utxos: big, priv: PRIV });
   const nulled = buildSend({ outputs: [{ to: RCPT, value: 50_000 }], fee: 20_000, utxos: big, priv: PRIV, pqHeight: null, height: "x" as unknown as number });
   ok("paired: H null builds the same bytes with no height as with one that is not a height", plain.ok && nulled.ok && plain.txid === nulled.txid);
+  // A caller that names no H gets the build's own, csd-codec PQ_HEIGHT: null reads no height, a named one requires it.
+  const bare = buildSend({ outputs: [{ to: RCPT, value: 50_000 }], fee: 20_000, utxos: big, priv: PRIV });
+  let bareSelect: unknown;
+  try { bareSelect = selectInputs(big, 1)?.total; } catch (e) { bareSelect = e; }
+  ok(`no H given: the build's H is the one read (PQ_HEIGHT ${PQ_HEIGHT})`, PQ_HEIGHT === null
+    ? bare.ok === true && bare.txid === plain.txid && bareSelect === 100_000_000
+    : bare.ok === false && /height, the height of the block/.test(bare.error ?? "") && bareSelect instanceof RangeError);
   ok("paired: H named with the height given builds", buildSend({ outputs: [{ to: RCPT, value: 50_000 }], fee: 20_000, utxos: big, priv: PRIV, ...AT }).ok === true);
   let threw: unknown = null;
   try { selectInputs(big, 1, undefined, undefined, H); } catch (e) { threw = e; }

@@ -4,7 +4,7 @@
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { EXPECTED_RED, TEST_H, TEST_K, jobsOf, judge, nameHeights } from "../scripts/named-run.mjs";
+import { EXPECTED_RED, TEST_H, TEST_K, exitCode, jobsOf, judge, nameHeights } from "../scripts/named-run.mjs";
 
 let pass = 0, fail = 0;
 const ok = (n: string, c: boolean, detail = "") => { c ? pass++ : fail++; console.log(`  ${c ? "✅" : "❌"} ${n}${c || !detail ? "" : `\n      ${detail}`}`); };
@@ -29,6 +29,8 @@ console.log("\njudge:");
 {
   const pin = `  ✅ a check\n  ❌ ${EXPECTED_RED.test}\n\nFAILURES: 40 passed, 1 failed\n`;
   ok("exit 0 is ok", judge("node conformance/crosscheck.mjs", 0, "") === "ok");
+  ok("the run passes only with no red job and the null pin red exactly once",
+    exitCode(0, 1) === 0 && exitCode(0, 0) === 1 && exitCode(0, 2) === 1 && exitCode(1, 1) === 1);
   ok("the expected file whose one failure is the pin is expected", judge(EXPECTED_RED.job, 1, pin) === "expected");
   ok("a second failure in that file is red", judge(EXPECTED_RED.job, 1, pin.replace("  ✅ a check", "  ❌ a check").replace("1 failed", "2 failed")) === "red");
   ok("another failure in its place is red", judge(EXPECTED_RED.job, 1, pin.replace(EXPECTED_RED.test, "KEY_RECORDS_FROM is a height")) === "red");

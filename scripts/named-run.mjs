@@ -84,6 +84,14 @@ export function judge(label, status, out) {
   return one && /^FAILURES: \d+ passed, 1 failed$/m.test(out) ? "expected" : "red";
 }
 
+/**
+ * The run's exit code: 0 only with no red job and the codec's null pin red exactly once, the one proof that the copy
+ * ran with H and K named.
+ * @param {number} red
+ * @param {number} expected
+ */
+export const exitCode = (red, expected) => (red === 0 && expected === 1 ? 0 : 1);
+
 /** @param {string} cmd @param {string[]} args @param {string} cwd @param {NodeJS.ProcessEnv} [env] */
 const run = (cmd, args, cwd, env = process.env) => {
   const r = spawnSync(cmd, args, { cwd, env, encoding: "utf8", maxBuffer: 256 * 1024 * 1024 });
@@ -140,7 +148,7 @@ async function main() {
   must("git rev-parse", top);
   const src = top.out.trim();
   const copy = mkdtempSync(join(a.dir, "csd-named-run-"));
-  let red = 0;
+  let red = 0, expected = 0;
   try {
     const files = copyTree(src, copy);
     writeFileSync(join(copy, PARAMS), nameHeights(readFileSync(join(copy, PARAMS), "utf8"), a.h, a.k));
@@ -160,17 +168,19 @@ async function main() {
       const v = judge(j.label, r.status, r.out);
       const secs = ((Date.now() - t0) / 1000).toFixed(1);
       console.log(`${v === "ok" ? "ok      " : v === "expected" ? "expected" : "RED     "} ${j.label} (${secs} s)`);
+      if (v === "expected") expected++;
       if (v === "red") {
         red++;
         console.log(`  stdout:\n${tail(r.stdout, 15)}\n  stderr:\n${tail(r.stderr, 15)}`);
       }
     }
-    console.log(`named run (H ${a.h}, K ${a.k}): ${jobs.length} jobs, ${red} red`);
+    console.log(`named run (H ${a.h}, K ${a.k}): ${jobs.length} jobs, ${red} red, ${expected} expected`);
+    if (expected !== 1) console.log(`named run: ${EXPECTED_RED.test} was expected red once, saw ${expected}: the naming did not reach the build`);
   } finally {
     if (a.keep) console.log(`named run: the copy is kept in ${copy}`);
     else rmSync(copy, { recursive: true, force: true });
   }
-  return red === 0 ? 0 : 1;
+  return exitCode(red, expected);
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
