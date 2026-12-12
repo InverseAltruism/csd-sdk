@@ -3,13 +3,13 @@
 // every other check kept, and must refuse with nothing committed; the chain not holding the pin is PIN_OFF_CHAIN under
 // each root; a refusal stays through a later step and a reopen; the honest path runs on the production call shape.
 import { createHash } from "node:crypto";
-import { CAIRNX_EVENT_RULE, FINAL_DEPTH, applyOrder, canonicalJson, resolve, stateHash } from "@inversealtruism/cairnx-core";
+import { CAIRNX_EVENT_RULE, FINAL_DEPTH, FeeUnknownError, applyOrder, canonicalJson, resolve, stateHash, type ChainEvent } from "@inversealtruism/cairnx-core";
 import { hosted, hostedBlocks, local, nodeBlocks } from "../src/browser.js";
 import { derivePin } from "../src/server.js";
 import { checkPin, memoryStore, open, openLog, pinned, ReplicaConfigError, replicaLoop, type Basis, type BlocksSource, type Commit, type Pin, type Store } from "../src/index.js";
 import { fixtureSource, type BlockFixture } from "../src/testing.js";
-import { done, ok } from "./check.js";
-import { corpus, fx, pinned as hashes } from "./core-files.js";
+import { done, ok, thrown } from "./check.js";
+import { corpus, corpusFees, fx, pinned as hashes } from "./core-files.js";
 import { all, ANCHOR, callerHeaders, front, ORIGIN } from "./hosted-harness.js";
 import { blockAt, branchFrom, cap, NODE, node, type Answers } from "./node-harness.js";
 import { hashAt, timeAt, witnessOn } from "./reader-harness.js";
@@ -278,4 +278,25 @@ await l330.advance();
 const row330 = l330.rows(30_330)[0];
 ok("a pin at 30,330, where an event lies: the pin's row holds that event and the pin's block hash", row330?.height === 30_330 && row330.events.length > 0 && row330.hash === top330.hash);
 await l330.close();
+
+console.log("a pin's log carries each event's fee from H (CONVENTION section 42), recorded in the fixture as its author is:");
+// H inside the pin's range: the fixture records each transaction's fee from H (the corpus's), none below it.
+const fxP = upTo(P), HF = fxP.blocks[Math.floor(fxP.blocks.length / 2)]!.height;
+const fxFees: BlockFixture = { ...fxP, blocks: fxP.blocks.map((b) => (b.height < HF ? b
+  : { ...b, txs: b.txs.map((t) => (corpusFees[t.txid] === undefined ? t : { ...t, fee: corpusFees[t.txid] })) })) };
+const df = await derivePin(fxFees), logged = JSON.parse(new TextDecoder().decode(df.log)) as ChainEvent[];
+const idOf = (e: ChainEvent): string => (e.kind === "propose" ? e.id : e.txid), fromH = logged.filter((e) => e.height >= HF);
+ok("derivePin: every event of the log from H carries the fee its fixture recorded, none below H",
+  fromH.length > 0 && fromH.length < logged.length && fromH.every((e) => e.fee !== undefined && e.fee === corpusFees[idOf(e)]) &&
+  logged.every((e) => e.height >= HF || e.fee === undefined), `H ${HF}, ${fromH.length} of ${logged.length} from H`);
+ok("its events hash and state hash are the fee-less pin's (each fee at least the minimum), its log's sha256 is not",
+  df.pin.eventsHash === d.pin.eventsHash && df.pin.stateHash === d.pin.stateHash && df.pin.logSha256 !== d.pin.logSha256);
+const feeLess = thrown(() => resolve(JSON.parse(text) as ChainEvent[], P, { pqHeight: HF }));
+ok("with H there resolve() decides the log with fees and nothing on the fee-less one (FeeUnknownError, absent)",
+  stateHash(resolve(logged, P, { pqHeight: HF })) === d.pin.stateHash && feeLess instanceof FeeUnknownError && feeLess.reason === "absent");
+const lf = replicaLoop({ source: pinned({ pin: { ...df.pin, log: async () => df.log }, then: nodeBlocks({ node: NODE, fetch: node({ answers: cap.answers }).f }) }), store: memoryStore() });
+const sf = await lf.advance(), heldP = lf.rows(0).flatMap((r) => r.events).filter((e) => e.height <= P);
+ok("pinned over that pin: synced to the tip, its rows at or below the pin are the log's events with their fees",
+  sf.lastError === null && sf.cursor?.height === TIP && canonicalJson(heldP) === canonicalJson(logged), `${sf.lastError?.code} ${sf.cursor?.height}`);
+await lf.close();
 done("cairnx-replica pinned");
