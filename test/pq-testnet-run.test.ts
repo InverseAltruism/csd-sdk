@@ -105,7 +105,7 @@ function standIn(fund: { owner: string; value: number }[], q: Quirks = {}) {
       tx.outputs.forEach((o, v) => coins.set(op(id, v), { value: Number(o.value), owner: o.scriptPubkey, height: h, coinbase: tx === cb }));
       mined.set(id, { hash, height: h, json: txJson(tx) });
       const app = tx.app;
-      if (tx !== cb && app.type === "Propose" && app.domain === KEY_RECORD_DOMAIN && app.uri === KEY_RECORD_URI && h >= K && !(q.staleKeyFromH && h >= H)) {
+      if (tx !== cb && app.type === "Propose" && app.domain === KEY_RECORD_DOMAIN && app.uri === KEY_RECORD_URI && tx.locktime === K && h >= K && !(q.staleKeyFromH && h >= H)) {
         const author = (tx as Tx & { author: string }).author;
         if (h >= H || !keys.has(author)) keys.set(author, { commitment: app.payloadHash, txid: id, height: h });
       }

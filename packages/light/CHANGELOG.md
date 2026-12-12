@@ -6,8 +6,9 @@ Releases before 0.1.27 are recorded in the repo's `CONSENSUS_CHANGES.md`.
 
 - `applyKeyRecords` counts a key record only when its transaction's locktime is `rules.keyRecordsFrom` (K), through
   csd-codec's `keyRecordCommitment(tx, K)`; a record in the key topic with any other locktime binds nobody at any
-  height. `seen` takes every transaction whose payload has a key record's shape, whatever its locktime, so a state
-  folded while K was null carries on once K is named. Rules with a K past 2^32 - 1 are refused.
+  height. `seen` takes every transaction whose payload has a key record's shape, whatever its locktime. A state is
+  carried on under the rules it was folded under; one folded while K or H was null carries on under a named height
+  only if its last position is below that height, else fold again from `emptyKeyRecordState()`. Rules with a K past 2^32 - 1 are refused.
 - Re-exports `keyRecordCommitment`, now with K as its second argument, and `keyRecordShapeCommitment`.
 - Pins `@inversealtruism/csd-codec` 0.1.23 and `@inversealtruism/csd-client` 0.1.26.
 

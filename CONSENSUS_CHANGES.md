@@ -70,13 +70,15 @@ only). The same in csd-sdk:
   `tx.locktime === K`; null for every transaction while K is null; a RangeError on a K no node names (0, past
   2^32 - 1). `keyRecordShapeCommitment(app)` is the payload's shape alone, which binds nobody; `isKeyRecordsFrom`.
 - csd-light: `applyKeyRecords` binds only through `keyRecordCommitment(tx, rules.keyRecordsFrom)`. Its `seen` set takes
-  every payload of the shape, whatever its locktime: a superset of the key records under any K, so a carried state
-  stays the node's answer once K is named (the node's own first-appearance check reads every proposal).
+  every payload of the shape, whatever its locktime: a superset of the key records under any K (the node's own
+  first-appearance check reads every proposal). A state is carried on under the rules it was folded under; one folded
+  while K or H was null carries on under a named height only if its last position is below that height, else fold
+  again from `emptyKeyRecordState()`.
 - csd-slh: `VerifyTxContext.keyRecordsFrom`; from H a key-topic record whose locktime is not K is
   `key-topic-not-key-record`.
 - csd-tx: `buildKeyRecordVerified` writes K into the locktime and every other builder 0; none takes a locktime from
   its arguments (a test lists every exported builder). `keyRecordTiming` signs only once the tip has reached K (the
-  next block above K), so that no block below K can hold the record, where it would bind nobody and be used up.
+  next block above K); a record mined below K binds nobody and is used up.
 - csd-vectors: `KEY_RECORD_BINDING_TX_700`, the maintainer's section 3 where K is 700 (txid `0x9a69f459...a80f`),
   which `buildKeyRecordVerified` and the codec make byte for byte; `KEY_RECORD_BINDING_TX` is a K = 0 network's. The
   fold cases carry K in each record's locktime, the locktimes 0, K - 1, K + 1 and 2^32 - 1, and two records whose

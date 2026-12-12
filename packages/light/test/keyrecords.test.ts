@@ -100,9 +100,17 @@ const below = entry(999, 1);
 ok("a state without the seen set is refused, before any entry is read",
   throws(() => applyKeyRecords({ keys: new Map(), last: { height: 999, pos: 1 } } as unknown as KeyRecordState, [entry(1000, 1)], RULES)) &&
   throws(() => applyKeyRecords({ keys: new Map(), seen: [bound.txid], last: null } as unknown as KeyRecordState, [], RULES)));
-ok("a state folded while K was null has seen the record and carries on once K is named: the record appearing again at K binds nothing", (() => {
+ok("a state folded while K was null, its last position below K, has seen the record and carries on once K is named: the record appearing again at K binds nothing", (() => {
   const unnamed = applyKeyRecords(emptyKeyRecordState(), [below], { keyRecordsFrom: null, pqHeight: null });
   return unnamed.seen.has(bound.txid) && applyKeyRecords(unnamed, [entry(1000, 1)], RULES).keys.size === 0;
+})());
+// The limit of carrying on: a state folded while K was null past K (a locktime-K record first mined at K + 5) has the
+// record seen and unbound; carried on under the named K it differs from a fold from the first block, which binds it.
+ok("a state folded while K was null past K, carried on under the named K, is not the fold from the first block: fold again", (() => {
+  const late = entry(1005, 1), after = { tx: { ...late.tx, locktime: 0, inputs: [{ prevTxid: "0x" + "09".padStart(64, "0"), vout: 0, scriptSig: "0x" }] }, author: X, height: 1009, pos: 1 };
+  const carried = applyKeyRecords(applyKeyRecords(emptyKeyRecordState(), [late], { keyRecordsFrom: null, pqHeight: null }), [after], RULES);
+  const fresh = applyKeyRecords(emptyKeyRecordState(), [late, after], RULES);
+  return carried.seen.has(bound.txid) && carried.keys.size === 0 && fresh.keys.get(X)?.txid === bound.txid;
 })());
 ok("paired: the state a fold from the first block returns is carried on, and the record appearing again at K binds nothing", (() => {
   const saved = applyKeyRecords(emptyKeyRecordState(), [below], RULES);
@@ -112,7 +120,8 @@ ok("paired: the state a fold from the first block returns is carried on, and the
 })());
 
 // The call shape of an index that keeps a record's payload and not its bytes (csd-indexer's foldKeys): one row at a
-// time, per author, from emptyKeyRecordState(), the body a stub with no inputs and the txid given. Two records with one
+// time, per author, from emptyKeyRecordState(), the body a stub with no inputs, the txid given and the row's stored
+// locktime (here K). Two records with one
 // payload are two transactions; the same txid again is the same transaction.
 const stub = (commitment: string): Tx => ({ version: 1, inputs: [], outputs: [], locktime: RULES.keyRecordsFrom,
   app: { ...(bound.tx.app as Extract<Tx["app"], { type: "Propose" }>), payloadHash: commitment } });

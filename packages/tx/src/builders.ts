@@ -191,7 +191,7 @@ export function keyRecordTiming(next: KeyRecordNext): { ok: true; keyRecordsFrom
   if (!isKeyRecordsFrom(next.keyRecordsFrom))
     return { ok: false, error: `next.keyRecordsFrom ${next.keyRecordsFrom} does not fit a transaction's 32-bit locktime, which a key record carries it in. Nothing was signed.` };
   if (next.height <= next.keyRecordsFrom)
-    return { ok: false, error: `key records count from block ${next.keyRecordsFrom} and the next block is ${next.height}: a key record signs only once the tip has reached block ${next.keyRecordsFrom}, so that no block below it can hold the record. Nothing was signed.` };
+    return { ok: false, error: `key records count from block ${next.keyRecordsFrom} and the next block is ${next.height}: a key record signs only once the tip has reached block ${next.keyRecordsFrom}. Nothing was signed.` };
   return { ok: true, keyRecordsFrom: next.keyRecordsFrom };
 }
 

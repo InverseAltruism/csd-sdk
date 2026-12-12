@@ -15,7 +15,8 @@ export interface KeyBinding { readonly commitment: string; readonly txid: string
 /** One mined transaction at its position. `author` is the owner of the coin its first input spends (csd-crypto
  *  recordAuthor), which the caller has bound. `txid`, when given, is the transaction's id as the caller has bound it,
  *  and the fold uses it in place of computing one from `tx`: a reader that holds a record's payload and not its bytes
- *  must give it, since two records with the same payload are two transactions. Every mined transaction has an input
+ *  must give it, since two records with the same payload are two transactions, and must give the transaction's
+ *  locktime as mined in `tx.locktime`, which the fold cannot check for a payload alone. Every mined transaction has an input
  *  (a coinbase's names no coin), so a key record whose `tx` has none is such a payload, and it is refused without a
  *  txid. */
 export interface KeyRecordEntry { readonly tx: Tx; readonly author: string; readonly height: number; readonly pos: number; readonly txid?: string }
@@ -103,8 +104,9 @@ export function applyKeyRecords(state: KeyRecordState, entries: Iterable<KeyReco
     if (typeof e.author !== "string" || !ADDR.test(e.author)) throw new Error(`key records: author ${String(e.author)} is not a lowercase 0x address`);
     if (e.txid !== undefined && (typeof e.txid !== "string" || !HASH.test(e.txid))) throw new Error(`key records: txid ${String(e.txid)} is not a lowercase 0x txid`);
     last = { height: e.height, pos: e.pos };
-    // `seen` takes every payload of the shape, whatever its locktime: a superset of the key records under any K, so a
-    // state folded while K was null carries on correctly once K is named.
+    // `seen` takes every payload of the shape, whatever its locktime: a superset of the key records under any K. A state
+    // is carried on under the rules it was folded under; one folded while K or H was null carries on under a named
+    // height only if its last position is below that height, else fold again from emptyKeyRecordState().
     if (keyRecordShapeCommitment(e.tx.app) === null) continue;
     if (e.txid === undefined && !(e.tx.inputs.length > 0)) throw new Error(`key records: the record at ${e.height}:${e.pos} has no inputs (a payload alone) and no txid`);
     const id = e.txid ?? txid(e.tx);

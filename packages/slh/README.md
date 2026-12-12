@@ -84,7 +84,9 @@ other rules, so a transaction refused for a bad signature and a later rule is re
 verdict is the same. Outpoints are compared as bytes. Left to the caller, since the node checks them outside those
 functions: a record's `expires_epoch` against the epoch of the block it is judged for (a check that needs only the
 height, made in the node's `validate_tx_for_mempool` and in a block), an attestation's record (whether it exists and
-has not expired), and the node's relay policy (its fee rate minimum, its pool's limits). A comparison with
+has not expired), and the node's relay policy (its fee rate minimum, its pool's limits, and the rule that a node which
+names a height keeps and relays no record in the key topic that is not a key record, at any height; `verifyTx` is the
+block rule, which refuses one only from H). A comparison with
 `validate_tx_for_mempool` filters the first two. The signature areas are classified by `parseSigArea`, the old form
 checked by csd-crypto's `verifyDigest` and the new by `verifyTxDigest`; the constants are csd-codec's.
 
