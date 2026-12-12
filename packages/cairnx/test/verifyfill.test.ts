@@ -106,15 +106,30 @@ const holdEnd = fclaimHoldEnd(E);
   ok(paid.safe === true, `from H the same fclaim with its fee read at the minimum is ACCEPTED (${paid.reason})`);
   const short = await vfs(OID, fcTx, B, makeIo([...base, { ...grant, fee: "24999999" } as ChainEvent], tip), { pqHeight: H });
   ok(short.safe === false && /not the live granted hold/.test(short.reason), `from H an fclaim one unit under the minimum is void and REFUSED (${short.reason})`);
+  // A hold that crosses H: the grant below H, an Attest on the offer at H (the seller's cancel while the hold is live,
+  // which the hold freezes), so every event the verdict reads is judged at its own height.
+  const frozenCancel = AE(id("c1"), OID, A, H0 + 4, {}, SCORE_CANCEL), crossing = [...base, grant, frozenCancel];
+  ok(resolve(crossing, tip).offers[OID]!.status === "open" && (await vfs(OID, fcTx, B, makeIo(crossing, tip))).safe,
+    "sanity: below H the frozen cancel leaves the hold live and the fill safe");
+  const crossNoFee = await vfs(OID, fcTx, B, makeIo(crossing, tip), { pqHeight: H0 + 4 });
+  ok(crossNoFee.safe === false && /fee of a proven event is unknown \(absent\)/.test(crossNoFee.reason),
+    `grant below H, an Attest at H without a fee: REFUSED (${crossNoFee.reason})`);
+  const crossPaid = await vfs(OID, fcTx, B, makeIo([...base, grant, { ...frozenCancel, fee: "5000000" } as ChainEvent], tip), { pqHeight: H0 + 4 });
+  ok(crossPaid.safe === true, `grant below H, the same Attest with its fee read at the minimum: ACCEPTED (${crossPaid.reason})`);
   // the verdicts of the call shapes the clients send today, on fills safe and refused, with each value of H below the events
-  const cases: [string, ChainEvent[], number][] = [
-    ["honest", [...base, grant], tip], ["below depth", [...base, grant], H0 + 4], ["near the deadline", [...base, grant], holdEnd - 2],
-    ["cancelled", [...base, grant, AE(id("c1"), OID, A, H0 + 4, {}, SCORE_CANCEL)], tip],
+  // cancelled: the seller cancels while no hold is live, then my fclaim; without the cancel the same fill is safe
+  const Ec = epochOf(H0 + 4) + 2, fcx = id("fd"), gx = PE(fcx, fclaim({ offer: OID }), H0 + 4, B, Ec), tipX = fclaimHoldEnd(Ec) - 5;
+  const cancelled = [...base, AE(id("2c"), OID, A, H0 + 3, {}, SCORE_CANCEL), gx];
+  ok(resolve(cancelled, tipX).offers[OID]!.status === "cancelled" && !(await vfs(OID, fcx, B, makeIo(cancelled, tipX))).safe &&
+    (await vfs(OID, fcx, B, makeIo([...base, gx], tipX))).safe, "sanity: the cancel alone makes that fill not safe: the offer is cancelled, the verdict without H refuses");
+  const cases: [string, string, ChainEvent[], number][] = [
+    ["honest", fcTx, [...base, grant], tip], ["below depth", fcTx, [...base, grant], H0 + 4], ["near the deadline", fcTx, [...base, grant], holdEnd - 2],
+    ["cancelled", fcx, cancelled, tipX],
   ];
-  for (const [what, evs, t] of cases) {
-    const before = JSON.stringify(await vfs(OID, fcTx, B, makeIo(evs, t)));
+  for (const [what, fc, evs, t] of cases) {
+    const before = JSON.stringify(await vfs(OID, fc, B, makeIo(evs, t)));
     for (const pqHeight of [null, t + 1, 1_000_000_000]) {
-      ok(JSON.stringify(await vfs(OID, fcTx, B, makeIo(evs, t), { pqHeight })) === before, `${what}: H ${pqHeight} gives the verdict of the call without H (${before})`);
+      ok(JSON.stringify(await vfs(OID, fc, B, makeIo(evs, t), { pqHeight })) === before, `${what}: H ${pqHeight} gives the verdict of the call without H (${before})`);
     }
   }
   for (const bad of [0, -1, 1.5, Number.NaN, "100000" as unknown as number]) {
