@@ -12,7 +12,8 @@ export function nameH(h: number): void {
     load(url, context, next) {
       const r = next(url, context);
       if (!/\/packages\/codec\/dist\/index\.js$/.test(url)) return r;
-      const src = String(r.source);
+      // Below the Node versions where tsx uses sync hooks the source arrives as bytes, not a string.
+      const src = typeof r.source === "string" ? r.source : new TextDecoder().decode(r.source as Uint8Array);
       if (!src.includes(LINE)) throw new Error(`nameH: csd-codec's built module does not hold "${LINE}"`);
       return { ...r, source: src.replace(LINE, `var PQ_HEIGHT = ${h};`) };
     },

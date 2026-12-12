@@ -331,6 +331,8 @@ export class Scanner {
    *  not applied, and one in an epoch past the proposal's expiry, compute-substrate src/state/app_state.rs). Null when
    *  the feed cannot serve the read or serves a row that breaks that (one at or below `k.upTo`, an id kept already, an
    *  unknown proposal, one whose transaction is not at the row's height and position): the scan then pulls in full.
+   *  From H, with `rawTxAt` given, a row whose transaction `/tx` places at another height fails the scan in `tx()`
+   *  instead (test/scan/scan-fee.test.ts).
    *  A row's feed coordinates page the feed and set where the next read starts; its transaction's place is its event's.
    *  When the two disagree a page can skip rows (test/scan/scan-incremental-fallback.test.ts). */
   private async pullNew(k: Kept, tip: Block, deep: Block | null, upTo: number): Promise<Kept | null> {
