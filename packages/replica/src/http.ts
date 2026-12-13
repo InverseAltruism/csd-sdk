@@ -82,9 +82,12 @@ export async function cappedJson(r: Response, what: string, max = MAX_BYTES): Pr
   const text = await cappedText(r, what, max);
   try { return parseJsonExact(text); } catch (e) { throw new SourceError("SOURCE_MALFORMED", `${what}: ${messageOf(e)}`); }
 }
+/** Internal: the refusal of an answer over its byte cap, SOURCE_MALFORMED as any other; hostedBlocks asks a smaller
+ *  page for it. */
+export class OverCap extends SourceError {}
 /** The body of `r` as text, read under the cap of cappedJson. */
 export const cappedText = (r: Response, what: string, max = MAX_BYTES): Promise<string> =>
-  readCappedText(r, max, () => new SourceError("SOURCE_MALFORMED", `${what}: the answer is over ${max} bytes`));
+  readCappedText(r, max, () => new OverCap("SOURCE_MALFORMED", `${what}: the answer is over ${max} bytes`));
 
 /** A factory of sessions over `base`, the client's paths below `base + rpc`; the pace holds across them. `waitMaxMs`
  *  (internal, a feed's) is the longest Retry-After waited out (waitingOut); without it every 429 and 503 throws. A

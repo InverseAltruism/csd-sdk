@@ -150,11 +150,17 @@ the same read as one command.
   (a block that does not link or verify, a body that does not bind) is read once more from the first block not
   bound, with a fresh query parameter, and only that answer is refused; `readBlocks` over the source re-reads a
   block the same way. Blocks bound before a refusal are kept. Every `/api/blocks` answer, a page or one block, is
-  read under csd-client's `DEFAULT_MAX_RESPONSE_BYTES` (32 MiB), the cap of every read of whole node blocks; a page
-  over it is `SOURCE_MALFORMED`, and there is no smaller page to fall back to (`test/block-cap.test.ts`). The route
-  does not yet carry `spent_tx`, so each member's source transaction is one `/api/rpc/tx/:id` read, and from H one
-  more for each other transaction its inputs spend. No pace is set by default: a 429 is waited per its
-  Retry-After.
+  read under csd-client's `DEFAULT_MAX_RESPONSE_BYTES` (32 MiB), the cap of every read of whole node blocks. A page
+  over it is not read again: the next request asks its first unread block alone, and each answer that serves all it
+  was asked doubles the next request, back up to the whole page. A server may serve a page short, 1 or more blocks
+  from the start asked (a front door that pages by bytes); the next request then asks as many as that answer served,
+  from the first block not read. A single block over the cap is `SOURCE_MALFORMED` (`test/block-cap.test.ts`). The
+  route does not yet carry `spent_tx`, so each member's source transaction is one `/api/rpc/tx/:id` read, and from H
+  one more for each other transaction its inputs spend. The source keeps the source transactions it has read, each
+  under the txid it recomputed (at most 4,096 of them and 32 MiB of their encodings, the least recently used dropped
+  first; a failed read is not kept), so a block or a step that ends on a refusal reads only the rest the next time
+  (`test/kept-sources.test.ts`). No pace is set by default: a 429 ends the step, before the block it met when blocks
+  were bound, and the loop waits per its Retry-After once a step meets it with no block bound.
 
   What the hosted route must keep for this source: it ignores unknown query parameters, and any cache in front of
   it keys on the whole URL, query included, so the fresh re-read reaches the origin. Neither is checked by the

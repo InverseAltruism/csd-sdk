@@ -6,20 +6,25 @@
 // height, so every reader asks the same URLs and an edge cache can serve them; the part below the cursor is
 // dropped. With `maxBlocks` of 64 or more a step that spans pages ends on a page's last block, so no page is read
 // twice; with fewer a page is read once per step that needs it. Every /api/blocks answer, a page or one block, is read
-// under csd-client's DEFAULT_MAX_RESPONSE_BYTES, the cap of whole node blocks. Each page's headers go to the root, then each block
-// is bound and its events made as block-read.ts does it. A page the root or the binding refuses is read once more
-// past caches (http.ts) from the first block not bound, since an edge may hold a page marked immutable that a
-// deeper reorg replaced; only that second answer is refused. A failure after blocks are bound ends the step before
-// the failing block, keeping them; blocks bound earlier in the step that the root no longer holds (it adopted a
-// branch below them) are dropped, and a step they empty returns the root's rollback. A rollback the root is owed is
-// returned before the server is read. The step's tip is the root's (types.ts, TipView); the server's height is `reach`.
-// The root's header window, where it keeps one, goes to the loop and back through the source (types.ts, Source).
+// under csd-client's DEFAULT_MAX_RESPONSE_BYTES, the cap of whole node blocks. A server that pages by bytes may serve
+// fewer blocks than asked, from the start asked: the next request asks as many as that answer served, and one block
+// after a page over the cap, which is not read again; each answer that serves all it was asked doubles the next, back
+// up to the whole page. Each page's headers go to the root, then each block is bound and its events made as
+// block-read.ts does it, with the source transactions this source has read kept across steps (keptSources). A page
+// the root or the binding refuses is read once more past caches (http.ts) from the first block not bound, since an
+// edge may hold a page marked immutable that a deeper reorg replaced; only that second answer is refused. A failure
+// after blocks are bound ends the step before the failing block, keeping them; blocks bound earlier in the step that
+// the root no longer holds (it adopted a branch below them) are dropped, and a step they empty returns the root's
+// rollback. A rollback the root is owed is returned before the server is read. The step's tip is the root's
+// (types.ts, TipView); the server's height is `reach`. The root's header window, where it keeps one, goes to the loop
+// and back through the source (types.ts, Source).
 import { DEFAULT_MAX_RESPONSE_BYTES } from "@inversealtruism/csd-client";
+import { PQ_HEIGHT } from "@inversealtruism/csd-codec";
 import { anchorRoot } from "./anchor-root.js";
 import { checkBasis } from "./basis.js";
-import { bindServed, eventsOf, headerOf, memberPick, pickOf, readHead, type Served } from "./block-read.js";
+import { bindServed, eventsOf, headerOf, keptSources, memberPick, pickOf, readHead, type Served } from "./block-read.js";
 import { cannotOf, ReplicaConfigError, SourceError } from "./errors.js";
-import { httpSessions, servedWrong, twice, type HttpOptions, type Session } from "./http.js";
+import { httpSessions, OverCap, servedWrong, twice, type HttpOptions, type Session } from "./http.js";
 import { serverBase } from "./node-address.js";
 import { callerRoot, type Root } from "./roots.js";
 import { stepSofar } from "./sofar.js";
@@ -33,10 +38,11 @@ export interface HostedBlocksOptions extends HttpOptions {
 }
 const PAGE = 64;
 
+// A page answer: 1 to `count` blocks ascending from `from`, fewer from a server that pages by bytes.
 function pageOf(from: number, count: number) {
   return (v: unknown): Served[] => {
     const blocks = (v as { ok?: unknown; blocks?: unknown } | null)?.blocks;
-    if (!Array.isArray(blocks) || blocks.length !== count) throw new SourceError("SOURCE_MALFORMED", `the page from ${from} is not ${count} blocks`);
+    if (!Array.isArray(blocks) || blocks.length < 1 || blocks.length > count) throw new SourceError("SOURCE_MALFORMED", `the page from ${from} is not 1 to ${count} blocks`);
     return blocks.map((b, i) => headerOf(b, from + i, null));
   };
 }
@@ -45,7 +51,10 @@ export function hostedBlocks(o: HostedBlocksOptions): BlocksSource {
   const origin = serverBase(o.origin, "origin"), session = httpSessions(origin, o, "/api/rpc"), depth = o.root.kind === "anchor" ? o.root.window ?? 720 : 1;
   if (!Number.isSafeInteger(depth) || depth < 1) throw new ReplicaConfigError(`window: ${depth} is not a positive integer`);
   const root: Root = o.root.kind === "anchor" ? anchorRoot(o.root.anchor, depth) : callerRoot(o.root.headers);
-  const basis = checkBasis({ kind: "blocks", root: root.root, bodies: origin }) as BlocksBasis;
+  const basis = checkBasis({ kind: "blocks", root: root.root, bodies: origin }) as BlocksBasis, kept = keptSources();
+  // How many blocks the next page asks: PAGE, what the last answer served when it was short, 1 after a page over the
+  // block cap; twice as many after an answer that served all it was asked, up to PAGE.
+  let width = PAGE;
 
   async function step(s: Session, ctx: StepContext): Promise<Step> {
     const owed = root.owed(ctx);
@@ -65,9 +74,13 @@ export function hostedBlocks(o: HostedBlocksOptions): BlocksSource {
     for (let p = from; p <= to && !stop; ) {
       if (blocks.length > 0 && (s.requests() >= ctx.budget.maxRequests || ctx.now() >= ctx.budget.deadlineAt)) break;
       for (let fresh = false; ; fresh = true) {
-        const a = p - (p % PAGE), whole = a + PAGE - 1 <= server.height, end = Math.min(a + PAGE - 1, to), lo = whole ? a : p, n = whole ? PAGE : end - p + 1;
+        const a = p - (p % PAGE), whole = width === PAGE && a + PAGE - 1 <= server.height, end = Math.min(a + PAGE - 1, to);
+        const lo = whole ? a : p, n = whole ? PAGE : Math.min(width, end - p + 1);
         try {
-          const rows = pageOf(lo, n)(await s.json(`/api/blocks/${lo}/${n}`, fresh, DEFAULT_MAX_RESPONSE_BYTES)).filter((r) => r.height >= p && r.height <= end);
+          const page = pageOf(lo, n)(await s.json(`/api/blocks/${lo}/${n}`, fresh, DEFAULT_MAX_RESPONSE_BYTES)), rows = page.filter((r) => r.height >= p && r.height <= end);
+          width = page.length < n ? page.length : n === width ? Math.min(PAGE, 2 * width) : width;
+          // A short page that ends below p: the next request asks from p.
+          if (rows.length === 0) break;
           const v = await root.check(s, ctx, server, rows, fresh), cut = await prune();
           if ("kind" in v || cut) {
             const back = "kind" in v ? v : root.owed(ctx);
@@ -77,17 +90,17 @@ export function hostedBlocks(o: HostedBlocksOptions): BlocksSource {
           }
           for (const r of rows.slice(0, v.verified)) {
             if (prev !== null && r.header.prev.toLowerCase() !== prev) throw new SourceError("BRANCH_MOVED", `block ${r.height} does not link to ${prev}`);
-            const b = await bindServed(s, r, memberPick(r.height, sofar.view, ctx.rule)), events = eventsOf(b, sofar.view, ctx.rule);
+            const b = await bindServed(s, r, memberPick(r.height, sofar.view, ctx.rule), PQ_HEIGHT, kept), events = eventsOf(b, sofar.view, ctx.rule);
             sofar.add(events);
             blocks.push({ height: b.height, hash: b.hash, events });
             prev = b.hash;
             p = b.height + 1;
           }
           if (v.error !== null) throw v.error;
-          p = end + 1;
           break;
         } catch (e) {
           if (ctx.signal.aborted) throw e;
+          if (e instanceof OverCap && n > 1) { width = 1; break; }
           if (!fresh && servedWrong(e)) continue;
           if (blocks.length === 0) throw e;
           stop = true;
@@ -121,7 +134,7 @@ export function hostedBlocks(o: HostedBlocksOptions): BlocksSource {
         const [x] = pageOf(height, 1)(v);
         if (x!.hash !== hash) throw new SourceError("HEADER_INVALID", `the block served at ${height} is not the verified one`);
         if (b.prev !== null && x!.header.prev.toLowerCase() !== b.prev) throw new SourceError("BRANCH_MOVED", `block ${height} does not link to ${b.prev}`);
-        return bindServed(s, x!, pickOf(b.authors, b.rule));
+        return bindServed(s, x!, pickOf(b.authors, b.rule), PQ_HEIGHT, kept);
       }, DEFAULT_MAX_RESPONSE_BYTES);
     },
   };
