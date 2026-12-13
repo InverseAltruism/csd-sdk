@@ -64,7 +64,7 @@ jobs:
   named:
     # The suite with H and K named at test heights (scripts/named-run.mjs): a copy of the tree whose csd-codec names
     # PQ_HEIGHT and KEY_RECORDS_FROM, built, then every package test part, the root test files of the job above and every
-    # step of test:crosslang. Red on any failure but the pin that both are null, which the release that names them changes.
+    # step of test:crosslang. Red on any failure but the codec's pin of the heights the node's release names.
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0

@@ -59,6 +59,21 @@ change adds a feature the audit fuel does not exercise, extend the fuel first (s
 
 ## History
 
+## csd-codec 0.1.24, with csd-crypto 0.1.27, csd-client 0.1.28, csd-tx 0.1.32, csd-light 0.1.35, csd-siwc 0.1.28, csd-slh 0.1.3, cairnx-core 0.2.20, cairnx-api 1.0.10 and cairnx-replica 0.2.12 on the new pins (2026-12-13, Plan 94 gate 22; unreleased; no byte, txid, sighash or replay below H changes) - H 168,000 and K 165,000 named
+
+The node's release names the fork height H at 168,000 and K, the height key records count from, at 165,000.
+csd-codec's `PQ_HEIGHT` and `KEY_RECORDS_FROM`, their one home, name the same; its test pins both values, and the CI
+job `named` (`scripts/named-run.mjs`) accepts that pin as its one red, since it runs the suite at other heights.
+
+Every reader and builder that takes H or K as an argument computes exactly what it did; what changes is the default
+of each one whose caller gives none: csd-tx's builders and `selectInputs` require a height and apply the rules from H
+at and above 168,000; `keyRecordTiming` and `buildKeyRecordVerified` count from 165,000; csd-light's `LightClient`,
+`bindBlockTxs` and `bindBlockBody`, cairnx-core's `resolve()`, replay context, `verifyFillSpv` and
+`provenOfferRefusal`, and cairnx-replica's block reads, `tryAbove` and Scanner read H 168,000. A consumer on an older
+csd-codec reads every height as below H (`docs/gates/v2.10.md`, Class), so each one re-pins, and each bundle is
+rebuilt, before H. The other packages carry no source change; each is bumped because a published version keeps the
+exact pins it shipped with.
+
 ## csd-codec 0.1.23, csd-light 0.1.33, csd-slh 0.1.2, csd-tx 0.1.30, csd-vectors 0.1.20, with csd-crypto 0.1.26, csd-client 0.1.26, csd-siwc 0.1.27, cairnx-core 0.2.17, cairnx-api 1.0.7 and cairnx-replica 0.2.9 on the new pins (2026-12-12, Plan 94 wave 8; unreleased; dormant while K is null; no byte of any builder but the key record's changes) - a key record carries K in its transaction's locktime
 
 The node counts a record in `csd.key` as a key record only when its transaction's locktime equals K, the height key

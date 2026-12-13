@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.28 (unreleased)
+
+- Pins `@inversealtruism/csd-codec` 0.1.24, which names H 168,000 and K 165,000, and `@inversealtruism/csd-crypto`
+  0.1.27. No csd-siwc source change.
+
 ## 0.1.27 (unreleased)
 
 - Pins `@inversealtruism/csd-codec` 0.1.23 and `@inversealtruism/csd-crypto` 0.1.26. No csd-siwc source change.

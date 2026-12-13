@@ -29,7 +29,7 @@ console.log("\njudge:");
 {
   const pin = `  ✅ a check\n  ❌ ${EXPECTED_RED.test}\n\nFAILURES: 40 passed, 1 failed\n`;
   ok("exit 0 is ok", judge("node conformance/crosscheck.mjs", 0, "") === "ok");
-  ok("the run passes only with no red job and the null pin red exactly once",
+  ok("the run passes only with no red job and the codec's pin red exactly once",
     exitCode(0, 1) === 0 && exitCode(0, 0) === 1 && exitCode(0, 2) === 1 && exitCode(1, 1) === 1);
   ok("the expected file whose one failure is the pin is expected", judge(EXPECTED_RED.job, 1, pin) === "expected");
   ok("a second failure in that file is red", judge(EXPECTED_RED.job, 1, pin.replace("  ✅ a check", "  ❌ a check").replace("1 failed", "2 failed")) === "red");
@@ -45,6 +45,8 @@ console.log("\njobsOf:");
   const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as { scripts: Record<string, string> };
   const crosslang = pkg.scripts["test:crosslang"]!.split("&&").length;
   ok("the expected red's file is one of the jobs", labels.includes(EXPECTED_RED.job));
+  const codecTest = readFileSync(join(root, "packages/codec/test/codec.test.ts"), "utf8");
+  ok("the expected red is a test of that file by its exact name", codecTest.split(JSON.stringify(EXPECTED_RED.test)).length === 2);
   ok(`every step of test:crosslang is a job (${crosslang})`, jobs.filter((j) => j.cwd === "" && j.cmd.startsWith("node conformance/")).length === crosslang);
   ok("CI's root test files are jobs, the exit check among them, and not the named run itself",
     labels.includes("pnpm exec tsx test/security.test.ts") && labels.includes("pnpm exec tsx packages/replica/scripts/exit-check.ts") &&

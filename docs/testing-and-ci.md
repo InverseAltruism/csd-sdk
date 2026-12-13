@@ -94,9 +94,9 @@ money-safety corpus and the race harness.
   (161,000 and 160,000 by default, `--h` and `--k`), installed offline from the job's pnpm store, built, then every part
   of each package's test script, every `pnpm exec tsx` file of the `test` job and every step of test:crosslang, one at
   a time, each red listed with the end of its output. It fails on any red but one: `packages/codec/test/codec.test.ts`'s
-  pin that both constants are null, which the release that names them changes (`EXPECTED_RED`; accepted only when it
-  is that file's one failure and the file ran to its summary); that release replaces the pin with one of the named
-  heights, and `EXPECTED_RED` with it, since the test heights differ from the named ones. A test of the rules before H
+  pin of the heights the node's release names, H 168,000 and K 165,000, which the test heights differ from
+  (`EXPECTED_RED`; accepted only when it is that file's one failure and the file ran to its summary). A release that
+  moves H changes the pin's values and keeps its name. A test of the rules before H
   states H as null (`packages/cairnx/test/before-h.ts` for cairnx-core's own suite), a test of the rules from H names
   its own and gives fees, and a builder call states the H and K it means. `test/named-run.test.ts` pins the naming, the one accepted red
   and the job list offline. Locally: `node scripts/named-run.mjs --dir <scratch folder>` after a frozen install.

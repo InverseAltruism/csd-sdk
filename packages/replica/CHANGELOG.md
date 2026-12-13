@@ -15,6 +15,10 @@
   without its signature areas, across blocks and steps (at most 4,096 and 32 MiB of their encodings, the least
   recently used dropped first; a failed read is not kept), so a block whose sources span more than one rate window
   binds over two windows, each source read once. `nodeBlocks` and `readBound` read as before.
+- Pins `@inversealtruism/csd-codec` 0.1.24, which names H 168,000, with `@inversealtruism/csd-client` 0.1.28,
+  `@inversealtruism/csd-crypto` 0.1.27 and `@inversealtruism/csd-light` 0.1.35, and peers on
+  `@inversealtruism/cairnx-core` 0.2.20 exactly. `bindServed`, `readBound`, `tryAbove` and the Scanner given no
+  `pqHeight` take H 168,000. No other change.
 
 ## 0.2.11
 

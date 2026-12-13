@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.20 (unreleased)
+
+- Pins `@inversealtruism/csd-codec` 0.1.24, which names H 168,000. `resolve()`, the replay context, `verifyFillSpv`
+  and `provenOfferRefusal` given no `pqHeight` take H 168,000: from it an event without a fee is not decided
+  (CONVENTION §42). No change to any rule or to a replay of heights below 168,000.
+- `CAIRNX_CORE_VERSION` is 0.2.20; cairnx-api 1.0.10 and cairnx-replica 0.2.12 peer on it exactly.
+
 ## 0.2.19 (unreleased)
 
 - `feeVerdict(fee, kind, height, pqHeight)`, the minimum fee of CONVENTION §42 by kind and height, is a root export, for
