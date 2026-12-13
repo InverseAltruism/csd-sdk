@@ -1,10 +1,26 @@
 # Changelog
 
-## 0.2.11 (unreleased)
+## 0.2.12 (unreleased)
+
+- `hostedBlocks` takes a page of `/api/blocks` that holds fewer blocks than it asked, 1 or more from the start asked
+  (a front door that pages by bytes), where it refused it as `SOURCE_MALFORMED`; the next request asks as many as
+  that answer served, from the first block not read. A page over csd-client's `DEFAULT_MAX_RESPONSE_BYTES` is no
+  longer read again past caches and no longer stops the replica below it: the next request asks its first unread
+  block alone, and that source does not ask the aligned page whole again. Each request whose full width was served,
+  verified and bound doubles the next, back up to the whole aligned page, so a source that meets neither case asks
+  the same pages as before; a read past caches is never wider than the read it repeats. Every page after a step's
+  first keeps the step's `maxRequests` and deadline, bound blocks or not; a step that binds nothing within them is
+  `SOURCE_UNAVAILABLE`. A single block over the cap is still `SOURCE_MALFORMED`.
+- `hostedBlocks` keeps the source transactions its block reads have read, each under the txid it recomputed and
+  without its signature areas, across blocks and steps (at most 4,096 and 32 MiB of their encodings, the least
+  recently used dropped first; a failed read is not kept), so a block whose sources span more than one rate window
+  binds over two windows, each source read once. `nodeBlocks` and `readBound` read as before.
+
+## 0.2.11
 
 - Peers on `@inversealtruism/cairnx-core` 0.2.19 exactly. No other change.
 
-## 0.2.10 (unreleased)
+## 0.2.10
 
 - `dryRun(tx, author, { fee })` takes the fee the tried transaction pays (CONVENTION §42, a decimal u64, as cairnx-core
   `feeOfTx` or `feeFromSources` gives it) and the tried event carries it, so from H resolve() decides on it; a fee
@@ -26,11 +42,11 @@
 - Pins `@inversealtruism/csd-codec` 0.1.23, `@inversealtruism/csd-crypto` 0.1.26, `@inversealtruism/csd-client` 0.1.26
   and `@inversealtruism/csd-light` 0.1.33, and peers on `@inversealtruism/cairnx-core` 0.2.17 exactly. No other change.
 
-## 0.2.8 (unreleased)
+## 0.2.8
 
 - Peers on `@inversealtruism/cairnx-core` 0.2.16 exactly. No other change.
 
-## 0.2.7 (unreleased)
+## 0.2.7
 
 - From H each event carries its fee (CONVENTION §42), proved from the transaction every input spends by cairnx-core
   `feeFromSources` (each source under its recomputed txid, the coin at the input's output index; a coinbase input, an
@@ -47,7 +63,7 @@
   change.
 - Pins cairnx-core 0.2.15, csd-client 0.1.25 and csd-light 0.1.32.
 
-## 0.2.6 (unreleased)
+## 0.2.6
 
 - Pins cairnx-core 0.2.14, the convention's minimum fee at every height (CONVENTION §42). The replica gives no fee yet:
   below H its replay is unchanged, and from H, once a release names it, the replay throws `FeeUnknownError` and decides

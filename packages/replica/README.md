@@ -143,18 +143,28 @@ the same read as one command.
     height; what `offer` answers is not read, and every block must hash to `at` at its height. So `offer` saves the
     caller's own header reads only when its `sync` skips what an earlier offer already gave it.
 
-  A step reads the server's tip, then pages from the cursor up while its budget lasts (always one page). A page is
-  the route's whole aligned 64 when all of it lies at or below that height, so that an edge cache can serve every
-  reader the same URLs. With `maxBlocks` of 64 or more a step that spans pages ends on a page's last block and no
+  A step reads the server's tip, then pages from the cursor up while its budget lasts (always one page; every later
+  page, bound blocks or not, within `maxRequests` and the deadline, and a step that binds nothing within them is
+  `SOURCE_UNAVAILABLE`). A page is the route's whole aligned 64 when all of it lies at or below that height, so that
+  an edge cache can serve every reader the same URLs. With `maxBlocks` of 64 or more a step that spans pages ends on a page's last block and no
   page is read twice; with fewer, a page is read once by each step that needs it. A page refused for what it holds
   (a block that does not link or verify, a body that does not bind) is read once more from the first block not
   bound, with a fresh query parameter, and only that answer is refused; `readBlocks` over the source re-reads a
   block the same way. Blocks bound before a refusal are kept. Every `/api/blocks` answer, a page or one block, is
-  read under csd-client's `DEFAULT_MAX_RESPONSE_BYTES` (32 MiB), the cap of every read of whole node blocks; a page
-  over it is `SOURCE_MALFORMED`, and there is no smaller page to fall back to (`test/block-cap.test.ts`). The route
-  does not yet carry `spent_tx`, so each member's source transaction is one `/api/rpc/tx/:id` read, and from H one
-  more for each other transaction its inputs spend. No pace is set by default: a 429 is waited per its
-  Retry-After.
+  read under csd-client's `DEFAULT_MAX_RESPONSE_BYTES` (32 MiB), the cap of every read of whole node blocks. A page
+  over it is not read again, and an aligned page over it is not asked whole again by that source: the next request
+  asks its first unread block alone, and each request whose full width was served, verified and bound doubles the
+  next, back up to the whole page; the read past caches is never wider than the read it repeats. A server may serve
+  a page short, 1 or more blocks from the start asked (a front door that pages by bytes); the next request then asks
+  as many as that answer served, from the first block not read. A single block over the cap is `SOURCE_MALFORMED`
+  (`test/block-cap.test.ts`). The route does not yet carry `spent_tx`, so each member's source transaction is one
+  `/api/rpc/tx/:id` read, and from H one more for each other transaction its inputs spend. The source keeps the
+  source transactions it has read, each under the txid it recomputed and without its signature areas, which the txid
+  does not cover and neither the author nor the fee reads (at most 4,096 of them and 32 MiB of their encodings, the
+  least recently used dropped first; a failed read is not kept), so a block or a step that ends on a refusal reads
+  only the rest the next time (`test/kept-sources.test.ts`). No pace is set by default: a 429 ends the step, before
+  the block it met when blocks were bound, and the loop waits per its Retry-After once a step meets it with no block
+  bound.
 
   What the hosted route must keep for this source: it ignores unknown query parameters, and any cache in front of
   it keys on the whole URL, query included, so the fresh re-read reaches the origin. Neither is checked by the

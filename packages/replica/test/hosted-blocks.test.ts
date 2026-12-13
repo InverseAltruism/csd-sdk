@@ -108,7 +108,7 @@ ok("a page streamed past the block cap (32 MiB): SOURCE_MALFORMED, refused befor
 const short = (p: string) => (p.startsWith("/api/blocks/") ? new Response('{"ok":true,"blocks":[]}') : null);
 const shortSeed = (p: string) => (p.startsWith("/api/headers/") ? new Response('{"ok":true,"headers":[]}') : null);
 const [sp, ss] = [await driveHosted({ answers: all, fail: short }, anchor).run(), await driveHosted({ answers: all, fail: shortSeed }, anchor).run()];
-ok("a page or a header answer with fewer rows than asked: SOURCE_MALFORMED", sp.lastError?.code === "SOURCE_MALFORMED" && ss.lastError?.code === "SOURCE_MALFORMED" &&
+ok("a page with no block, or a header answer with fewer rows than asked: SOURCE_MALFORMED", sp.lastError?.code === "SOURCE_MALFORMED" && ss.lastError?.code === "SOURCE_MALFORMED" &&
   /blocks/.test(sp.lastError.reason) && /rows/.test(ss.lastError.reason));
 const high0 = await driveHosted({ answers: all }, { kind: "anchor", anchor: { height: 29_860, hash: blockAt(all, 29_860).hash } }).run();
 ok("an anchor above the activation height less one: BELOW_FLOOR", high0.lastError?.code === "BELOW_FLOOR" && high0.cursor === null);
