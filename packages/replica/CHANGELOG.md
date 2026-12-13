@@ -6,13 +6,16 @@
   (a front door that pages by bytes), where it refused it as `SOURCE_MALFORMED`; the next request asks as many as
   that answer served, from the first block not read. A page over csd-client's `DEFAULT_MAX_RESPONSE_BYTES` is no
   longer read again past caches and no longer stops the replica below it: the next request asks its first unread
-  block alone. Each answer that serves all it was asked doubles the next request, back up to the whole aligned page,
-  so a source that meets neither case asks the same pages as before. A single block over the cap is still
-  `SOURCE_MALFORMED`.
-- `hostedBlocks` keeps the source transactions its block reads have read, each under the txid it recomputed, across
-  blocks and steps (at most 4,096 and 32 MiB of their encodings, the least recently used dropped first; a failed read
-  is not kept), so a block whose sources span more than one rate window binds over two windows, each source read
-  once. `nodeBlocks` and `readBound` read as before.
+  block alone, and that source does not ask the aligned page whole again. Each request whose full width was served,
+  verified and bound doubles the next, back up to the whole aligned page, so a source that meets neither case asks
+  the same pages as before; a read past caches is never wider than the read it repeats. Every page after a step's
+  first keeps the step's `maxRequests` and deadline, bound blocks or not; a step that binds nothing within them is
+  `SOURCE_UNAVAILABLE`. A single block over the cap is still `SOURCE_MALFORMED`.
+- `hostedBlocks` keeps the source transactions its block reads have read, each under the txid it recomputed and
+  without its signature areas, across blocks and steps (at most 4,096 and 32 MiB of their encodings, the least
+  recently used dropped first; a failed read is not kept), so a block whose sources span more than one rate window
+  binds over two windows, each source read once. `nodeBlocks` and `readBound` read as before.
+
 ## 0.2.11
 
 - Peers on `@inversealtruism/cairnx-core` 0.2.19 exactly. No other change.

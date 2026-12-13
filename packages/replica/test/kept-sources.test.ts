@@ -7,14 +7,15 @@ import { SCRIPTSIG_NEW_TAG, SLH_SIG_BYTES, txid } from "@inversealtruism/csd-cod
 import { rpcTxToTx, type RpcTxJson } from "@inversealtruism/csd-client";
 import { bindServed, headerOf, keptSources, memberPick } from "../src/block-read.js";
 import { httpSessions } from "../src/http.js";
+import { hostedBlocks } from "../src/browser.js";
 import { SourceError } from "../src/index.js";
 import { done, ok } from "./check.js";
 import { ORIGIN, all, callerHeaders, driveHosted, front, kinds } from "./hosted-harness.js";
 import { cap, hashesOk, json, validAtH, type Answers, type Block } from "./node-harness.js";
 
 /** A source transaction of its own txid, paying `value` from output `n` of a coin no test reads. */
-const sourceOf = (n: number, value = 1_000): { id: string; json: RpcTxJson } => {
-  const j = { app: { type: "None" }, inputs: [{ prev_txid: "0x" + "11".repeat(32), script_sig: "0x" + "ab".repeat(40), vout: n }], locktime: 0,
+const sourceOf = (n: number, value = 1_000, scriptSig: unknown = "0x" + "ab".repeat(40)): { id: string; json: RpcTxJson } => {
+  const j = { app: { type: "None" }, inputs: [{ prev_txid: "0x" + "11".repeat(32), script_sig: scriptSig, vout: n }], locktime: 0,
     outputs: [{ script_pubkey: "0x" + "22".repeat(20), value }], version: 1 } as unknown as RpcTxJson;
   const id = txid(rpcTxToTx(j));
   return { id, json: { ...j, txid: id } as RpcTxJson };
@@ -33,14 +34,18 @@ console.log("the store's bounds:");
   ok(`past its bytes the oldest are dropped (${b.size} kept, ${b.bytes} of 400 bytes)`, one === 0 && b.size > 0 && b.size < 10 && b.bytes <= 400 && b.get(sourceOf(9).id) !== undefined);
   const small = keptSources(100, 10);
   small.add(sourceOf(0).id, asTx(0));
-  ok("a transaction larger than the byte bound is not kept", small.size === 0 && small.bytes === 0);
+  const held = keptSources(100, 400), nine = asTx(9), big = { ...nine, outputs: Array.from({ length: 20 }, () => nine.outputs[0]!) };
+  held.add(sourceOf(0).id, asTx(0));
+  held.add(sourceOf(9).id, big);
+  ok("a transaction larger than the byte bound is not kept, and what the store holds stays", small.size === 0 && small.bytes === 0 &&
+    held.size === 1 && held.get(sourceOf(0).id) !== undefined, `${held.size}`);
 }
 
 // The block at EV made valid at H, its member 2 spending one more coin for each source of `extra`, with input 0 in the
 // new form's shape so its author is the coin's owner; each extra source is served at /tx/<id>.
 const EV = 30_228, area = "0x" + SCRIPTSIG_NEW_TAG.toString(16).padStart(2, "0") + "20".repeat(32) + "ab".repeat(SLH_SIG_BYTES);
-const withSources = (extra: number) => {
-  const srcs = Array.from({ length: extra }, (_, n) => sourceOf(n)), add: Answers = {};
+const withSources = (extra: number, srcs = Array.from({ length: extra }, (_, n) => sourceOf(n))) => {
+  const add: Answers = {};
   for (const s of srcs) add[`/tx/${s.id}`] = JSON.stringify({ ok: true, txid: s.id, tx: s.json, err: null });
   const h = validAtH(EV, (b: Block) => {
     const t = b.txs[2] as unknown as RpcTxJson;
@@ -90,7 +95,23 @@ console.log("from H, a block whose records spend more distinct coins than one wi
   ok("a source served under another txid is refused and not kept: AUTHOR_UNBOUND", forged.e instanceof SourceError && forged.e.code === "AUTHOR_UNBOUND" && k.get(sourceOf(7).id) === undefined);
 }
 
+console.log("a source whose signature areas are not text (the txid does not cover them):");
+for (const [what, area] of [["a 2 MiB object", { pad: "A".repeat(2 * 1024 * 1024) }], ["an object with no text form", { toString: null, valueOf: null }]] as const) {
+  const src = sourceOf(5_000, 1_000, area), x = withSources(1, [{ ...src, json: JSON.parse(JSON.stringify(src.json)) }]), k = keptSources(100, 4_096);
+  const got = await bind(x.answers, front({ answers: x.answers, tip: EV }).f, k), fresh = await bind(x.answers, front({ answers: x.answers, tip: EV }).f);
+  const kept = k.get(src.id), size = kept === undefined ? 0 : JSON.stringify(kept).length;
+  ok(`${what}: the block binds with the store, its fees and authors those of a fresh read, the store under its bound and holding the source without it (${k.bytes} bytes, ${size} as JSON)`,
+    got.b !== null && fresh.b !== null && JSON.stringify([...got.b.fees]) === JSON.stringify([...fresh.b.fees]) && got.b.fees.get(x.member) !== undefined &&
+    JSON.stringify([...got.b.authors]) === JSON.stringify([...fresh.b.authors]) && k.bytes <= 4_096 && kept !== undefined && size < 2_000, String(got.e));
+}
+
 console.log("hostedBlocks keeps the sources it read across blocks and steps:");
+{
+  const fr = front({ answers: all }), src = hostedBlocks({ origin: ORIGIN, root: { kind: "caller", headers: callerHeaders({ answers: all, tip: cap.to }).headers }, fetch: fr.f });
+  const read = () => src.block(EV, { authors: "members", rule: CAIRNX_EVENT_RULE, prev: null, signal: new AbortController().signal });
+  const [b1, b2] = [await read(), await read()];
+  ok("block() twice: the second reads no source again", b1.authors.size === 7 && b2.authors.size === 7 && fr.reads(/^\/api\/rpc\/tx\//) === 1, String(fr.reads(/^\/api\/rpc\/tx\//)));
+}
 {
   // One 429 on the first read of a source of the capture.
   const once = { done: false }, later = Object.keys(cap.answers).filter((p) => p.startsWith("/tx/"));

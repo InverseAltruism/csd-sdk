@@ -66,14 +66,12 @@ async function sourceTx(c: CsdClient, id: string, served: unknown): Promise<Tx> 
   return tx;
 }
 
-/** Source transactions kept across block reads, each one that sourceTx returned under its id, so its outputs (all
- *  that recordAuthor and feeFromSources read of it) are those of any transaction that recomputes to that id: at most
- *  `count` of them and `bytes` of their encodings, the least recently used dropped first. A failed read is not kept. */
+/** Source transactions kept across block reads, each one that sourceTx returned under its id, held without its
+ *  signature areas (csd-codec strippedTx): recordAuthor and feeFromSources read only a source's outputs and its txid,
+ *  which strippedTx keeps. At most `count` of them and `bytes` of their encodings, the least recently used dropped
+ *  first. A failed read is not kept. */
 export interface KeptSources { get(id: string): Tx | undefined; add(id: string, tx: Tx): void; readonly size: number; readonly bytes: number }
 export const KEPT_SOURCES = 4_096, KEPT_SOURCE_BYTES = 32 * 1024 * 1024;
-// What a kept transaction counts: its encoding without signature areas (which its txid check has encoded) and each
-// area at two hex digits a byte; serialize(tx) would throw on an area that is not hex, which the txid does not cover.
-const sizeOf = (tx: Tx): number => serialize(strippedTx(tx)).length + tx.inputs.reduce((n, i) => n + Math.ceil(String(i.scriptSig).length / 2), 0);
 export function keptSources(count = KEPT_SOURCES, bytes = KEPT_SOURCE_BYTES): KeptSources {
   const m = new Map<string, { tx: Tx; n: number }>();
   let held = 0;
@@ -84,9 +82,10 @@ export function keptSources(count = KEPT_SOURCES, bytes = KEPT_SOURCE_BYTES): Ke
       return e?.tx;
     },
     add(id, tx) {
-      const n = sizeOf(tx);
+      // The txid check before add encoded this same stripped form, so serialize takes it (kept-sources.test.ts).
+      const bare = strippedTx(tx), n = serialize(bare).length;
       if (n > bytes || m.has(id)) return;
-      m.set(id, { tx, n });
+      m.set(id, { tx: bare, n });
       held += n;
       for (const [k, e] of m) {
         if (m.size <= count && held <= bytes) break;

@@ -8,8 +8,8 @@
 // twice; with fewer a page is read once per step that needs it. Every /api/blocks answer, a page or one block, is read
 // under csd-client's DEFAULT_MAX_RESPONSE_BYTES, the cap of whole node blocks. A server that pages by bytes may serve
 // fewer blocks than asked, from the start asked: the next request asks as many as that answer served, and one block
-// after a page over the cap, which is not read again; each answer that serves all it was asked doubles the next, back
-// up to the whole page. Each page's headers go to the root, then each block is bound and its events made as
+// after a page over the cap, which is not read again (an aligned page not asked whole again); each request whose full
+// width was served, verified and bound doubles the next, back up to the whole page. Each page's headers go to the root, then each block is bound and its events made as
 // block-read.ts does it, with the source transactions this source has read kept across steps (keptSources). A page
 // the root or the binding refuses is read once more past caches (http.ts) from the first block not bound, since an
 // edge may hold a page marked immutable that a deeper reorg replaced; only that second answer is refused. A failure
@@ -53,8 +53,10 @@ export function hostedBlocks(o: HostedBlocksOptions): BlocksSource {
   const root: Root = o.root.kind === "anchor" ? anchorRoot(o.root.anchor, depth) : callerRoot(o.root.headers);
   const basis = checkBasis({ kind: "blocks", root: root.root, bodies: origin }) as BlocksBasis, kept = keptSources();
   // How many blocks the next page asks: PAGE, what the last answer served when it was short, 1 after a page over the
-  // block cap; twice as many after an answer that served all it was asked, up to PAGE.
+  // block cap; twice as many once an answer of `width` blocks is verified and bound, up to PAGE. `capped` holds the
+  // aligned pages whose whole answer was over the cap: none is asked whole again.
   let width = PAGE;
+  const capped = new Set<number>();
 
   async function step(s: Session, ctx: StepContext): Promise<Step> {
     const owed = root.owed(ctx);
@@ -71,16 +73,24 @@ export function hostedBlocks(o: HostedBlocksOptions): BlocksSource {
       return blocks.length < before;
     };
     let prev = at?.hash ?? null, stop = false;
-    for (let p = from; p <= to && !stop; ) {
-      if (blocks.length > 0 && (s.requests() >= ctx.budget.maxRequests || ctx.now() >= ctx.budget.deadlineAt)) break;
+    // Each pass asks one page (read again once past caches when what it served is refused). Past the first, the step's
+    // budget bounds every pass: a pass that binds nothing still spends a request.
+    for (let p = from, pass = 0; p <= to && !stop; pass++) {
+      if (pass > 0 && (s.requests() >= ctx.budget.maxRequests || ctx.now() >= ctx.budget.deadlineAt)) {
+        if (blocks.length > 0) break;
+        throw new SourceError("SOURCE_UNAVAILABLE", `no block from ${p} was bound within the step's budget`, null, ctx.now() >= ctx.budget.deadlineAt);
+      }
       for (let fresh = false; ; fresh = true) {
-        const a = p - (p % PAGE), whole = width === PAGE && a + PAGE - 1 <= server.height, end = Math.min(a + PAGE - 1, to);
+        // The read past caches starts at the first block not bound; width only shrinks within a pass, so it is never
+        // wider than the first.
+        const a = p - (p % PAGE), whole = width === PAGE && !capped.has(a) && a + PAGE - 1 <= server.height, end = Math.min(a + PAGE - 1, to);
         const lo = whole ? a : p, n = whole ? PAGE : Math.min(width, end - p + 1);
+        let over = false;
         try {
-          const page = pageOf(lo, n)(await s.json(`/api/blocks/${lo}/${n}`, fresh, DEFAULT_MAX_RESPONSE_BYTES)), rows = page.filter((r) => r.height >= p && r.height <= end);
-          width = page.length < n ? page.length : n === width ? Math.min(PAGE, 2 * width) : width;
-          // A short page that ends below p: the next request asks from p.
-          if (rows.length === 0) break;
+          const answer = await s.json(`/api/blocks/${lo}/${n}`, fresh, DEFAULT_MAX_RESPONSE_BYTES).catch((e: unknown) => { over = e instanceof OverCap; throw e; });
+          const page = pageOf(lo, n)(answer), rows = page.filter((r) => r.height >= p && r.height <= end);
+          // A short answer sets the next width at once, so an answer that ends below p is followed by one from p.
+          if (page.length < n) width = page.length;
           const v = await root.check(s, ctx, server, rows, fresh), cut = await prune();
           if ("kind" in v || cut) {
             const back = "kind" in v ? v : root.owed(ctx);
@@ -97,10 +107,15 @@ export function hostedBlocks(o: HostedBlocksOptions): BlocksSource {
             p = b.height + 1;
           }
           if (v.error !== null) throw v.error;
+          if (page.length === width && n === width) width = Math.min(PAGE, 2 * width);
           break;
         } catch (e) {
           if (ctx.signal.aborted) throw e;
-          if (e instanceof OverCap && n > 1) { width = 1; break; }
+          if (over && n > 1) {
+            if (whole) capped.add(a);
+            width = 1;
+            break;
+          }
           if (!fresh && servedWrong(e)) continue;
           if (blocks.length === 0) throw e;
           stop = true;

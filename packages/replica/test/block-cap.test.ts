@@ -4,14 +4,19 @@
 // the cap, or one a front door cuts by bytes, makes hostedBlocks ask smaller pages. Our API's other answers keep their
 // own cap (http.ts MAX_BYTES).
 import { CAIRNX_EVENT_RULE } from "@inversealtruism/cairnx-core";
-import { CsdClient, DEFAULT_MAX_RESPONSE_BYTES } from "@inversealtruism/csd-client";
+import { headerHash } from "@inversealtruism/csd-codec";
+import { CsdClient, DEFAULT_MAX_RESPONSE_BYTES, rpcHeaderToHeader } from "@inversealtruism/csd-client";
 import { hostedBlocks } from "../src/browser.js";
+import type { HostedBlocksOptions } from "../src/hosted-blocks.js";
 import { cappedJson, MAX_BYTES } from "../src/http.js";
-import { SourceError } from "../src/index.js";
+import { SourceError, type Step } from "../src/index.js";
 import { openServer } from "../src/server.js";
 import { done, ok } from "./check.js";
-import { ORIGIN, all, callerHeaders, driveHosted, front, type Hosted } from "./hosted-harness.js";
-import { blockAt, cap, hashesOk, type Answers } from "./node-harness.js";
+import { ANCHOR, ORIGIN, all, callerHeaders, driveHosted, front, type Hosted } from "./hosted-harness.js";
+import { blockAt, cap, ctx, edit, hashesOk, json, type Answers } from "./node-harness.js";
+
+// A 200 answer of `chunks` chunks of 9 MiB, streamed.
+const hugeOf = (chunks: number) => new Response(new ReadableStream({ pull(c) { if (chunks-- > 0) c.enqueue(new Uint8Array(9 * 1024 * 1024)); else c.close(); } }), { status: 200 });
 
 const NODE = "http://127.0.0.1:8789", HASH = "0x" + "ab".repeat(32);
 /** A node block answer of `bytes` bytes, a header and no transactions, padded in a field no reader takes. */
@@ -91,5 +96,52 @@ ok("after a short answer the next request asks no more blocks than it served, fr
   short.pages.every((x, i) => { const b = short.pages[i - 1]; return b === undefined || b.served === b.at[1] ||
     (x.at[1] <= b.served && x.at[0] === Math.max(b.at[0] + b.served, CAIRNX_EVENT_RULE.activationHeight)); }));
 ok(`the heights asked stay under twice the heights served (${asked} asked, ${read} served)`, asked < 2 * read);
+
+const offsets01 = await paged({ answers: padded(17 * MIB, [PAGE0, PAGE0 + 1]) });
+ok("over-cap blocks at offsets 0 and 1 of a page: the page is asked whole once in the instance, and the reader reaches the tip",
+  offsets01.height === cap.to && offsets01.code === null && offsets01.pages.filter((x) => x.at.join() === `${PAGE0},64`).length === 1,
+  JSON.stringify(offsets01.pages.filter((x) => x.at[0] >= PAGE0 && x.at[0] < PAGE0 + 64).map((x) => x.at.join("/"))));
+const moreBlocks = await (async () => {
+  const fr = front({ answers: all, fail: (path) => (path === `/api/blocks/${PAD}/1` ? json(`{"ok":true,"blocks":[${all[`/block/height/${PAD}`]},${all[`/block/height/${PAD + 1}`]}]}`) : null) });
+  const src = hostedBlocks({ origin: ORIGIN, root: { kind: "caller", headers: callerHeaders({ answers: all, tip: cap.to }).headers }, fetch: fr.f });
+  try { await src.block(PAD, { authors: "none", rule: CAIRNX_EVENT_RULE, prev: null, signal: new AbortController().signal }); return "read"; }
+  catch (e) { return e instanceof SourceError ? `${e.code} ${e.message}` : String(e); }
+})();
+ok("an answer of more blocks than asked is SOURCE_MALFORMED", /^SOURCE_MALFORMED .*not 1 to 1 blocks/.test(moreBlocks), moreBlocks);
+
+// One next() of a new hostedBlocks with a budget of 5 requests; the front door aborts the step past 40 requests, so a
+// step that does not keep its budget fails here rather than running on.
+async function oneStep(s: Hosted, root: HostedBlocksOptions["root"]) {
+  const ac = new AbortController(), counted = { n: 0 };
+  const fr = front({ ...s, fail: (path, fresh) => { if (++counted.n > 40) ac.abort(); return s.fail?.(path, fresh) ?? null; } });
+  const src = hostedBlocks({ origin: ORIGIN, root, fetch: fr.f });
+  let step: Step | null = null;
+  try { step = await src.next(ctx({ maxRequests: 5 }, { signal: ac.signal })); } catch { /* the abort past 40 requests: step stays null */ }
+  const show = JSON.stringify({ requests: counted.n, step: step?.kind === "cannot" ? `${step.code} ${step.reason}` : step?.kind ?? "aborted", asked: fr.log.map((l) => l.path + (l.fresh ? "?fresh" : "")).slice(0, 12) });
+  return { step, requests: counted.n, show };
+}
+// An honest origin with 17 MiB blocks at 29,860 and 29,861 behind an edge that holds 29,860 on another nonce.
+const stale = edit(all, 29_860, (b) => { b.header.nonce += 1; b.hash = headerHash(rpcHeaderToHeader(b.header as never)); });
+const edged = await oneStep({ answers: padded(17 * MIB, [29_860, 29_861]), edge: stale }, { kind: "caller", headers: callerHeaders({ answers: all, tip: cap.to }).headers });
+ok("a stale edge over an origin whose page is over the cap: one next() binds 29,860 from the origin within its 5 requests",
+  edged.requests <= 5 && edged.step?.kind === "blocks" && edged.step.cursor.height === 29_860, edged.show);
+// The anchor root: 29,860 does not link to the anchor, so the root reads the server's headers, and they come over 16 MiB.
+const unlinked = { answers: { ...all, ...edit(all, 29_860, (b) => { b.header.prev = `0x${"00".repeat(32)}`; b.hash = headerHash(rpcHeaderToHeader(b.header as never)); }) },
+  fail: (() => { let headers = 0; return (path: string) => (path.startsWith("/api/headers/") && ++headers > 1 ? hugeOf(2) : null); })() };
+const anchored = await oneStep(unlinked, { kind: "anchor", anchor: ANCHOR, window: 8 });
+// The step's one pass costs 6 requests here (tip, seed, the page and its read past caches, the headers and theirs);
+// no pass follows it.
+ok("the anchor root's headers over their cap: one next() ends after its one pass, SOURCE_MALFORMED naming /api/headers",
+  anchored.requests === 6 && anchored.step?.kind === "cannot" && anchored.step.code === "SOURCE_MALFORMED" && /\/api\/headers\/.*over 16777216 bytes/.test(anchored.step.reason), anchored.show);
+
+{
+  // A budget of 2 requests: the tip and a page over the cap. The fallback to one block is a second pass, which the
+  // budget does not allow; the next step of the same source starts from that one block.
+  const fr = front({ answers: padded(17 * MIB, [29_860, 29_861]) }), src = hostedBlocks({ origin: ORIGIN, root: { kind: "caller", headers: callerHeaders({ answers: all, tip: cap.to }).headers }, fetch: fr.f });
+  const [s1, s2] = [await src.next(ctx({ maxRequests: 2 })), await src.next(ctx({ maxRequests: 2 }))];
+  ok("a pass that binds nothing keeps the budget: SOURCE_UNAVAILABLE after the page over the cap, then the next step binds 29,860 alone",
+    s1.kind === "cannot" && s1.code === "SOURCE_UNAVAILABLE" && /within the step's budget/.test(s1.reason) && s2.kind === "blocks" && s2.cursor.height === 29_860 &&
+    fr.log.filter((l) => l.path.startsWith("/api/blocks/")).map((l) => l.path).join() === "/api/blocks/29824/64,/api/blocks/29860/1", JSON.stringify([s1, s2.kind]));
+}
 
 done("block-cap");
