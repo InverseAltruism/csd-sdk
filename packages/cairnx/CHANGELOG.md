@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.2.19 (unreleased)
+
+- `feeVerdict(fee, kind, height, pqHeight)`, the minimum fee of CONVENTION §42 by kind and height, is a root export, for
+  a reader that applies the rule to records outside resolve(). This exports the existing function unchanged: no
+  change to `resolve()` or any rule. `feeBelowMinimum` stays internal (it takes a CairnX event).
+- The exported `feeVerdict` refuses an invalid H as resolve() does: a `pqHeight` that is neither null nor a safe integer
+  above 0 throws. Every caller inside the package already passes H through that check.
+- `CAIRNX_CORE_VERSION` is 0.2.19; cairnx-api 1.0.9 and cairnx-replica 0.2.11 peer on it exactly.
+
 ## 0.2.18 (unreleased)
 
 - `verifyFillSpv(offerId, fclaimTxid, me, io, opts)` takes H as `opts.pqHeight` (csd-codec `PQ_HEIGHT` when omitted,

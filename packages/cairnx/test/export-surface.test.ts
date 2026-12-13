@@ -54,10 +54,39 @@ assert.equal(typeof CAIRNX_CORE_VERSION, "string", "CAIRNX_CORE_VERSION is a roo
 assert.ok(Object.isFrozen(GATE_HEIGHTS), "GATE_HEIGHTS is a root export");
 // The fee of §42 a reader binds: cairnx-replica and the admission check's callers read them from the root.
 for (const name of ["feeOfTx", "feeFromSources", "isFee"] as const) assert.equal(typeof root[name], "function", `${name} is a root export`);
+// §42 by kind and height: cairn's Uplink fold applies the minimum to records outside a CairnX domain. A consumer imports
+// the built entry, so the answers are read from dist/index.js.
+const entry = (await import(new URL("../dist/index.js", import.meta.url).href)) as { feeVerdict?: typeof root.feeVerdict };
+assert.equal(typeof entry.feeVerdict, "function", "feeVerdict is exported from the package entry (dist/index.js)");
+const verdict = entry.feeVerdict!;
+const H = 1_000;
+const answers: [string, ReturnType<typeof verdict>, ReturnType<typeof verdict>][] = [
+  ["no fee, H null", verdict(undefined, "propose", 5_000, null), null],
+  ["no fee below H", verdict(undefined, "attest", H - 1, H), null],
+  ["no fee at H", verdict(undefined, "propose", H, H), "absent"],
+  ["no fee above H", verdict(undefined, "attest", H + 1, H), "absent"],
+  ["a number", verdict(25_000_000, "propose", 1, null), "malformed"],
+  ["a leading zero", verdict("025000000", "propose", 1, null), "malformed"],
+  ["a sign", verdict("-1", "attest", H, H), "malformed"],
+  ["2^64", verdict("18446744073709551616", "attest", 1, null), "malformed"],
+  ["Propose one unit under its minimum, H null", verdict("24999999", "propose", 1, null), "below"],
+  ["Propose one unit under its minimum, from H", verdict("24999999", "propose", H, H), "below"],
+  ["Propose at its minimum", verdict("25000000", "propose", H, H), null],
+  ["Attest one unit under its minimum, H null", verdict("4999999", "attest", 1, null), "below"],
+  ["Attest one unit under its minimum, from H", verdict("4999999", "attest", H, H), "below"],
+  ["Attest at its minimum", verdict("5000000", "attest", H, H), null],
+  ["Attest paying 24999999, over its own minimum", verdict("24999999", "attest", H, H), null],
+];
+for (const [what, got, want] of answers) assert.equal(got, want, `feeVerdict: ${what} is ${String(want)}`);
+// H as resolve() takes it (pqHeightOf): null or a safe integer above 0; anything else throws, fee or not.
+const refused: [string, unknown][] = [["NaN", NaN], ["0", 0], ["-1", -1], ["1.5", 1.5], ["2^53", 2 ** 53], ["undefined", undefined], ["a string", "100"]];
+for (const [what, h] of refused)
+  assert.throws(() => verdict(undefined, "propose", 100, h as number | null), /pqHeight/, `feeVerdict refuses H ${what}`);
+assert.throws(() => verdict("25000000", "attest", 100, NaN), /pqHeight/, "feeVerdict refuses H NaN with a fee given");
 const names = ["fillEndorsement", "offerFillTooLate", "FCLAIM_MAX_HOLD_SPAN", "eventOfTx", "blockMembers", "blockEvents", "CAIRNX_EVENT_RULE", "applyOrder", "eventId",
   "stateHash", "eventsHashStep", "eventsHash", "EVENTS_HASH_START", "FINAL_DEPTH", "REASON_CODES", "REASON_CODE_OUTCOME", "CAP_CODES", "ReasonCode", "AppliedCode",
   "RefusalCode", "RecordCode", "explainRecord", "RecordError", "resolveNameIn", "nameView", "ResolvedName", "NameView", "NameViewState",
-  "CAIRNX_CORE_VERSION", "GATE_HEIGHTS", "GateName", "feeOfTx", "feeFromSources", "isFee"];
+  "CAIRNX_CORE_VERSION", "GATE_HEIGHTS", "GateName", "feeOfTx", "feeFromSources", "isFee", "feeVerdict"];
 for (const name of names) assert.ok(new RegExp(`\\b${name}\\b`).test(dts), `dist/index.d.ts must export ${name}`);
 
 // The replay's private store and its check mode stay internal: resolve() is the root export's only resolver.
@@ -67,4 +96,4 @@ for (const name of ["replay", "createStore", "createContext"]) {
   assert.ok(!new RegExp(`declare (function|const) ${name}\\b`).test(dts), `dist/index.d.ts declares no ${name}`);
 }
 
-console.log(`cairnx-core export surface: ${10 + 4 + 2 + 5 + 2 + 2 + 3 + names.length + 7} passed (CONF_TOKEN_FILL, fillEndorsement, offerFillTooLate, FCLAIM_MAX_HOLD_SPAN, the §33 rule's four names and its applyOrder and eventId, the §34 hashes' four, the §40 codes' nine, the §35.4 forward resolution's five, the version and the gate table, the §42 fee's three pinned in src and dist .d.ts; replay, createStore and createContext absent)`);
+console.log(`cairnx-core export surface: ${10 + 4 + 2 + 5 + 2 + 2 + 3 + 1 + answers.length + refused.length + 1 + names.length + 7} passed (CONF_TOKEN_FILL, fillEndorsement, offerFillTooLate, FCLAIM_MAX_HOLD_SPAN, the §33 rule's four names and its applyOrder and eventId, the §34 hashes' four, the §40 codes' nine, the §35.4 forward resolution's five, the version and the gate table, the §42 fee's three, feeVerdict and its ${answers.length} answers and ${refused.length + 1} refused heights from dist/index.js, all pinned in dist .d.ts; replay, createStore and createContext absent)`);

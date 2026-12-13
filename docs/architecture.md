@@ -35,7 +35,7 @@ library, @noble/post-quantum, is ESM only.
 
 - `resolve.ts`: the replay as a fold over events in apply order (one step per event; the closing sweep and the
   materialized state at the tip are its only tip-dependent end) and its apply order (`applyOrder`, `eventId`:
-  CONVENTION section 33.3); its
+  CONVENTION section 33.3) and the minimum fee by kind and height (`feeVerdict`, CONVENTION section 42); its
   per-record handlers and shared state context live in `resolve/`, whose handlers write each token move (CONVENTION
   section 41) on the applied entry at the line that moves the balance, and `resolve/store.ts` holds the offers, bids, names and recapture reservations with the replay's private indexes (expiry
   queues in `resolve/minqueue.ts`; candidates per owner for the reservation caps, per holder for the live-hold cap, per

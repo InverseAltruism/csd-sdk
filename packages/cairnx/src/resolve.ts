@@ -71,16 +71,18 @@ export class FeeUnknownError extends Error {
 
 /** H as a reader gives it (ResolveOptions.pqHeight), csd-codec PQ_HEIGHT when omitted; throws on anything else than
  *  null or a height above 0. */
-export const pqHeightOf = (opts: ResolveOptions): number | null => {
-  const h = opts.pqHeight === undefined ? PQ_HEIGHT : opts.pqHeight;
+export const pqHeightOf = (opts: ResolveOptions): number | null => checkedPqHeight(opts.pqHeight === undefined ? PQ_HEIGHT : opts.pqHeight);
+
+const checkedPqHeight = (h: unknown): number | null => {
   if (!isPqHeight(h)) throw new Error(`resolve: pqHeight ${String(h)} is neither null nor a height above 0`);
   return h;
 };
 
 /** CONVENTION §42 on the fee given for a record of `kind` at `height`: "below" under the minimum of its kind; "absent"
  *  (no fee at or above H) or "malformed" (not a decimal u64), the rule then taking no fee and deciding nothing; null when
- *  the record is not void under the rule. */
+ *  the record is not void under the rule. Throws on a pqHeight pqHeightOf refuses. */
 export function feeVerdict(fee: unknown, kind: ChainEvent["kind"], height: number, pqHeight: number | null): "below" | "absent" | "malformed" | null {
+  checkedPqHeight(pqHeight);
   if (fee === undefined) return pqHeight === null || height < pqHeight ? null : "absent";
   if (!isFee(fee)) return "malformed";
   return BigInt(fee) < (kind === "propose" ? CONVENTION_MIN_FEE_PROPOSE : CONVENTION_MIN_FEE_ATTEST) ? "below" : null;

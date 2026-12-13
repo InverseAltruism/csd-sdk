@@ -14,6 +14,8 @@
 export * from "./types.js";
 export * from "./records.js";
 export { resolve, canonicalState, ptAmt, applyOrder, eventId, FeeUnknownError, type ResolveOptions } from "./resolve.js";
+// feeVerdict: CONVENTION §42 by kind and height, for a reader that applies the minimum fee outside resolve().
+export { feeVerdict } from "./resolve.js";
 export { newReplayContext, ReplayContextRefusal, type ReplayContext, type ReplayContextRefusalCode } from "./replay-context.js";
 export * from "./client.js";
 // preflight: the pure "before you sign a value tx" surface (previewFill / fillIsSafe / finalizeWinnerCheck /

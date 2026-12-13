@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.11 (unreleased)
+
+- Peers on `@inversealtruism/cairnx-core` 0.2.19 exactly. No other change.
+
 ## 0.2.10 (unreleased)
 
 - `dryRun(tx, author, { fee })` takes the fee the tried transaction pays (CONVENTION §42, a decimal u64, as cairnx-core
