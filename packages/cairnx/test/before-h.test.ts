@@ -29,6 +29,7 @@ ok("replay() gives the frozen state", core.canonicalState(replay(c.events, c.tip
   ok("a held context gives the frozen state", core.canonicalState(ctx.stateAt(c.tipHeight)) === frozen);
 }
 
+ok("an H passed as undefined reads as before H", core.canonicalState(resolve(c.events, c.tipHeight, { pqHeight: undefined })) === frozen);
 ok("resolve() keeps the caller's H", feeUnknown(() => resolve(c.events, c.tipHeight, { pqHeight: H })));
 ok("replay() keeps the caller's H", feeUnknown(() => replay(c.events, c.tipHeight, { pqHeight: H })));
 ok("a held context keeps the caller's H", feeUnknown(() => R.newReplayContext({ pqHeight: H }).advance(c.tipHeight, c.events)));

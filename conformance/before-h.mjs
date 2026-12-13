@@ -3,8 +3,8 @@
 // one. The pinned vectors, the corpus, the generated streams and the generators' fixtures carry no fee, which resolve()
 // takes only below H (CONVENTION §42); a reader of the rules from H names its own H and gives fees.
 
-/** @param {object | undefined} opts */
-const before = (opts) => ({ pqHeight: null, ...opts });
+/** @param {{ pqHeight?: unknown } | undefined} opts An H left undefined is not named: it reads as null too. */
+const before = (opts) => ({ ...opts, pqHeight: opts?.pqHeight === undefined ? null : opts.pqHeight });
 
 /**
  * `mod` (cairnx-core's root module, from src or dist, or an object holding its replay()) with the three read before H;
