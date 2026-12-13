@@ -148,7 +148,7 @@ Gate file: [`docs/gates/v2.10.md`](docs/gates/v2.10.md).
 
 - CONVENTION §42: a `cairnx:v1` record whose transaction paid under 25,000,000 base units (a Propose,
   `CONVENTION_MIN_FEE_PROPOSE`) or 5,000,000 (an Attest, `CONVENTION_MIN_FEE_ATTEST`) is void, at every height, with no
-  activation height. The fold compares at `packages/cairnx/src/resolve.ts:86`, `BigInt(fee) < (kind === "propose"`;
+  activation height. The fold compares at `packages/cairnx/src/resolve.ts:88`, `BigInt(fee) < (kind === "propose"`;
   a void record writes FEE_BELOW_MINIMUM in the applied log and nothing else.
 - The event gains `fee` (§33.4), the transaction's fee as a decimal string, bound by the reader. resolve() decides
   nothing on an event whose fee it cannot take (a `fee` that is not a decimal u64, or no `fee` at or above H): it throws

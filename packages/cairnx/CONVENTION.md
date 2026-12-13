@@ -2100,6 +2100,10 @@ spend, and gives none below H.
 an offer whose fee is under the minimum is refused, and from H so is an offer whose fee the client could not prove,
 since the replay voids the first and decides nothing on the second. A fill of either pays and delivers nothing.
 
+**The rule by kind and height.** cairnx-core exports it as `feeVerdict(fee, kind, height, pqHeight)`, the function
+`resolve()` applies to each event: `"below"` for a fee under the minimum of its kind, `"absent"` or `"malformed"` for a
+fee it cannot take, null otherwise. A reader that applies this minimum to records outside `resolve()` calls it.
+
 `test/vectors/cases-minfee.json` (format 1) holds the vectors, `{name, events, tipHeight, pqHeight, expect}`, with
 `expect` either `{state}`, the canonical state, or `{error}`, the reason no state is given; `conformance/minfee-crosslang.mjs`
 replays them in cairnx-core and the Python reference, and replays the corpus of §38 with each event's fee

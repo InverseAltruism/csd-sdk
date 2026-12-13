@@ -321,7 +321,8 @@ const tx = buildPropose({ domain: DOMAIN, uri: built.uri, payloadHash: built.pay
 // H, the fork height ({ pqHeight }, csd-codec PQ_HEIGHT by default). A fee it cannot take throws FeeUnknownError.
 // feeFromSources(tx, sources) computes it from the source tx of each input, bound by its recomputed txid; pass it as
 // eventOfTx's fifth argument or as blockEvents' `fees`, one per member. provenOfferRefusal(rec, tx, { pqHeight })
-// applies the same rule to an offer before a fill, on `tx.fee`.
+// applies the same rule to an offer before a fill, on `tx.fee`. feeVerdict(fee, kind, height, pqHeight) is the rule itself,
+// by kind and height, for a reader that applies it to records outside resolve().
 const state = resolve(events, tipHeight);
 console.log(state.names, state.tokens.CAIRN, state.balances.CAIRN);
 ```
