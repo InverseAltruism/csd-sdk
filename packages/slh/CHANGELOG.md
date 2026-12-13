@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.3 (unreleased)
+
+- Pins `@inversealtruism/csd-codec` 0.1.24, which names H 168,000 and K 165,000, and `@inversealtruism/csd-crypto`
+  0.1.27. `verifyTx` takes H and K from its `ctx` alone, so nothing it decides changes. No csd-slh source change.
+
 ## 0.1.2 (unreleased)
 
 - `VerifyTxContext` gains `keyRecordsFrom`, K, the height key records count from: null while unnamed, and named, at

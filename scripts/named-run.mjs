@@ -2,8 +2,8 @@
 // The suite with H and K named: a copy of this tree in which csd-codec's params.ts names PQ_HEIGHT and KEY_RECORDS_FROM
 // at test heights, installed offline from the pnpm store, built, and then every part of each package's test script,
 // every `pnpm exec tsx` file of CI's test job and every step of test:crosslang, one at a time. Each red is listed with
-// the end of its output; the run exits 1 on any red but EXPECTED_RED, the pin that both constants are null, which the
-// release that names them changes. Needs git, pnpm, python3 and the store of a frozen install of this tree.
+// the end of its output; the run exits 1 on any red but EXPECTED_RED, the codec's pin of the H and K the node's release
+// names, which the test heights differ from. Needs git, pnpm, python3 and the store of a frozen install of this tree.
 // Run: node scripts/named-run.mjs [--h <H>] [--k <K>] [--dir <parent of the copy>] [--keep]
 import { spawnSync } from "node:child_process";
 import { copyFileSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
@@ -16,10 +16,10 @@ import { pathToFileURL } from "node:url";
 export const TEST_H = 161_000;
 export const TEST_K = 160_000;
 
-/** The one red the run expects: codec.test.ts pins that both constants are null while no node release names them. */
+/** The one red the run expects: codec.test.ts pins both constants at the heights the node's release names. */
 export const EXPECTED_RED = {
   job: "packages/codec: tsx test/codec.test.ts",
-  test: "PQ_HEIGHT and KEY_RECORDS_FROM are null while the node names neither",
+  test: "PQ_HEIGHT and KEY_RECORDS_FROM are the H and K the node's release names",
 };
 
 const PARAMS = "packages/codec/src/params.ts";
@@ -85,8 +85,8 @@ export function judge(label, status, out) {
 }
 
 /**
- * The run's exit code: 0 only with no red job and the codec's null pin red exactly once, the one proof that the copy
- * ran with H and K named.
+ * The run's exit code: 0 only with no red job and the codec's pin red exactly once, the one proof that the copy ran
+ * with the test heights in place of the release's.
  * @param {number} red
  * @param {number} expected
  */
@@ -175,7 +175,7 @@ async function main() {
       }
     }
     console.log(`named run (H ${a.h}, K ${a.k}): ${jobs.length} jobs, ${red} red, ${expected} expected`);
-    if (expected !== 1) console.log(`named run: ${EXPECTED_RED.test} was expected red once, saw ${expected}: the naming did not reach the build`);
+    if (expected !== 1) console.log(`named run: ${EXPECTED_RED.test} was expected red once, saw ${expected}: the test heights did not reach the build, or they are the release's own`);
   } finally {
     if (a.keep) console.log(`named run: the copy is kept in ${copy}`);
     else rmSync(copy, { recursive: true, force: true });

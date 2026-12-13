@@ -308,10 +308,10 @@ eq("epochOf(V29 = 88,000) floors to 2,933", epochOf(88_000), 2_933);
     sigTreeRoot([cb, b.tx, resigned]) !== sigTreeRoot([cb, resigned, b.tx]));
 }
 
-// H and K: unnamed (null, not undefined) until the release that names them; once named, a pair a node build can have.
+// H and K: the heights the node's release names, H 168,000 and K 165,000; a pair a node build can have.
 {
   const ok = (n: string, c: boolean) => eq(n, c, true);
-  ok("PQ_HEIGHT and KEY_RECORDS_FROM are null while the node names neither", PQ_HEIGHT === null && KEY_RECORDS_FROM === null);
+  eq("PQ_HEIGHT and KEY_RECORDS_FROM are the H and K the node's release names", [PQ_HEIGHT, KEY_RECORDS_FROM], [168_000, 165_000]);
   const k = KEY_RECORDS_FROM as number | null, h = PQ_HEIGHT as number | null;
   ok("K and H are named together (a node reports K only with H): both null, or K a height above 0 at or below H",
     (k === null) === (h === null) && (k === null || (isHeight(k) && k > 0 && isHeight(h) && k <= h)));

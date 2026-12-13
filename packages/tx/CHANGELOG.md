@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.32 (unreleased)
+
+- Pins `@inversealtruism/csd-codec` 0.1.24, which names H 168,000 and K 165,000, and `@inversealtruism/csd-crypto`
+  0.1.27. A build or `selectInputs` given no `pqHeight` takes H 168,000, so it requires `height` (the block it is built
+  for) and applies the rules from H at and above it; `keyRecordTiming` and `buildKeyRecordVerified` given no K take
+  165,000. No csd-tx source change.
+
 ## 0.1.31 (unreleased)
 
 - `keyRecordTiming(next, keyRecordsFrom?)` and `buildKeyRecordVerified`'s new `keyRecordsFrom` option take K as the

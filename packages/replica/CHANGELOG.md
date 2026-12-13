@@ -23,6 +23,10 @@
   sources against 1,500 reads a window: four windows). A block whose distinct sources pass 32 MiB of encodings still
   reads some of them again at each bind. `nodeBlocks` and `readBound` read as before.
 - A test pins that a `hostedBlocks` step which has bound a page ends at its deadline and returns that page.
+- Pins `@inversealtruism/csd-codec` 0.1.24, which names H 168,000, with `@inversealtruism/csd-client` 0.1.28,
+  `@inversealtruism/csd-crypto` 0.1.27 and `@inversealtruism/csd-light` 0.1.35, and peers on
+  `@inversealtruism/cairnx-core` 0.2.20 exactly. `bindServed`, `readBound`, `tryAbove` and the Scanner given no
+  `pqHeight` take H 168,000. No other change.
 
 ## 0.2.11
 

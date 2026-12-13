@@ -2,6 +2,10 @@
 
 Releases up to 0.1.23 are described in the repository's `CONSENSUS_CHANGES.md` and in the commit history.
 
+## 0.1.28 (unreleased)
+
+- Pins `@inversealtruism/csd-codec` 0.1.24, which names H 168,000 and K 165,000. No csd-client source change.
+
 ## 0.1.27 (unreleased)
 
 - `RpcSubmit.code`'s description lists `old_key`, the code a node sends for an old-form signature spending a coin of an

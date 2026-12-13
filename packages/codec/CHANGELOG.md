@@ -2,6 +2,13 @@
 
 Releases up to 0.1.21 are described in the repository's `CONSENSUS_CHANGES.md` and in the commit history.
 
+## 0.1.24 (unreleased)
+
+- `PQ_HEIGHT` is 168,000 and `KEY_RECORDS_FROM` 165,000, H and K as the node's release names them. A reader or builder
+  that takes H or K from csd-codec when its caller gives none now applies the rules from H at 168,000 and counts key
+  records from 165,000: csd-tx's builders and `selectInputs` then require a height, and csd-light, cairnx-core and
+  cairnx-replica read H 168,000 where no `pqHeight` is given. No other change.
+
 ## 0.1.23 (unreleased)
 
 - `keyRecordCommitment(tx, keyRecordsFrom)` takes K, the height key records count from, as a required second argument:
