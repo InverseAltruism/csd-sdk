@@ -17,8 +17,8 @@ clock); that its `bits` are those the LWMA rule demands from the 45 headers befo
 bits within the proof-of-work limit. Of the branches it is given it follows the one with the most chainwork
 (`tryReorg` replaces the chain it holds with a heavier branch).
 
-From the fork height H, given as the option `pqHeight` (csd-codec's `PQ_HEIGHT` when omitted, null until a release
-names it; null keeps those rules at every height), a
+From the fork height H, given as the option `pqHeight` (csd-codec's `PQ_HEIGHT` when omitted, 168,000 as the node's
+release names it; null keeps those rules at every height), a
 header's version must be 2, and a fresh header may be at most 10 minutes ahead of the clock or stamped exactly its
 parent's time plus 60 seconds, whichever is later, as the node applies it. Headers restored from storage, which were
 checked when they were fresh (`fromSnapshot`, and `fromRecords` with `stored: true`), keep the 2-hour bound at every

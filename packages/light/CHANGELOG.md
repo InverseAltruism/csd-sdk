@@ -6,7 +6,7 @@ Releases before 0.1.27 are recorded in the repo's `CONSENSUS_CHANGES.md`.
 
 - Pins `@inversealtruism/csd-codec` 0.1.24, which names H 168,000 and K 165,000, and `@inversealtruism/csd-client`
   0.1.28. `LightClient`, `bindBlockTxs` and `bindBlockBody` given no `pqHeight` apply the rules from H at 168,000. No
-  csd-light source change.
+  csd-light code change; the README and the doc comment of `pqHeight` state H as named.
 
 ## 0.1.34 (unreleased)
 

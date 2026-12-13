@@ -7,11 +7,14 @@
 // Run: node conformance/gen-post-v18-vectors.mjs   (build dist first)
 import { readFileSync, writeFileSync } from "node:fs";
 import { canonicalJson, payloadHash } from "@inversealtruism/csd-codec";
-import {
+import * as core from "../packages/cairnx/dist/index.js";
+import { beforeH } from "./before-h.mjs";
+
+const {
   nameCommit, resolve, canonicalState, makerRebate, tradeFee, epochOf,
   V19_HEIGHT, V20_HEIGHT, V21_HEIGHT, V24_HEIGHT, MAX_OFFER_EPOCHS,
   NAME_TERM_EPOCHS, NAME_GRACE_EPOCHS, CLAIM_WINDOW_BLOCKS_V20, CLAIM_FILL_GRACE_BLOCKS, MAX_ACTIVE_CLAIMS,
-} from "../packages/cairnx/dist/index.js";
+} = beforeH(core);
 
 const TREASURY = "0x6b09ce74e6070ebc982ab0fb793a211c4d24f016";
 const A = "0x" + "a1".repeat(20), B = "0x" + "b2".repeat(20), C = "0x" + "c3".repeat(20);

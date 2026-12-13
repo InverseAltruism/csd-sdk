@@ -5,7 +5,10 @@
 // whole file, one case per line.
 // Run: node conformance/gen-codes-vectors.mjs (after building packages/cairnx).
 import { writeFileSync } from "node:fs";
-import * as R from "../packages/cairnx/dist/index.js";
+import * as core from "../packages/cairnx/dist/index.js";
+import { beforeH } from "./before-h.mjs";
+
+const R = beforeH(core);
 
 const T = R.TREASURY_ADDR;
 const A = "0x" + "a1".repeat(20), B = "0x" + "b2".repeat(20), C = "0x" + "c3".repeat(20);

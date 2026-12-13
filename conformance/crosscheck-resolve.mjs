@@ -6,10 +6,11 @@
 // A JS-only ledger fork (a fee/sort/rounding/serialization divergence) diverges HERE.
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
-import { canonicalState, resolve as resolveAt } from "../packages/cairnx/dist/index.js";
+import * as core from "../packages/cairnx/dist/index.js";
+import { beforeH } from "./before-h.mjs";
 
 // The fixtures carry no fee: the JS side is resolved under the rules before H, as the Python reference is (pq_height None).
-const resolve = (events, tip) => resolveAt(events, tip, { pqHeight: null });
+const { canonicalState, resolve } = beforeH(core);
 
 const load = (name) => JSON.parse(readFileSync(new URL(`../packages/cairnx/test/vectors/${name}`, import.meta.url), "utf8"));
 const files = [load("cases.json"), load("cases-rules.json"), load("cases-convention.json")];

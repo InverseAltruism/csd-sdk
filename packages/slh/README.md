@@ -16,8 +16,9 @@ Every signature is pure FIPS 205 and hedged: fresh randomness goes into each one
 message differ and both verify. A signature is checked before it is returned: verified under the same context by the
 public key that ends the secret key; one that does not verify is never returned, and the call throws.
 
-The height is not named yet: the node carries the rule dormant, and only `verifyTx` reads a height, the one its caller
-passes. Making a key or a signature here changes nothing on chain until a release of the node names it.
+The node's release names the heights: the rule switches on at H, 168,000 (csd-codec `PQ_HEIGHT`), and key records
+count from K, 165,000 (`KEY_RECORDS_FROM`). Only `verifyTx` reads a height, the one its caller passes; making a key or
+a signature here changes nothing on chain.
 
 ## Install
 

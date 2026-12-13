@@ -11,14 +11,15 @@
 //   • owner nsets TEST -> ZERO at height<V23 -> addr = 0x000..0 (old behavior; a "burn" pointer)
 //   • owner nsets TEST -> ZERO at height>=V23 -> addr CLEARED -> resolves to the OWNER again (the unset)
 import { spawnSync } from "node:child_process";
-import {
-  resolve as resolveAt, canonicalState, nameClaim, nameSet, nameXfer, pickPrimaryName,
-  V11_HEIGHT, V23_HEIGHT, V25_HEIGHT, ZERO_ADDR, TREASURY_ADDR, nameRegFee,
-  NAME_TERM_EPOCHS, NAME_GRACE_EPOCHS, EPOCH_LEN,
-} from "../packages/cairnx/dist/index.js";
+import * as core from "../packages/cairnx/dist/index.js";
+import { beforeH } from "./before-h.mjs";
 
 // The fixtures carry no fee: the JS side is resolved under the rules before H, as the Python reference is (pq_height None).
-const resolve = (events, tip) => resolveAt(events, tip, { pqHeight: null });
+const {
+  resolve, canonicalState, nameClaim, nameSet, nameXfer, pickPrimaryName,
+  V11_HEIGHT, V23_HEIGHT, V25_HEIGHT, ZERO_ADDR, TREASURY_ADDR, nameRegFee,
+  NAME_TERM_EPOCHS, NAME_GRACE_EPOCHS, EPOCH_LEN,
+} = beforeH(core);
 
 let pass = 0, fail = 0;
 const ok = (n, c) => { c ? pass++ : (fail++, console.error("  ✗ FAIL: " + n)); if (c) console.log("  ✓ " + n); };

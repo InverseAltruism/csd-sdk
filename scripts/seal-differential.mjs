@@ -84,10 +84,10 @@ const readJson = (rel) => JSON.parse(readFileSync(join(ROOT, ...rel.split("/")),
 const NEW_DIST = join(ROOT, "packages", "cairnx", "dist", "index.js");
 step("build version (packages/cairnx/dist against packages/cairnx/package.json)");
 if (!existsSync(NEW_DIST)) die(`no build at ${NEW_DIST}: run pnpm -r build first`);
-const NEW = await import(pathToFileURL(NEW_DIST).href);
+const NEW_BUILD = await import(pathToFileURL(NEW_DIST).href);
 {
   const manifest = readJson("packages/cairnx/package.json").version;
-  if (NEW.CAIRNX_CORE_VERSION !== manifest) die(`the build in packages/cairnx/dist is cairnx-core ${NEW.CAIRNX_CORE_VERSION}, the manifest says ${manifest}: rebuild, then re-run`);
+  if (NEW_BUILD.CAIRNX_CORE_VERSION !== manifest) die(`the build in packages/cairnx/dist is cairnx-core ${NEW_BUILD.CAIRNX_CORE_VERSION}, the manifest says ${manifest}: rebuild, then re-run`);
   console.log(`  cairnx-core ${manifest}`);
 }
 
@@ -100,6 +100,10 @@ step("settled-tree check (check-lockstep: dist fresh, workspace pins)");
 // The sweep streams module also holds the typed text the whole-result compares use: NaN, the infinities, null and
 // BigInts each keep their own text, where JSON.stringify writes the first four as null.
 const SW = await import(pathToFileURL(join(ROOT, "conformance", "sweep-streams.mjs")).href);
+// Every build is read before H (conformance/before-h.mjs): the inputs below carry no fee, which resolve() takes only
+// below H (CONVENTION §42). A baseline whose resolve() takes no options, such as cairnx-core 0.2.4's, ignores it.
+const { beforeH } = await import(pathToFileURL(join(ROOT, "conformance", "before-h.mjs")).href);
+const NEW = beforeH(NEW_BUILD);
 
 // ── 2. the pinned vector files must not have moved ─────────────────────────────────────────────────
 // Every listed file that exists at the baseline is compared with the WORKING TREE (staged or not), so an uncommitted
@@ -233,10 +237,10 @@ const bindToNpm = async (ref, w) => {
 };
 const wt = buildAt(BASELINE_REF);
 await bindToNpm(BASELINE_REF, wt);
-const OLD = await import(pathToFileURL(join(wt, "packages", "cairnx", "dist", "index.js")).href);
+const OLD = beforeH(await import(pathToFileURL(join(wt, "packages", "cairnx", "dist", "index.js")).href));
 const codeWt = CODE_BASELINE_REF ? buildAt(CODE_BASELINE_REF) : null;
 if (codeWt) await bindToNpm(CODE_BASELINE_REF, codeWt);
-const CODE = codeWt ? await import(pathToFileURL(join(codeWt, "packages", "cairnx", "dist", "index.js")).href) : null;
+const CODE = codeWt ? beforeH(await import(pathToFileURL(join(codeWt, "packages", "cairnx", "dist", "index.js")).href)) : null;
 const { checkMoves } = await import(pathToFileURL(join(ROOT, "conformance", "moves-check.mjs")).href);
 // Whether a build writes token moves (CONVENTION §41): the log of one issuer deploy and one mint. A baseline that writes
 // none is compared with each new entry's `moves` left out; one that writes them is compared with them.

@@ -96,8 +96,9 @@ money-safety corpus and the race harness.
   a time, each red listed with the end of its output. It fails on any red but one: `packages/codec/test/codec.test.ts`'s
   pin of the heights the node's release names, H 168,000 and K 165,000, which the test heights differ from
   (`EXPECTED_RED`; accepted only when it is that file's one failure and the file ran to its summary). A release that
-  moves H changes the pin's values and keeps its name. A test of the rules before H
-  states H as null (`packages/cairnx/test/before-h.ts` for cairnx-core's own suite), a test of the rules from H names
+  moves H changes the pin's values and keeps its name. A test, generator or script of the rules before H
+  states H as null (`conformance/before-h.mjs`, which `packages/cairnx/test/before-h.ts`, the vector generators,
+  the conformance scripts and `scripts/seal-differential.mjs` read cairnx-core through), a test of the rules from H names
   its own and gives fees, and a builder call states the H and K it means. `test/named-run.test.ts` pins the naming, the one accepted red
   and the job list offline. Locally: `node scripts/named-run.mjs --dir <scratch folder>` after a frozen install.
 - The `secrets` job runs gitleaks over the full history (release binary, sha256 checked).
