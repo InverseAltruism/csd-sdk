@@ -78,9 +78,9 @@ const checkedPqHeight = (h: unknown): number | null => {
   return h;
 };
 
-/** CONVENTION §42 on the fee given for a record of `kind` at `height`: "below" under the minimum of its kind; "absent"
- *  (no fee at or above H) or "malformed" (not a decimal u64), the rule then taking no fee and deciding nothing; null when
- *  the record is not void under the rule. Throws on a pqHeight pqHeightOf refuses. */
+/** CONVENTION §42 on the fee given for a record of `kind` at `height`: "below" under the minimum of its kind (Propose,
+ *  else Attest); "absent" (no fee at or above H) or "malformed" (not a decimal u64), deciding nothing; null when not void.
+ *  H has no default: null or a safe integer above 0, else this throws, as resolve() checks it. */
 export function feeVerdict(fee: unknown, kind: ChainEvent["kind"], height: number, pqHeight: number | null): "below" | "absent" | "malformed" | null {
   checkedPqHeight(pqHeight);
   if (fee === undefined) return pqHeight === null || height < pqHeight ? null : "absent";
