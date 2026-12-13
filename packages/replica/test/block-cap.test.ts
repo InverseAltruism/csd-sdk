@@ -210,6 +210,16 @@ ok("the anchor root's headers over their cap: one next() ends after its one pass
   ok("a pass that binds nothing keeps the budget: SOURCE_UNAVAILABLE after the page over the cap, then the next step binds 29,860 alone",
     s1.kind === "cannot" && s1.code === "SOURCE_UNAVAILABLE" && /within the step's budget/.test(s1.reason) && s2.kind === "blocks" && s2.cursor.height === 29_860 &&
     fr.log.filter((l) => l.path.startsWith("/api/blocks/")).map((l) => l.path).join() === "/api/blocks/29824/64,/api/blocks/29860/1", JSON.stringify([s1, s2.kind]));
+  ok("a step its request budget ended is not marked as ended by its deadline", s1.kind === "cannot" && s1.deadline !== true, JSON.stringify(s1));
+}
+{
+  // The same page over the cap with the step's deadline passed after its first pass: the step ends as SOURCE_UNAVAILABLE
+  // marked as ended by its deadline, which the loop takes as a stop without a backoff; the next step binds 29,860 alone.
+  const fr = front({ answers: padded(17 * MIB, [29_860, 29_861]) }), src = hostedBlocks({ origin: ORIGIN, root: { kind: "caller", headers: callerHeaders({ answers: all, tip: cap.to }).headers }, fetch: fr.f });
+  const s1 = await src.next(ctx({ deadlineAt: 0 })), s2 = await src.next(ctx({ maxRequests: 2 }));
+  ok("a pass that binds nothing past the step's deadline: SOURCE_UNAVAILABLE marked as ended by its deadline, then the next step binds 29,860 alone",
+    s1.kind === "cannot" && s1.code === "SOURCE_UNAVAILABLE" && s1.deadline === true && s2.kind === "blocks" && s2.cursor.height === 29_860 &&
+    fr.log.filter((l) => l.path.startsWith("/api/blocks/")).map((l) => l.path).join() === "/api/blocks/29824/64,/api/blocks/29860/1", JSON.stringify([s1, s2.kind]));
 }
 
 done("block-cap");
