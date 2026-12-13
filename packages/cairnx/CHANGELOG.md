@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.2.21 (unreleased)
+
+- `ResolveOptions.unreadFee`: `"undecided"` (the default) is resolve() as before; `"by-rule"` folds an event at or above
+  H that carries no fee under the other rules of its record, as if it paid its kind's minimum. Where those rules refuse
+  it the replay goes on, where they apply it resolve() throws `FeeUnknownError` (`"absent"`) naming the first such event
+  in apply order (CONVENTION §42, "A reader that has not read a fee"). The state, `recaptures` and `fclaims` it returns
+  are those of the replay with every fee read; its log gives such an event its rule's refusal where that replay may
+  write FEE_BELOW_MINIMUM. A refusal that writes before it refuses (NAME_NOT_LAPSED, `REFUSALS_THAT_WRITE` in
+  `src/codes.ts`) counts as applied. New exports `feesThatDecide(events, tipHeight, opts)`, the events whose fee
+  decides, and `readDecidingFees(events, tipHeight, read, opts)`, which reads them until none is named.
+  `newReplayContext` refuses the option; `verifyFillSpv` passes it to its replay and refuses an unreadFee that is
+  neither value. With the option omitted no answer changes.
+- `test/unreadfee.test.ts` checks the rule the option rests on over the corpus with its fees and every vector stream:
+  each record its rules refuse gives, void, the same state, `recaptures` and `fclaims`, and every refusal code a stream
+  can reach is checked (85 of 88; the other three are the unreachable codes of `codes.test.ts`, now in
+  `test/support/unreachable-codes.ts`).
+- `verifyFillSpv`'s depth gate on earlier fills counts the buyer's own lane attests (`attester` equal to `me`) and
+  no longer another address's: a shallow score-100 attest of a stranger naming the offer or one of its reservations held
+  every buy of the offer at "an earlier fill-basis event is not buried deep enough yet" while it was shallower than the
+  claim depth. After the buyer's buried grant only the holder of the live hold fills, so another attester's fill is
+  refused on every chain that holds the grant; the buyer's own stay gated whether or not the window replay applies them.
+- `CAIRNX_CORE_VERSION` is 0.2.21; cairnx-api 1.0.11 and cairnx-replica 0.2.13 peer on it exactly.
+
 ## 0.2.20 (unreleased)
 
 - Pins `@inversealtruism/csd-codec` 0.1.24, which names H 168,000. `resolve()`, the replay context, `verifyFillSpv`

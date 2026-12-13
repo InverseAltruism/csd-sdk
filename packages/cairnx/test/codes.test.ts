@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { CAP_CODES, REASON_CODES, REASON_CODE_OUTCOME, type AppliedEvent, type ChainEvent } from "../src/index.js";
 import { resolve } from "./before-h.js";
+import { UNREACHABLE_CODES } from "./support/unreachable-codes.js";
 
 let pass = 0;
 const ok = (name: string, cond: boolean) => { assert.ok(cond, name); pass++; };
@@ -42,13 +43,8 @@ for (const c of vectors.resolve) {
   const got = resolve(c.events, c.tipHeight).events.map((e) => [e.id, e.kind, e.ok, e.code ?? null]);
   ok(`codes.json ${c.name}: the log holds exactly the expected entries`, key(got.map(key).sort()) === key(c.expect.map(key).sort()));
 }
-// Codes no event can produce; each guards a state the rules around it rule out:
-//   NAME_RECLAIMED: the pay-now reclaim of a lapsed name below V26, while the earliest lapse falls far above V26;
-//   NAME_RESERVATION_EXPIRED: the sweep before each event drops a reservation past finalizeBy, so a late finalize finds
-//     none (the cases nfinalize-after-finalize-by and recapture-finalize-after-finalize-by pin NAME_NO_RESERVATION);
-//   NAME_NOT_LAPSED: nothing renews, re-registers or re-anchors a lapsed record before its recapture finalize;
-//   INVARIANT_BROKEN: an open offer's name or give lock is never missing.
-const UNREACHABLE = new Set(["NAME_RECLAIMED", "NAME_RESERVATION_EXPIRED", "NAME_NOT_LAPSED", "INVARIANT_BROKEN"]);
+// Codes no event can produce (test/support/unreachable-codes.ts names each with the rule that rules it out).
+const UNREACHABLE: ReadonlySet<string> = UNREACHABLE_CODES;
 // The record cases are checked against explainRecord in records-explain.test.ts; here they count toward the reach.
 const reached = new Set([...vectors.resolve.flatMap((c) => c.expect.map((e) => e[3])), ...vectors.records.flatMap((r) => (r.code === null ? [] : [r.code]))]);
 const unreached = REASON_CODES.filter((c) => !reached.has(c) && !UNREACHABLE.has(c));

@@ -23,7 +23,7 @@ import type { ChainEvent, ProvenEvent, ProvenPropose, FillSpvIo } from "../src/i
 let pass = 0;
 const ok = (cond: boolean, name: string) => { assert.ok(cond, name); pass++; };
 // wrapper that injects the (required) cap count; the honest scenarios have 0 other live holds.
-const vfs = (oid: string, fc: string, me: string, io: FillSpvIo, opts: { myLiveHoldsAtGrant?: number; pay?: bigint | string | number; sums?: Record<string, bigint | string | number>; pqHeight?: number | null } = {}) =>
+const vfs = (oid: string, fc: string, me: string, io: FillSpvIo, opts: { myLiveHoldsAtGrant?: number; pay?: bigint | string | number; sums?: Record<string, bigint | string | number>; pqHeight?: number | null; unreadFee?: "undecided" | "by-rule" } = {}) =>
   verifyFillSpv(oid, fc, me, io, { myLiveHoldsAtGrant: 0, ...opts });
 
 const A = "0x" + "a1".repeat(20), B = "0x" + "b2".repeat(20), C = "0x" + "c3".repeat(20);
@@ -269,6 +269,69 @@ const tipHolder = holdEnd - 5;
     const v = await vfs(POID, pFc, B, makeIo([...pBase, pGrant, priorFill], tip));
     ok(v.safe === true, `buried earlier fill-basis -> tail fill ACCEPTED (${v.reason})`);
   }
+}
+
+// ── 8b. another address's score-100 attests on the lane, shallower than the claim depth, do not hold the buyer back:
+//        after the buyer's grant the rules refuse them on every chain that holds it. The buyer's own stay gated (8). ──
+const strangerAttests = (() => {
+  const tip = holdEnd - 5;
+  const pay = { [A]: "500000000", [TREASURY_ADDR]: "7500000" };
+  const strangerFc = PE(id("5c"), fclaim({ offer: OID }), tip - 2, C, epochOf(tip - 2) + 1);
+  return {
+    tip, strangerFc,
+    onOffer: AE(id("5a"), OID, C, tip - 1, pay),          // names the offer while a reservation is set
+    onMine: AE(id("5b"), fcTx, C, tip, pay),              // names the buyer's reservation, not its holder
+    onTheirs: AE(id("5d"), id("5c"), C, tip - 1, pay),    // names a reservation the live hold denied
+  };
+})();
+{
+  const { tip, strangerFc, onOffer, onMine, onTheirs } = strangerAttests;
+  const all = [...base, grant, strangerFc, onOffer, onMine, onTheirs];
+  const codes = Object.fromEntries(resolve(all, tip).events.map((e) => [e.id, e.code]));
+  ok(codes[id("5c")] === "CLAIM_HOLD_LIVE" && codes[id("5a")] === "FILL_WRONG_TARGET" && codes[id("5b")] === "FILL_NO_LIVE_CLAIM"
+    && codes[id("5d")] === "FILL_FCLAIM_NOT_CURRENT", `sanity: the rules refuse each of the stranger's records (${JSON.stringify(codes)})`);
+  for (const [what, evs] of [["on the offer", [onOffer]], ["on my reservation", [onMine]], ["on a denied reservation", [strangerFc, onTheirs]],
+    ["all of them", [strangerFc, onOffer, onMine, onTheirs]]] as const) {
+    const v = await vfs(OID, fcTx, B, makeIo([...base, grant, ...evs], tip));
+    ok(v.safe === true, `a stranger's shallow score-100 attest ${what} leaves the honest buy ACCEPTED (${v.reason})`);
+  }
+}
+
+// ── 8c. unreadFee "by-rule" from H (CONVENTION §42): the strangers' records the rules refuse need no fee, every record
+//        the rules apply does, and a record under the minimum still voids ──
+{
+  const H = grant.height, fee = (e: ChainEvent, f = e.kind === "propose" ? "25000000" : "5000000") => ({ ...e, fee: f }) as ChainEvent;
+  const byRule = { pqHeight: H, unreadFee: "by-rule" } as const;
+  const { tip, strangerFc, onOffer, onMine, onTheirs } = strangerAttests;
+  const lane = [...base, fee(grant), strangerFc, onOffer, onMine, onTheirs];
+  const strict = await vfs(OID, fcTx, B, makeIo(lane, tip), { pqHeight: H });
+  ok(strict.safe === false && /fee of a proven event is unknown \(absent\)/.test(strict.reason), `the strangers' records without fees: the default refuses (${strict.reason})`);
+  const v = await vfs(OID, fcTx, B, makeIo(lane, tip), byRule);
+  ok(v.safe === true, `the strangers' records without fees: by-rule ACCEPTS, the rules refuse each of them (${v.reason})`);
+  const mine = await vfs(OID, fcTx, B, makeIo([...base, grant, strangerFc, onOffer, onMine, onTheirs], tip), byRule);
+  ok(mine.safe === false && /fee of a proven event is unknown \(absent\)/.test(mine.reason), `my own reservation without its fee: by-rule REFUSES, its record applies (${mine.reason})`);
+  ok((await vfs(OID, fcTx, B, makeIo([...base, fee(grant)], tip), byRule)).safe === true, "the honest buy with every fee read: by-rule ACCEPTS");
+
+  // a stranger's reservation before mine: at the minimum it holds the offer and mine is denied, under it it is void,
+  // and without its fee it decides, so by-rule refuses
+  const Ecf = epochOf(H) + 2, cFc = PE(id("6c"), fclaim({ offer: OID }), H, C, Ecf);
+  const Emy = epochOf(H + 2) + 2, myFc = id("6b"), myGrant = fee(PE(myFc, fclaim({ offer: OID }), H + 2, B, Emy)), tipMy = fclaimHoldEnd(Emy) - 5;
+  const withC = (c: ChainEvent) => makeIo([...base, c, myGrant], tipMy);
+  const held = await vfs(OID, myFc, B, withC(fee(cFc)), byRule);
+  ok(held.safe === false && /not the live granted hold/.test(held.reason), `a stranger's earlier reservation at the minimum holds the offer: REFUSED (${held.reason})`);
+  ok((await vfs(OID, myFc, B, withC(fee(cFc, "24999999")), byRule)).safe === true, "the same reservation one unit under the minimum is void: ACCEPTED");
+  const unknown = await vfs(OID, myFc, B, withC(cFc), byRule);
+  ok(unknown.safe === false && /fee of a proven event is unknown \(absent\)/.test(unknown.reason), `the same reservation without its fee decides: by-rule REFUSES (${unknown.reason})`);
+
+  // the seller's cancel before my reservation: at the minimum it cancels the offer, under it it is void
+  const cancel = AE(id("6d"), OID, A, H, {}, SCORE_CANCEL);
+  const withCancel = (c: ChainEvent) => makeIo([...base, c, myGrant], tipMy);
+  ok((await vfs(OID, myFc, B, withCancel(fee(cancel)), byRule)).safe === false, "the seller's cancel at the minimum cancels the offer: REFUSED");
+  ok((await vfs(OID, myFc, B, withCancel(fee(cancel, "4999999")), byRule)).safe === true, "the seller's cancel one unit under the minimum is void: ACCEPTED");
+  const cancelUnread = await vfs(OID, myFc, B, withCancel(cancel), byRule);
+  ok(cancelUnread.safe === false && /fee of a proven event is unknown \(absent\)/.test(cancelUnread.reason), `the seller's cancel without its fee decides: by-rule REFUSES (${cancelUnread.reason})`);
+  const badOpt = await vfs(OID, fcTx, B, makeIo([...base, grant], tip), { unreadFee: "byrule" as never });
+  ok(badOpt.safe === false && /invalid unreadFee/.test(badOpt.reason), `an unreadFee other than the two is REFUSED, not thrown (${badOpt.reason})`);
 }
 
 // ── 9. replayLiveHold surfaces the grant/hold outcome directly (unit) ──
@@ -652,6 +715,20 @@ ok(mutCap.safe === true, `MUTATION[cap guard removed]: at-cap fill now PASSES (s
   // TRIPWIRE for design b': over the window's paid the same payment delivers 0, so the fill check refuses an honest buy
   const vRef = await verifyFillSpv(d.offerId, d.fcBuy, BUYER, d.windowIo, { myLiveHoldsAtGrant: 0, pay: "1000000" });
   ok(vRef.safe === false && /deliver 0 units/.test(vRef.reason), `tripwire (known limit): the window replay refuses the honest buy (${vRef.reason})`);
+  // so that 1,000,000 fill of the buyer's is real on chain and refused by the window replay: while it is shallower than
+  // the claim depth the buyer's next payment waits, as for any fill of the buyer's (the depth gate does not take the
+  // replay's word for which of the buyer's attests are fills)
+  {
+    const mine = AE(id("6e"), d.fcBuy, BUYER, d.tip - 1, pay(1_000_000n));
+    const windowed = [...d.all.filter((e) => (e.kind === "propose" ? e.proposer : e.attester) !== C), mine];
+    const codeIn = (evs: ChainEvent[]) => resolve(evs, d.tip).events.find((e) => e.id === id("6e"))?.code;
+    ok(codeIn([...d.all, mine]) === "FILL_PARTIAL" && codeIn(windowed) === "FILL_ZERO_DELIVERY", "sanity: the chain applies the buyer's fill and the window replay refuses it");
+    const next = { myLiveHoldsAtGrant: 0, pay: "13000000" };
+    const vShallow = await verifyFillSpv(d.offerId, d.fcBuy, BUYER, makeIo(windowed, d.tip), next);
+    ok(vShallow.safe === false && /fill-basis/.test(vShallow.reason), `the buyer's own shallow fill, refused by the window replay, holds the next payment (${vShallow.reason})`);
+    const vDeep = await verifyFillSpv(d.offerId, d.fcBuy, BUYER, makeIo(windowed, d.tip + 1), next);
+    ok(vDeep.safe === true, `and releases it at the claim depth (${vDeep.reason})`);
+  }
 
   // (c), the tail leg, on the first chain's paid with a min of 20,000,000: the 12,000,000 tail is deliverable over
   // the served state and below min over a window that lacks C's fill

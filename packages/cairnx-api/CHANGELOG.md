@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.11 (unreleased)
+
+- Peers on `@inversealtruism/cairnx-core` 0.2.21 exactly, and `CAIRNX_API_VERSION` is 1.0.11. No change to the
+  routes, the rows, the envelope or the error codes.
+
 ## 1.0.10 (unreleased)
 
 - Peers on `@inversealtruism/cairnx-core` 0.2.20 exactly, and `CAIRNX_API_VERSION` is 1.0.10. No change to the

@@ -86,14 +86,18 @@ assert.throws(() => verdict("25000000", "attest", 100, NaN), /pqHeight/, "feeVer
 const names = ["fillEndorsement", "offerFillTooLate", "FCLAIM_MAX_HOLD_SPAN", "eventOfTx", "blockMembers", "blockEvents", "CAIRNX_EVENT_RULE", "applyOrder", "eventId",
   "stateHash", "eventsHashStep", "eventsHash", "EVENTS_HASH_START", "FINAL_DEPTH", "REASON_CODES", "REASON_CODE_OUTCOME", "CAP_CODES", "ReasonCode", "AppliedCode",
   "RefusalCode", "RecordCode", "explainRecord", "RecordError", "resolveNameIn", "nameView", "ResolvedName", "NameView", "NameViewState",
-  "CAIRNX_CORE_VERSION", "GATE_HEIGHTS", "GateName", "feeOfTx", "feeFromSources", "isFee", "feeVerdict"];
+  "CAIRNX_CORE_VERSION", "GATE_HEIGHTS", "GateName", "feeOfTx", "feeFromSources", "isFee", "feeVerdict", "feesThatDecide", "readDecidingFees"];
 for (const name of names) assert.ok(new RegExp(`\\b${name}\\b`).test(dts), `dist/index.d.ts must export ${name}`);
+
+// §42, a reader that has not read a fee: the wallet's and the site's fill checks read the fees that decide with these.
+for (const name of ["feesThatDecide", "readDecidingFees"] as const) assert.equal(typeof root[name], "function", `${name} is a root export`);
+assert.ok(/unreadFee\?: "undecided" \| "by-rule"/.test(dts), "dist/index.d.ts carries ResolveOptions.unreadFee");
 
 // The replay's private store and its check mode stay internal: resolve() is the root export's only resolver.
 assert.ok(/declare function resolve\b/.test(dts), "the declaration pattern finds resolve");
-for (const name of ["replay", "createStore", "createContext"]) {
+for (const name of ["replay", "replayUnread", "createStore", "createContext"]) {
   assert.ok(!(name in root), `${name} is not a root export`);
   assert.ok(!new RegExp(`declare (function|const) ${name}\\b`).test(dts), `dist/index.d.ts declares no ${name}`);
 }
 
-console.log(`cairnx-core export surface: ${10 + 4 + 2 + 5 + 2 + 2 + 3 + 1 + answers.length + refused.length + 1 + names.length + 7} passed (CONF_TOKEN_FILL, fillEndorsement, offerFillTooLate, FCLAIM_MAX_HOLD_SPAN, the §33 rule's four names and its applyOrder and eventId, the §34 hashes' four, the §40 codes' nine, the §35.4 forward resolution's five, the version and the gate table, the §42 fee's three, feeVerdict and its ${answers.length} answers and ${refused.length + 1} refused heights from dist/index.js, all pinned in dist .d.ts; replay, createStore and createContext absent)`);
+console.log(`cairnx-core export surface: ${10 + 4 + 2 + 5 + 2 + 2 + 3 + 1 + answers.length + refused.length + 1 + names.length + 3 + 9} passed (CONF_TOKEN_FILL, fillEndorsement, offerFillTooLate, FCLAIM_MAX_HOLD_SPAN, the §33 rule's four names and its applyOrder and eventId, the §34 hashes' four, the §40 codes' nine, the §35.4 forward resolution's five, the version and the gate table, the §42 fee's three, feeVerdict and its ${answers.length} answers and ${refused.length + 1} refused heights from dist/index.js, feesThatDecide, readDecidingFees and the unreadFee option, all pinned in dist .d.ts; replay, replayUnread, createStore and createContext absent)`);

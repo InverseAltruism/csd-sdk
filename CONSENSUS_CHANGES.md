@@ -59,6 +59,31 @@ change adds a feature the audit fuel does not exercise, extend the fuel first (s
 
 ## History
 
+## cairnx-core 0.2.21, with cairnx-api 1.0.11 and cairnx-replica 0.2.13 on the new pin (2026-12-13, Plan 94 wave 13; unreleased; consensus-surface files edited, no state change; a client check relaxed for other addresses' records) - a reader may leave unread the fee of a record its rules refuse
+
+- CONVENTION §42 gains "A reader that has not read a fee". The rule is unchanged: a record under the minimum is void at
+  every height, and from H an event without a fee is not decided. `resolve()` takes `unreadFee`: `"undecided"`, the
+  default, is resolve() as before; `"by-rule"` folds an event at or above H without a fee under its record's other
+  rules as if it paid its kind's minimum, goes on where they refuse it, and throws `FeeUnknownError` (`"absent"`) where
+  they apply it. Its state, `recaptures` and `fclaims` are those of the replay with every fee read, because a record
+  its rules refuse writes nothing a later rule reads; the one refusal that writes before it refuses, NAME_NOT_LAPSED
+  (no stream reaches it), counts as applied. `test/unreadfee.test.ts` checks that rule for every refusal code a stream
+  reaches (85 of the 88; the other three are unreachable, `test/support/unreachable-codes.ts`): over the corpus with
+  its fees and every vector stream, each refused record void gives the same state, `recaptures` and `fclaims`, and the
+  by-rule replay with its fee unread returns them. A handler that writes before a refusal fails it.
+- New exports `feesThatDecide` and `readDecidingFees`; `newReplayContext` refuses the option. The log of a by-rule
+  replay can differ from the every-fee log (a rule's refusal where that log writes FEE_BELOW_MINIMUM), so a resolver or
+  replica that serves the log reads every fee; none of them takes the option.
+- With the option omitted no answer changes: the corpus with every fee read from H, and without fees with H null and
+  with H above its tip, gives resolve()'s result with and without the option, log included. No vector, replay hash or
+  Python reference rule moves.
+- Not consensus: `verifyFillSpv`'s depth gate on earlier fills counts the buyer's own lane attests only. After the
+  buyer's buried grant only the holder of the live hold fills (`attest.ts` `openFillReject`, CLAIM_HOLD_LIVE in
+  `applyFclaim`), so another address's attest there is refused on every chain that holds the grant; such an attest
+  shallower than the claim depth no longer holds every buy of the offer back. The buyer's own attests stay gated,
+  applied in the window replay or not (the replay can miss a real fill of the buyer's when an older fill lies below its
+  window).
+
 ## csd-codec 0.1.24, with csd-crypto 0.1.27, csd-client 0.1.28, csd-tx 0.1.32, csd-light 0.1.35, csd-siwc 0.1.28, csd-slh 0.1.3, cairnx-core 0.2.20, cairnx-api 1.0.10 and cairnx-replica 0.2.12 on the new pins (2026-12-13, Plan 94 gate 22; unreleased; no byte, txid, sighash or replay below H changes) - H 168,000 and K 165,000 named
 
 The node's release names the fork height H at 168,000 and K, the height key records count from, at 165,000.
@@ -163,7 +188,7 @@ Gate file: [`docs/gates/v2.10.md`](docs/gates/v2.10.md).
 
 - CONVENTION §42: a `cairnx:v1` record whose transaction paid under 25,000,000 base units (a Propose,
   `CONVENTION_MIN_FEE_PROPOSE`) or 5,000,000 (an Attest, `CONVENTION_MIN_FEE_ATTEST`) is void, at every height, with no
-  activation height. The fold compares at `packages/cairnx/src/resolve.ts:88`, `BigInt(fee) < (kind === "propose"`;
+  activation height. The fold compares at `packages/cairnx/src/resolve.ts:101`, `BigInt(fee) < (kind === "propose"`;
   a void record writes FEE_BELOW_MINIMUM in the applied log and nothing else.
 - The event gains `fee` (§33.4), the transaction's fee as a decimal string, bound by the reader. resolve() decides
   nothing on an event whose fee it cannot take (a `fee` that is not a decimal u64, or no `fee` at or above H): it throws
