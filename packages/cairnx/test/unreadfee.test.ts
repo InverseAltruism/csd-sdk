@@ -129,6 +129,15 @@ ok("an applied entry decides, a refusal that writes nothing does not",
     key(resolve(corpus.events, corpus.tipHeight, { pqHeight: corpus.tipHeight + 1, ...BY_RULE })) === key(resolve(corpus.events, corpus.tipHeight, { pqHeight: corpus.tipHeight + 1 })));
   ok("the corpus without fees, H at its first event: by-rule names the first record that applies",
     (() => { const r = outcome(() => resolve(corpus.events, corpus.tipHeight, { pqHeight: H, ...BY_RULE })); return r instanceof FeeUnknownError && r.id === feesThatDecide(corpus.events, corpus.tipHeight, { pqHeight: H })[0]; })());
+  // A height outside the chain's domain leaves applyOrder inconsistent, so a second sort may move events: the option
+  // folds in the one order the default sorts to.
+  const d = deploy({ ticker: "AAA", decimals: 0, supply: "1000", mint: "issuer" });
+  const nan = ([id, who, height, pos]: [string, string, number, number]): ChainEvent => ({ kind: "propose", id: "0x" + id.padStart(64, "0"),
+    proposer: "0x" + who.repeat(20), uri: d.uri, payloadHash: d.payloadHash, expiresEpoch: 9_999, height, pos, paidTo: { [TREASURY_ADDR]: "100000000" } });
+  const odd = ([["aa03b6", "01", NaN, 1], ["bdf62d", "02", 50_002, 2], ["4b1c26", "03", NaN, 2], ["37266c", "04", 50_001, 2], ["e0f384", "05", 50_000, 2]] as const)
+    .map((e) => nan([...e]));
+  ok("deploys at a NaN height, H null: by-rule gives resolve()'s result, log included",
+    key(outcome(() => resolve(odd, 50_010, { pqHeight: null, ...BY_RULE }))) === key(outcome(() => resolve(odd, 50_010, { pqHeight: null }))));
   const bad = outcome(() => resolve(corpusWithFees.slice(0, 3).map((e, i) => (i === 2 ? { ...e, fee: "0x10" } : unread(e))), corpus.tipHeight, { pqHeight: H, ...BY_RULE }));
   ok("a malformed fee stops the by-rule replay as before", bad instanceof FeeUnknownError && bad.reason === "malformed");
   ok("an unreadFee other than the two is refused", (() => { const r = outcome(() => resolve([], 1, { unreadFee: "by rule" as never })); return r instanceof Error && !(r instanceof FeeUnknownError) && /unreadFee/.test(r.message); })());
@@ -186,9 +195,27 @@ ok("an applied entry decides, a refusal that writes nothing does not",
     key(outcome(() => resolve([read, copy], H, { pqHeight: H, ...BY_RULE }))) === key(resolve([read, copy], H, { pqHeight: H })));
   const asked: string[][] = [];
   ok(`both copies without their fee: the id is named once (${key(feesThatDecide([copy, copy], H, { pqHeight: H }))})`, key(feesThatDecide([copy, copy], H, { pqHeight: H })) === key([copy.id]));
-  const got = await readDecidingFees([copy, copy], H, async (need) => { asked.push(need.map(idOf)); return need.map(() => "25000000"); }, { pqHeight: H });
+  const got = await readDecidingFees([copy, { ...copy }], H, async (need) => { asked.push(need.map(idOf)); return need.map(() => "25000000"); }, { pqHeight: H });
   ok(`both copies without their fee: one read of one event, and both carry it (${key(asked)})`,
     key(asked) === key([[copy.id]]) && got.every((e) => e.fee === "25000000") && key(resolve(got, H, { pqHeight: H })) === key(resolve([read, read], H, { pqHeight: H })));
+}
+
+// ── the events given later first: the ids are named, and the repeats dropped, in apply order ──
+{
+  const H = V29_HEIGHT;
+  const P = (id: string, ticker: string, height: number, fee?: string): ChainEvent => {
+    const d = deploy({ ticker, decimals: 0, supply: "1000", mint: "issuer" });
+    return { kind: "propose", id: "0x" + id.repeat(32), proposer: "0x" + "a1".repeat(20), uri: d.uri, payloadHash: d.payloadHash, expiresEpoch: 9_999,
+      height, pos: 0, paidTo: { [TREASURY_ADDR]: "100000000" }, ...(fee ? { fee } : {}) };
+  };
+  const later = P("05", "BBB", H + 1), earlier = P("04", "AAA", H);
+  const named = feesThatDecide([later, earlier], H + 1, { pqHeight: H });
+  ok(`two records that apply, given later first: feesThatDecide names them in apply order (${key(named)})`, key(named) === key([idOf(earlier), idOf(later)]));
+  const thrown = outcome(() => resolve([later, earlier], H + 1, { pqHeight: H, ...BY_RULE }));
+  ok("the same, by-rule: the error names the earlier record", thrown instanceof FeeUnknownError && thrown.id === idOf(earlier));
+  const read = P("06", "CCC", H, "25000000"), repeat = P("06", "CCC", H + 1);
+  ok("a later repeat without its fee given before the copy read: by-rule gives resolve()'s result, log included",
+    key(outcome(() => resolve([repeat, read], H + 1, { pqHeight: H, ...BY_RULE }))) === key(resolve([repeat, read], H + 1, { pqHeight: H })));
 }
 
 console.log(`unread fees (CONVENTION §42): ${pass} passed (${streams.length} streams, ${quiet} with every refused fee unread; ${refusedChecked} refused records checked as void and unread, ${decidingChecked} deciding records named)`);

@@ -11,7 +11,8 @@
   `src/codes.ts`) counts as applied. New exports `feesThatDecide(events, tipHeight, opts)`, the events whose fee
   decides, and `readDecidingFees(events, tipHeight, read, opts)`, which reads them until none is named. A repeat of an
   id that the replay drops (§32) is not taken, so an id is named once, and `readDecidingFees` asks one event per id
-  and gives its fee to every copy.
+  and gives its fee to every copy. The events are sorted once and folded in that order, so with no fee absent
+  `"by-rule"` gives the default's result on every stream, a height outside the chain's domain included.
   `newReplayContext` refuses the option; `verifyFillSpv` passes it to its replay and refuses an unreadFee that is
   neither value. With the option omitted no answer changes.
 - `test/unreadfee.test.ts` checks the rule the option rests on over the corpus with its fees and every vector stream:

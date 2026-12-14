@@ -148,7 +148,9 @@ export function replayUnread(events: readonly ChainEvent[], tipHeight: number, o
     unread.push(atMinimum);
     return atMinimum;
   });
-  const state = replay(taken, tipHeight, { ...opts, unreadFee: "undecided" });
+  const fold = createFold(opts);   // taken is in apply order already: the fold and the walk above share one order
+  for (const e of taken) fold.apply(e);
+  const state = fold.finish(tipHeight);
   const decided = new Set(state.events.filter(decidesState).map((e) => e.id));
   return { state, deciding: unread.filter((e) => decided.has(eventId(e))) };
 }
