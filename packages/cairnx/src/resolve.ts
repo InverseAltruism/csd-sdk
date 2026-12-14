@@ -127,14 +127,22 @@ export function replay(events: ChainEvent[], tipHeight: number, opts: StoreOptio
   return fold.finish(tipHeight);
 }
 
-/** The replay with each event at or above H that carries no fee taken at its kind's minimum, and those of them whose
+// Whether the fold reads the event, before its fee: neither a repeat at V29 or above of an id `seen` holds nor below
+// activation.
+const reads = (ev: ChainEvent, seen: (id: string) => boolean): boolean =>
+  !(ev.height >= V29_HEIGHT && seen(eventId(ev))) && !beforeActivation(ev.height);
+
+/** The replay with each event at or above H that the fold reads and that carries no fee taken at its kind's minimum (a
+ *  repeat the fold drops is not taken), and those of them whose
  *  log entry decides state (decidesState, src/codes.ts), in apply order. Where `deciding` is empty, `state` equals the
  *  replay with every fee read on the canonical surface, `recaptures` and `fclaims` (test/unreadfee.test.ts); its log
  *  gives such an event its rule's refusal where the replay with its fee may write FEE_BELOW_MINIMUM. */
 export function replayUnread(events: readonly ChainEvent[], tipHeight: number, opts: StoreOptions & ResolveOptions = {}): { state: CairnXState; deciding: ChainEvent[] } {
   const pqHeight = pqHeightOf(opts);
-  const unread: ChainEvent[] = [];
-  const taken = events.map((e) => {
+  const unread: ChainEvent[] = [], seen = new Set<string>();
+  const taken = [...events].sort(applyOrder).map((e) => {
+    if (!reads(e, (id) => seen.has(id))) return e;   // the fold drops it before its fee, so it decides nothing
+    if (e.height >= V29_HEIGHT) seen.add(eventId(e));
     if (feeVerdict(e.fee, e.kind, e.height, pqHeight) !== "absent") return e;
     const atMinimum = { ...e, fee: String(e.kind === "propose" ? CONVENTION_MIN_FEE_PROPOSE : CONVENTION_MIN_FEE_ATTEST) };
     unread.push(atMinimum);
@@ -142,7 +150,7 @@ export function replayUnread(events: readonly ChainEvent[], tipHeight: number, o
   });
   const state = replay(taken, tipHeight, { ...opts, unreadFee: "undecided" });
   const decided = new Set(state.events.filter(decidesState).map((e) => e.id));
-  return { state, deciding: unread.sort(applyOrder).filter((e) => decided.has(eventId(e))) };
+  return { state, deciding: unread.filter((e) => decided.has(eventId(e))) };
 }
 
 // The replay as a fold over events in apply order. apply() takes one event: the V29 drop, the flush of the previous
@@ -170,10 +178,6 @@ export function createFold(opts: StoreOptions & ResolveOptions = {}) {
   // integer. Inside that domain being due only grows with height, so the batches give the state of one batch per sweep;
   // the first height outside it ends them before any sweep reads it; from then on every sweep is the batch 0.2.8 runs.
   const inDomain = (height: unknown): void => { if (!isChainHeight(height)) store.endSplit(); };
-
-  // Whether apply() reads the event: neither a repeat at V29 or above of an id `seen` holds nor below activation.
-  const reads = (ev: ChainEvent, seen: (id: string) => boolean): boolean =>
-    !(ev.height >= V29_HEIGHT && seen(eventId(ev))) && !beforeActivation(ev.height);
 
   const apply = (ev: ChainEvent): void => {
     inDomain(ev.height);

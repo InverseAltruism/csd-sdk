@@ -9,7 +9,9 @@
   are those of the replay with every fee read; its log gives such an event its rule's refusal where that replay may
   write FEE_BELOW_MINIMUM. A refusal that writes before it refuses (NAME_NOT_LAPSED, `REFUSALS_THAT_WRITE` in
   `src/codes.ts`) counts as applied. New exports `feesThatDecide(events, tipHeight, opts)`, the events whose fee
-  decides, and `readDecidingFees(events, tipHeight, read, opts)`, which reads them until none is named.
+  decides, and `readDecidingFees(events, tipHeight, read, opts)`, which reads them until none is named. A repeat of an
+  id that the replay drops (§32) is not taken, so an id is named once, and `readDecidingFees` asks one event per id
+  and gives its fee to every copy.
   `newReplayContext` refuses the option; `verifyFillSpv` passes it to its replay and refuses an unreadFee that is
   neither value. With the option omitted no answer changes.
 - `test/unreadfee.test.ts` checks the rule the option rests on over the corpus with its fees and every vector stream:

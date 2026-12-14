@@ -260,6 +260,8 @@ const tipHolder = holdEnd - 5;
     const tip = H0 + 7;                            // priorFill depth = 2 < need; offer/fclaim depth >= need
     const v = await vfs(POID, pFc, B, makeIo([...pBase, pGrant, priorFill], tip));
     ok(v.safe === false && /fill-basis/.test(v.reason), `shallow earlier fill-basis is REFUSED (${v.reason})`);
+    const upper = await vfs(POID, pFc, "0x" + B.slice(2).toUpperCase(), makeIo([...pBase, pGrant, priorFill], tip));
+    ok(upper.safe === false && /fill-basis/.test(upper.reason), `the same with me in upper-case hex: the buyer's own shallow fill is still REFUSED (${upper.reason})`);
   }
   // once the fill-basis is buried too, the tail fill is accepted (no false refusal). tip = holdEnd - 5 sits
   // clear of the FILL_TIP_MARGIN deadline cushion (widened 2->4 in Plan 70 R2 L1), so this exercises the DEPTH

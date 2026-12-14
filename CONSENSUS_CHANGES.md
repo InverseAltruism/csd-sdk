@@ -70,7 +70,8 @@ change adds a feature the audit fuel does not exercise, extend the fuel first (s
   (no stream reaches it), counts as applied. `test/unreadfee.test.ts` checks that rule for every refusal code a stream
   reaches (85 of the 88; the other three are unreachable, `test/support/unreachable-codes.ts`): over the corpus with
   its fees and every vector stream, each refused record void gives the same state, `recaptures` and `fclaims`, and the
-  by-rule replay with its fee unread returns them. A handler that writes before a refusal fails it.
+  by-rule replay with its fee unread returns them. A handler that writes before a refusal fails it where the write
+  shows in the state, `recaptures` or `fclaims` that a stream reaching the refusal ends with.
 - New exports `feesThatDecide` and `readDecidingFees`; `newReplayContext` refuses the option. The log of a by-rule
   replay can differ from the every-fee log (a rule's refusal where that log writes FEE_BELOW_MINIMUM), so a resolver or
   replica that serves the log reads every fee; none of them takes the option.

@@ -2111,12 +2111,12 @@ drops the recapture reservation, §40), and a record refused with it counts as a
 `resolve()`'s option `unreadFee: "by-rule"` (the default, `"undecided"`, is the paragraph above): an event at or above
 H without a fee is folded under its other rules as if it paid its kind's minimum; where those refuse it the replay goes
 on, and where they apply it `resolve()` throws `FeeUnknownError` (`"absent"`) naming the first such event in apply
-order. `feesThatDecide(events, tipHeight, opts)` names those events, and `readDecidingFees` reads their fees and repeats
-until none is named (a fee read under the minimum voids its record, which can make another apply). The log of such a
-replay gives an event without its fee its rule's refusal where the replay with its fee may write FEE_BELOW_MINIMUM, so a
-reader that serves the log or its codes (a resolver, a replica) reads every fee; the held replay context does not take
-the option. `test/unreadfee.test.ts` checks, for every refusal a vector reaches, that the record refused and the same
-record void give the same state.
+order; a repeat that §32 drops is not folded, so its fee is not needed. `feesThatDecide(events, tipHeight, opts)` names
+those events, and `readDecidingFees` reads their fees and repeats until none is named (a fee read under the minimum
+voids its record, which can make another apply). The log of such a replay gives an event without its fee its rule's
+refusal where the replay with its fee may write FEE_BELOW_MINIMUM, so a reader that serves the log or its codes (a
+resolver, a replica) reads every fee; the held replay context does not take the option. `test/unreadfee.test.ts` checks,
+for every refusal a vector reaches, that the record refused and the same record void give the same state.
 
 `test/vectors/cases-minfee.json` (format 1) holds the vectors, `{name, events, tipHeight, pqHeight, expect}`, with
 `expect` either `{state}`, the canonical state, or `{error}`, the reason no state is given; `conformance/minfee-crosslang.mjs`

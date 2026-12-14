@@ -5,8 +5,8 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
-  CONVENTION_MIN_FEE_ATTEST, CONVENTION_MIN_FEE_PROPOSE, FeeUnknownError, REASON_CODES, REASON_CODE_OUTCOME, TREASURY_ADDR, canonicalState,
-  deploy, feesThatDecide, newReplayContext, readDecidingFees, resolve,
+  CONVENTION_MIN_FEE_ATTEST, CONVENTION_MIN_FEE_PROPOSE, DEPLOY_FEE, FeeUnknownError, REASON_CODES, REASON_CODE_OUTCOME, SCORE_FILL, TREASURY_ADDR, V29_HEIGHT,
+  canonicalState, deploy, epochOf, fclaim, fclaimHoldEnd, feesThatDecide, mint, newReplayContext, offer, readDecidingFees, resolve,
   type AppliedEvent, type CairnXState, type ChainEvent, type ProposeEvent,
 } from "../src/index.js";
 import { REFUSALS_THAT_WRITE, decidesState } from "../src/codes.js";
@@ -45,6 +45,25 @@ streams.push({
   events: codes.records.map((r, i) => ({ kind: "propose", id: `0x${(i + 1).toString(16).padStart(64, "0")}`, proposer: "0x" + "a1".repeat(20),
     uri: r.uri, payloadHash: r.payloadHash, expiresEpoch: 9_999, height: 50_000, pos: i, paidTo: {} }) as ChainEvent),
 });
+// a partial offer under the buyer's live reservation: another address's reservation and its score-100 attests on the
+// offer, the buyer's reservation and its own, for the open-lane refusals of the partial-fill path
+const partialLane = (() => {
+  const A = "0x" + "a1".repeat(20), B = "0x" + "b2".repeat(20), C = "0x" + "c3".repeat(20), h = V29_HEIGHT;
+  const x = (n: number) => "0x" + n.toString(16).padStart(64, "0"), E = epochOf(h + 3) + 2, tip = fclaimHoldEnd(E) - 5;
+  const P = (i: number, r: { uri: string; payloadHash: string }, height: number, who: string, ee = 9_999): ChainEvent =>
+    ({ kind: "propose", id: x(i), proposer: who, uri: r.uri, payloadHash: r.payloadHash, expiresEpoch: ee, height, pos: 0, paidTo: i === 1 ? { [TREASURY_ADDR]: String(DEPLOY_FEE) } : {} });
+  const fill = (i: number, target: number, height: number): ChainEvent =>
+    ({ kind: "attest", txid: x(i), proposalId: x(target), attester: C, score: SCORE_FILL, confidence: 0, height, pos: 0, paidTo: { [A]: "500000000", [TREASURY_ADDR]: "7500000" } });
+  const events = [P(1, deploy({ ticker: "AAA", decimals: 0, supply: "1000", mint: "issuer" }), h, A), P(2, mint({ ticker: "AAA", amount: "1000" }), h + 1, A),
+    P(3, offer({ give: { ticker: "AAA", amount: "10" }, want: { value: "500000000", payto: A }, min: "100000000" }), h + 2, A),
+    P(4, fclaim({ offer: x(3) }), h + 3, B, E), P(5, fclaim({ offer: x(3) }), tip - 2, C, epochOf(tip - 2) + 1),
+    fill(6, 3, tip - 1), fill(7, 4, tip), fill(8, 5, tip - 1)];
+  return { name: "partial offer under a live reservation", events, tipHeight: tip };
+})();
+ok("sanity: on the partial offer the rules refuse the other address's reservation and each of its attests",
+  resolve(partialLane.events, partialLane.tipHeight, { pqHeight: null }).events.slice(-4).map((e) => e.code).join()
+    === "CLAIM_HOLD_LIVE,FILL_WRONG_TARGET,FILL_FCLAIM_NOT_CURRENT,FILL_NO_LIVE_CLAIM");
+streams.push(partialLane);
 
 const reached = new Set<string>();
 let refusedChecked = 0, decidingChecked = 0, quiet = 0;
@@ -155,6 +174,21 @@ ok("an applied entry decides, a refusal that writes nothing does not",
   ok("a fee read as undefined throws FeeUnknownError absent naming the record", none instanceof FeeUnknownError && none.reason === "absent" && none.id === first.id);
   const short = await thrown(async () => []);
   ok("an answer of another length throws", short instanceof Error && /0 fees read for 1 events/.test(short.message));
+}
+
+// ── a repeat of an id at V29 or above, which the fold drops before its fee: it decides nothing and is read once ──
+{
+  const d = deploy({ ticker: "AAA", decimals: 0, supply: "1000", mint: "issuer" }), H = V29_HEIGHT;
+  const copy: ChainEvent = { kind: "propose", id: "0x" + "03".repeat(32), proposer: "0x" + "a1".repeat(20), uri: d.uri, payloadHash: d.payloadHash,
+    expiresEpoch: 9_999, height: H, pos: 0, paidTo: { [TREASURY_ADDR]: "100000000" } };
+  const read = { ...copy, fee: "25000000" };
+  ok("a repeat without its fee after the copy read: by-rule gives resolve()'s result, log included",
+    key(outcome(() => resolve([read, copy], H, { pqHeight: H, ...BY_RULE }))) === key(resolve([read, copy], H, { pqHeight: H })));
+  const asked: string[][] = [];
+  ok(`both copies without their fee: the id is named once (${key(feesThatDecide([copy, copy], H, { pqHeight: H }))})`, key(feesThatDecide([copy, copy], H, { pqHeight: H })) === key([copy.id]));
+  const got = await readDecidingFees([copy, copy], H, async (need) => { asked.push(need.map(idOf)); return need.map(() => "25000000"); }, { pqHeight: H });
+  ok(`both copies without their fee: one read of one event, and both carry it (${key(asked)})`,
+    key(asked) === key([[copy.id]]) && got.every((e) => e.fee === "25000000") && key(resolve(got, H, { pqHeight: H })) === key(resolve([read, read], H, { pqHeight: H })));
 }
 
 console.log(`unread fees (CONVENTION §42): ${pass} passed (${streams.length} streams, ${quiet} with every refused fee unread; ${refusedChecked} refused records checked as void and unread, ${decidingChecked} deciding records named)`);

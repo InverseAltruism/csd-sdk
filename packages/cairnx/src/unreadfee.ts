@@ -11,9 +11,10 @@ export function feesThatDecide(events: readonly ChainEvent[], tipHeight: number,
   return replayUnread(events, tipHeight, { pqHeight: opts.pqHeight }).deciding.map(eventId);
 }
 
-/** Asks `read` for the fees of the events feesThatDecide names (one fee per event, in the order given), attaches them and
- *  repeats until it names none; returns the events with the fees read. A throw from `read` propagates; a fee given as
- *  undefined throws FeeUnknownError, an answer of another length throws. Each round reads at least one fee, so it ends. */
+/** Asks `read` for the fees of the events feesThatDecide names (one event per id, one fee per event, in the order
+ *  given), attaches each fee to every event of its id that carries none and repeats until it names none; returns the
+ *  events with the fees read. A throw from `read` propagates; a fee given as undefined throws FeeUnknownError, an
+ *  answer of another length throws. Each round reads at least one fee, so it ends. */
 export async function readDecidingFees<E extends ChainEvent>(
   events: readonly E[], tipHeight: number, read: (need: readonly E[]) => Promise<readonly (string | undefined)[]>, opts: ResolveOptions = {},
 ): Promise<E[]> {
@@ -21,15 +22,17 @@ export async function readDecidingFees<E extends ChainEvent>(
   for (;;) {
     const ids = new Set(feesThatDecide(out, tipHeight, opts));
     if (ids.size === 0) return out;
-    const need = out.filter((e) => e.fee === undefined && ids.has(eventId(e)));
+    // one event per id: the copies of a transaction share its fee
+    const need: E[] = [], asked = new Set<string>();
+    for (const e of out) if (e.fee === undefined && ids.has(eventId(e)) && !asked.has(eventId(e))) { asked.add(eventId(e)); need.push(e); }
     const fees = await read(need);
     if (fees.length !== need.length) throw new Error(`readDecidingFees: ${fees.length} fees read for ${need.length} events`);
-    const got = new Map<E, string>();
+    const got = new Map<string, string>();
     need.forEach((e, i) => {
       const fee = fees[i];
       if (fee === undefined) throw new FeeUnknownError("absent", eventId(e), e.height);
-      got.set(e, fee);
+      got.set(eventId(e), fee);
     });
-    out = out.map((e) => (got.has(e) ? ({ ...e, fee: got.get(e) } as E) : e));
+    out = out.map((e) => (e.fee === undefined && got.has(eventId(e)) ? ({ ...e, fee: got.get(eventId(e)) } as E) : e));
   }
 }

@@ -213,8 +213,9 @@ ok("the anchor root's headers over their cap: one next() ends after its one pass
   ok("a step its request budget ended is not marked as ended by its deadline", s1.kind === "cannot" && s1.deadline !== true, JSON.stringify(s1));
 }
 {
-  // The same page over the cap with the step's deadline passed after its first pass: the step ends as SOURCE_UNAVAILABLE
-  // marked as ended by its deadline, which the loop takes as a stop without a backoff; the next step binds 29,860 alone.
+  // The same page over the cap with the step's deadline passed from the start (its first pass runs, as for any step): the
+  // step ends as SOURCE_UNAVAILABLE marked as ended by its deadline, which the loop takes as a stop without a backoff;
+  // the next step binds 29,860 alone.
   const fr = front({ answers: padded(17 * MIB, [29_860, 29_861]) }), src = hostedBlocks({ origin: ORIGIN, root: { kind: "caller", headers: callerHeaders({ answers: all, tip: cap.to }).headers }, fetch: fr.f });
   const s1 = await src.next(ctx({ deadlineAt: 0 })), s2 = await src.next(ctx({ maxRequests: 2 }));
   ok("a pass that binds nothing past the step's deadline: SOURCE_UNAVAILABLE marked as ended by its deadline, then the next step binds 29,860 alone",
