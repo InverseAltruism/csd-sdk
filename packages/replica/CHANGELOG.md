@@ -12,10 +12,10 @@
   first keeps the step's `maxRequests` and deadline, bound blocks or not; a step that binds nothing within them is
   `SOURCE_UNAVAILABLE`. A single block over the cap is still `SOURCE_MALFORMED`.
 - After a read of more than one block that fails for a reason other than a rate limit (a refused fetch, a timeout,
-  an answer not 200 without a Retry-After), `hostedBlocks` ends the step as before and its next request asks one
-  block, widening as after a page over the cap; before, it asked the same page again at every step, so a front door
-  that cannot serve a page (a 502, or a body slower than `timeoutMs`) stopped the replica below it. A 429, or an
-  answer with a Retry-After, ends the step as before and does not narrow the next request.
+  an answer not 200 other than a 429 or a 503 with a Retry-After), `hostedBlocks` ends the step as before and its
+  next request asks one block, widening as after a page over the cap; before, it asked the same page again at every
+  step, so a front door that cannot serve a page (a 502, or a body slower than `timeoutMs`) stopped the replica below
+  it. A 429, or a 503 with a Retry-After, ends the step as before and does not narrow the next request.
 - `hostedBlocks` keeps the source transactions its block reads have read, each under the txid it recomputed and
   without its signature areas, across blocks and steps (at most 65,536, above the inputs one block can carry, and
   32 MiB of their encodings, the least recently used dropped first; a failed read is not kept), so a block whose

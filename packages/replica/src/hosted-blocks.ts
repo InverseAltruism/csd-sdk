@@ -39,7 +39,7 @@ export interface HostedBlocksOptions extends HttpOptions {
   readonly root: { readonly kind: "anchor"; readonly anchor: Cursor; readonly window?: number } | { readonly kind: "caller"; readonly headers: VerifiedHeaders };
 }
 const PAGE = 64;
-// A refusal that asks a wait (a 429, or an answer with a Retry-After): the size of what was asked is not its cause.
+// A refusal that asks a wait (a 429, or a 503 with a Retry-After): the size of what was asked is not its cause.
 const limited = (e: unknown) => e instanceof SourceError && (e.code === "SOURCE_RATE_LIMITED" || e.retryAfterMs !== null);
 
 // A page answer: 1 to `count` blocks ascending from `from`, fewer from a server that pages by bytes.

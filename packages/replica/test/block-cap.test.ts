@@ -155,6 +155,14 @@ for (const [what, answer] of [["429 with a Retry-After", () => json('{"ok":false
     s1.kind === "cannot" && s1.retryAfterMs === 60_000 && s2.kind === "blocks" && s2.cursor.height === 29_887 && asks(fr.log).join() === "29824/64,29824/64", JSON.stringify([s1, asks(fr.log)]));
 }
 {
+  // A 429 is a rate limit with or without a Retry-After: the next step asks the whole page again.
+  const once = { done: false }, fr = front({ answers: all, fail: (path) => (path === "/api/blocks/29824/64" && !once.done ? (once.done = true, json('{"ok":false}', 429)) : null) });
+  const src = hostedBlocks({ origin: ORIGIN, root: { kind: "caller", headers: callerHeaders({ answers: all, tip: cap.to }).headers }, fetch: fr.f });
+  const s1 = await src.next(ctx({})), s2 = await src.next(ctx({}));
+  ok("a 429 without a Retry-After on a page: the step is a rate limit, and the next step asks the whole page again",
+    s1.kind === "cannot" && s1.code === "SOURCE_RATE_LIMITED" && s1.retryAfterMs === null && s2.kind === "blocks" && s2.cursor.height === 29_887 && asks(fr.log).join() === "29824/64,29824/64", JSON.stringify([s1, asks(fr.log)]));
+}
+{
   // The honest door, the loop over it: every page is asked once, each the route's aligned 64 or ending at the tip.
   const d = driveHosted({ answers: all }, { kind: "caller", headers: callerHeaders({ answers: all, tip: cap.to }).headers }), st = await d.run(), got = asks(d.fr.log);
   ok("a door that answers every page is asked whole pages, each once", st.cursor?.height === cap.to && hashesOk(d.loop) && new Set(got).size === got.length &&
