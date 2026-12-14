@@ -69,9 +69,12 @@ async function sourceTx(c: CsdClient, id: string, served: unknown): Promise<Tx> 
 /** Source transactions kept across block reads, each one that sourceTx returned under its id, held without its
  *  signature areas (csd-codec strippedTx): recordAuthor and feeFromSources read only a source's outputs and its txid,
  *  which strippedTx keeps. At most `count` of them and `bytes` of their encodings, the least recently used dropped
- *  first. A failed read is not kept. */
+ *  first. A failed read is not kept. KEPT_SOURCES is above the inputs one block can carry (each takes 44 bytes outside
+ *  its signature area, of at most 2 MiB a block: under 47,700), so the byte bound is the one that can drop a source
+ *  the block being bound still needs: a block whose sources pass KEPT_SOURCE_BYTES reads some of them again at each
+ *  bind. */
 export interface KeptSources { get(id: string): Tx | undefined; add(id: string, tx: Tx): void; readonly size: number; readonly bytes: number }
-export const KEPT_SOURCES = 4_096, KEPT_SOURCE_BYTES = 32 * 1024 * 1024;
+export const KEPT_SOURCES = 65_536, KEPT_SOURCE_BYTES = 32 * 1024 * 1024;
 export function keptSources(count = KEPT_SOURCES, bytes = KEPT_SOURCE_BYTES): KeptSources {
   const m = new Map<string, { tx: Tx; n: number }>();
   let held = 0;

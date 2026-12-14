@@ -156,19 +156,24 @@ the same read as one command.
   asks its first unread block alone, and each request whose full width was served, verified and bound doubles the
   next, back up to the whole page; the read past caches is never wider than the read it repeats. A server may serve
   a page short, 1 or more blocks from the start asked (a front door that pages by bytes); the next request then asks
-  as many as that answer served, from the first block not read. A single block over the cap is `SOURCE_MALFORMED`
+  as many as that answer served, from the first block not read. A read of more than one block that fails for a
+  reason other than a rate limit (a refused fetch, a timeout, an answer not 200 without a Retry-After) ends the step,
+  and the next request asks one block and widens the same way; a 429, or an answer with a Retry-After, ends the step
+  as below and does not narrow the next request. A single block over the cap is `SOURCE_MALFORMED`
   (`test/block-cap.test.ts`). The route does not yet carry `spent_tx`, so each member's source transaction is one
   `/api/rpc/tx/:id` read, and from H one more for each other transaction its inputs spend. The source keeps the
   source transactions it has read, each under the txid it recomputed and without its signature areas, which the txid
-  does not cover and neither the author nor the fee reads (at most 4,096 of them and 32 MiB of their encodings, the
-  least recently used dropped first; a failed read is not kept), so a block or a step that ends on a refusal reads
-  only the rest the next time (`test/kept-sources.test.ts`). No pace is set by default: a 429 ends the step, before
-  the block it met when blocks were bound, and the loop waits per its Retry-After once a step meets it with no block
-  bound.
+  does not cover and neither the author nor the fee reads (at most 65,536 of them, above the inputs one block can
+  carry, and 32 MiB of their encodings, the least recently used dropped first; a failed read is not kept), so a block
+  or a step that ends on a refusal reads only the rest the next time, as long as the block's distinct sources stay
+  under 32 MiB of encodings; past that it reads some of them again at each bind (`test/kept-sources.test.ts`). No
+  pace is set by default: a 429 ends the step, before the block it met when blocks were bound, and the loop waits
+  per its Retry-After once a step meets it with no block bound.
 
   What the hosted route must keep for this source: it ignores unknown query parameters, and any cache in front of
   it keys on the whole URL, query included, so the fresh re-read reaches the origin. Neither is checked by the
-  source.
+  source. It serves one block (`/api/blocks/<h>/1`) whenever it holds that block: after a page it fails without
+  asking a wait, or one over the cap, the source's next request asks one block.
 
   What a store must keep: under an anchor root, the source's header window, so that a source started over a filled
   store (a server restarted, an extension's worker woken) does not walk the headers from the anchor again. Each commit

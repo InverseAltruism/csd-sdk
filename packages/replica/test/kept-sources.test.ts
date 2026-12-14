@@ -1,11 +1,11 @@
 // The source transactions a hosted source keeps across its block reads (block-read.ts keptSources): one store per
 // hostedBlocks, bounded by count and bytes, holding only what a read verified under its txid. From H a record's fee
-// reads the source of every input; a block with more distinct sources than one rate window serves binds over two
-// windows, each source read once, and a kept source gives the fee a fresh read gives.
+// reads the source of every input; a block with more distinct sources than one rate window serves binds over as many
+// windows as it needs, each source read once, and a kept source gives the fee a fresh read gives.
 import { CAIRNX_EVENT_RULE, type EventsSoFar } from "@inversealtruism/cairnx-core";
-import { SCRIPTSIG_NEW_TAG, SLH_SIG_BYTES, txid } from "@inversealtruism/csd-codec";
+import { MAX_BLOCK_BYTES, MAX_BLOCK_BYTES_WITHOUT_SIGNATURES_PQ, SCRIPTSIG_NEW_TAG, SLH_SIG_BYTES, serialize, strippedTx, txid } from "@inversealtruism/csd-codec";
 import { rpcTxToTx, type RpcTxJson } from "@inversealtruism/csd-client";
-import { bindServed, headerOf, keptSources, memberPick } from "../src/block-read.js";
+import { bindServed, headerOf, KEPT_SOURCES, keptSources, memberPick } from "../src/block-read.js";
 import { httpSessions } from "../src/http.js";
 import { hostedBlocks } from "../src/browser.js";
 import { SourceError } from "../src/index.js";
@@ -39,6 +39,10 @@ console.log("the store's bounds:");
   held.add(sourceOf(9).id, big);
   ok("a transaction larger than the byte bound is not kept, and what the store holds stays", small.size === 0 && small.bytes === 0 &&
     held.size === 1 && held.get(sourceOf(0).id) !== undefined, `${held.size}`);
+  // An input's bytes outside its signature area; a block holds at most the larger of the two bounds of them.
+  const bare = strippedTx(asTx(0)), input = serialize(bare).length - serialize({ ...bare, inputs: [] }).length;
+  const most = Math.floor(Math.max(MAX_BLOCK_BYTES, MAX_BLOCK_BYTES_WITHOUT_SIGNATURES_PQ) / input);
+  ok(`the count bound is above the inputs one block can carry (${KEPT_SOURCES} above ${most}, ${input} bytes an input)`, input === 44 && KEPT_SOURCES > most);
 }
 
 // The block at EV made valid at H, its member 2 spending one more coin for each source of `extra`, with input 0 in the
@@ -93,6 +97,14 @@ console.log("from H, a block whose records spend more distinct coins than one wi
     JSON.stringify([...second.b.authors]) === JSON.stringify([...fresh.b.authors]) && second.b.fees.get(x.member) !== undefined);
   const k = keptSources(), forged = await bind(x.answers, front({ answers: { ...x.answers, [`/tx/${sourceOf(7).id}`]: JSON.stringify({ ok: true, tx: sourceOf(7, 2_000).json }) }, tip: EV }).f, k);
   ok("a source served under another txid is refused and not kept: AUTHOR_UNBOUND", forged.e instanceof SourceError && forged.e.code === "AUTHOR_UNBOUND" && k.get(sourceOf(7).id) === undefined);
+  // More distinct sources than 4,096: a store of 4,096 dropped, at every window, sources the same walk read again
+  // later, and the block was not bound in six windows.
+  const y = withSources(4_600 - d0), ly = limited(y.answers), ky = keptSources();
+  let got = await bind(y.answers, ly.fr.f, ky);
+  while (got.b === null && ly.w.windows < 6) { ly.next(); got = await bind(y.answers, ly.fr.f, ky); }
+  const yreads = [...ly.served.values()];
+  ok(`4,600 distinct sources bind in the fourth window, each read once (${yreads.reduce((a, b) => a + b, 0)} reads)`,
+    got.b !== null && ly.w.windows === 4 && ly.served.size === 4_600 && yreads.every((n) => n === 1), `${String(got.e)} window ${ly.w.windows}`);
 }
 
 console.log("a source whose signature areas are not text (the txid does not cover them):");

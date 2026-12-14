@@ -8,8 +8,10 @@
 // twice; with fewer a page is read once per step that needs it. Every /api/blocks answer, a page or one block, is read
 // under csd-client's DEFAULT_MAX_RESPONSE_BYTES, the cap of whole node blocks. A server that pages by bytes may serve
 // fewer blocks than asked, from the start asked: the next request asks as many as that answer served, and one block
-// after a page over the cap, which is not read again (an aligned page not asked whole again); each request whose full
-// width was served, verified and bound doubles the next, back up to the whole page. Each page's headers go to the root, then each block is bound and its events made as
+// after a page over the cap, which is not read again (an aligned page not asked whole again), and after any other
+// failed read of more than one block but a rate limit (a refused fetch, a timeout, an answer not 200 that asks no
+// wait), which ends the step as any failed read does; each request whose full width was served, verified and bound
+// doubles the next, back up to the whole page. Each page's headers go to the root, then each block is bound and its events made as
 // block-read.ts does it, with the source transactions this source has read kept across steps (keptSources). A page
 // the root or the binding refuses is read once more past caches (http.ts) from the first block not bound, since an
 // edge may hold a page marked immutable that a deeper reorg replaced; only that second answer is refused. A failure
@@ -37,6 +39,8 @@ export interface HostedBlocksOptions extends HttpOptions {
   readonly root: { readonly kind: "anchor"; readonly anchor: Cursor; readonly window?: number } | { readonly kind: "caller"; readonly headers: VerifiedHeaders };
 }
 const PAGE = 64;
+// A refusal that asks a wait (a 429, or an answer with a Retry-After): the size of what was asked is not its cause.
+const limited = (e: unknown) => e instanceof SourceError && (e.code === "SOURCE_RATE_LIMITED" || e.retryAfterMs !== null);
 
 // A page answer: 1 to `count` blocks ascending from `from`, fewer from a server that pages by bytes.
 function pageOf(from: number, count: number) {
@@ -53,8 +57,9 @@ export function hostedBlocks(o: HostedBlocksOptions): BlocksSource {
   const root: Root = o.root.kind === "anchor" ? anchorRoot(o.root.anchor, depth) : callerRoot(o.root.headers);
   const basis = checkBasis({ kind: "blocks", root: root.root, bodies: origin }) as BlocksBasis, kept = keptSources();
   // How many blocks the next page asks: PAGE, what the last answer served when it was short, 1 after a page over the
-  // block cap; twice as many once an answer of `width` blocks is verified and bound, up to PAGE. `capped` holds the
-  // aligned pages whose whole answer was over the cap: none is asked whole again.
+  // block cap or another failed read of a page but a rate limit; twice as many once an answer of `width` blocks is
+  // verified and bound, up to PAGE. `capped` holds the aligned pages whose whole answer was over the cap: none is
+  // asked whole again.
   let width = PAGE;
   const capped = new Set<number>();
 
@@ -85,9 +90,9 @@ export function hostedBlocks(o: HostedBlocksOptions): BlocksSource {
         // wider than the first.
         const a = p - (p % PAGE), whole = width === PAGE && !capped.has(a) && a + PAGE - 1 <= server.height, end = Math.min(a + PAGE - 1, to);
         const lo = whole ? a : p, n = whole ? PAGE : Math.min(width, end - p + 1);
-        let over = false;
+        let over = false, unread = false;
         try {
-          const answer = await s.json(`/api/blocks/${lo}/${n}`, fresh, DEFAULT_MAX_RESPONSE_BYTES).catch((e: unknown) => { over = e instanceof OverCap; throw e; });
+          const answer = await s.json(`/api/blocks/${lo}/${n}`, fresh, DEFAULT_MAX_RESPONSE_BYTES).catch((e: unknown) => { unread = true; over = e instanceof OverCap; throw e; });
           const page = pageOf(lo, n)(answer), rows = page.filter((r) => r.height >= p && r.height <= end);
           // A short answer sets the next width at once, so an answer that ends below p is followed by one from p.
           if (page.length < n) width = page.length;
@@ -117,6 +122,7 @@ export function hostedBlocks(o: HostedBlocksOptions): BlocksSource {
             break;
           }
           if (!fresh && servedWrong(e)) continue;
+          if (unread && n > 1 && !limited(e)) width = 1;
           if (blocks.length === 0) throw e;
           stop = true;
           break;

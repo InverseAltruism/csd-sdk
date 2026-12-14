@@ -11,10 +11,18 @@
   the same pages as before; a read past caches is never wider than the read it repeats. Every page after a step's
   first keeps the step's `maxRequests` and deadline, bound blocks or not; a step that binds nothing within them is
   `SOURCE_UNAVAILABLE`. A single block over the cap is still `SOURCE_MALFORMED`.
+- After a read of more than one block that fails for a reason other than a rate limit (a refused fetch, a timeout,
+  an answer not 200 without a Retry-After), `hostedBlocks` ends the step as before and its next request asks one
+  block, widening as after a page over the cap; before, it asked the same page again at every step, so a front door
+  that cannot serve a page (a 502, or a body slower than `timeoutMs`) stopped the replica below it. A 429, or an
+  answer with a Retry-After, ends the step as before and does not narrow the next request.
 - `hostedBlocks` keeps the source transactions its block reads have read, each under the txid it recomputed and
-  without its signature areas, across blocks and steps (at most 4,096 and 32 MiB of their encodings, the least
-  recently used dropped first; a failed read is not kept), so a block whose sources span more than one rate window
-  binds over two windows, each source read once. `nodeBlocks` and `readBound` read as before.
+  without its signature areas, across blocks and steps (at most 65,536, above the inputs one block can carry, and
+  32 MiB of their encodings, the least recently used dropped first; a failed read is not kept), so a block whose
+  sources span more than one rate window binds over as many windows as it needs, each source read once (4,600
+  sources against 1,500 reads a window: four windows). A block whose distinct sources pass 32 MiB of encodings still
+  reads some of them again at each bind. `nodeBlocks` and `readBound` read as before.
+- A test pins that a `hostedBlocks` step which has bound a page ends at its deadline and returns that page.
 
 ## 0.2.11
 
