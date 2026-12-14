@@ -1,8 +1,8 @@
 // One capacity for whole node blocks: csd-client's DEFAULT_MAX_RESPONSE_BYTES, read by its readCappedText. A block
 // answer larger than 16 MiB and within that cap passes a direct csd-client read, the open server's relay and
 // hostedBlocks' reads of our front door (one block and a page) alike; one over the cap is refused by each. A page over
-// the cap, or one a front door cuts by bytes, makes hostedBlocks ask smaller pages. Our API's other answers keep their
-// own cap (http.ts MAX_BYTES).
+// the cap, one a front door cuts by bytes, and one it fails for a reason other than a rate limit make hostedBlocks ask
+// smaller pages. Our API's other answers keep their own cap (http.ts MAX_BYTES).
 import { CAIRNX_EVENT_RULE } from "@inversealtruism/cairnx-core";
 import { headerHash } from "@inversealtruism/csd-codec";
 import { CsdClient, DEFAULT_MAX_RESPONSE_BYTES, rpcHeaderToHeader } from "@inversealtruism/csd-client";
@@ -108,6 +108,74 @@ const moreBlocks = await (async () => {
   catch (e) { return e instanceof SourceError ? `${e.code} ${e.message}` : String(e); }
 })();
 ok("an answer of more blocks than asked is SOURCE_MALFORMED", /^SOURCE_MALFORMED .*not 1 to 1 blocks/.test(moreBlocks), moreBlocks);
+
+// A front door that fails a page of more than one block holding PAD (a 502, as a route answers a page it cannot join,
+// or a body slower than the request's timeout) and serves every single block.
+const holdsPad = (path: string) => {
+  const m = /^\/api\/blocks\/([0-9]+)\/([0-9]+)$/.exec(path), from = Number(m?.[1]), n = Number(m?.[2]);
+  return m !== null && n > 1 && from <= PAD && PAD < from + n;
+};
+const asks = (log: { path: string }[]) => log.filter((l) => l.path.startsWith("/api/blocks/")).map((l) => l.path.slice("/api/blocks/".length));
+{
+  const d = driveHosted({ answers: all, fail: (path) => (holdsPad(path) ? json('{"ok":false,"error":"blocks unavailable"}', 502) : null) },
+    { kind: "caller", headers: callerHeaders({ answers: all, tip: cap.to }).headers });
+  let st = await d.run();
+  for (let i = 0; i < 8 && st.cursor?.height !== cap.to; i++) st = await d.run();
+  const got = asks(d.fr.log), at = got.indexOf(`${PAGE0}/64`);
+  ok("a page of more than one block answered 502: the next request asks its first block alone, and the reader reaches the tip with the pinned hashes",
+    st.cursor?.height === cap.to && st.lastError === null && hashesOk(d.loop) && d.bad.length === 0 && at >= 0 &&
+    got.filter((x) => x === `${PAGE0}/64`).length === 1 && got[at + 1] === `${PAGE0}/1`, JSON.stringify({ at: st.cursor?.height, err: st.lastError, asked: got.slice(at, at + 6) }));
+}
+{
+  // The body of a page holding PAD drips 1 KiB every 20 ms and never ends; the request's timeout ends its read, as fetch
+  // ends a body read with it.
+  const fr = front({ answers: all }), slow: typeof fetch = async (input, init) => {
+    if (!holdsPad(new URL(String(input)).pathname)) return fr.f(input, init);
+    fr.log.push({ path: new URL(String(input)).pathname, fresh: false, init });
+    const signal = init!.signal!;
+    return new Response(new ReadableStream({ start(c) {
+      const drip = setInterval(() => c.enqueue(new Uint8Array(1024).fill(32)), 20);
+      signal.addEventListener("abort", () => { clearInterval(drip); c.error(signal.reason); }, { once: true });
+    } }), { status: 200 });
+  };
+  const src = hostedBlocks({ origin: ORIGIN, root: { kind: "caller", headers: callerHeaders({ answers: all, tip: cap.to }).headers }, fetch: slow, timeoutMs: 200 });
+  const ctxAt = (h: number) => ctx({}, { cursor: { height: h, hash: blockAt(all, h).hash } });
+  const s1 = await src.next(ctxAt(PAD - 1)), s2 = await src.next(ctxAt(PAD - 1)), got = asks(fr.log);
+  ok("a page whose body is slower than the timeout: that step fails, and the next one asks one block and binds from it",
+    s1.kind === "cannot" && s1.code === "SOURCE_UNAVAILABLE" && /timeout/i.test(s1.reason) && s2.kind === "blocks" && s2.blocks[0]?.height === PAD &&
+    got[0] === `${PAGE0}/64` && got[1] === `${PAD}/1`, JSON.stringify({ s1, s2: s2.kind, got }));
+}
+for (const [what, answer] of [["429 with a Retry-After", () => json('{"ok":false}', 429, { "retry-after": "60" })],
+  ["503 with a Retry-After", () => json('{"ok":false}', 503, { "retry-after": "60" })]] as const) {
+  // A rate limit on the first page: the step asks the wait, and the next asks the same whole page.
+  const once = { done: false }, fr = front({ answers: all, fail: (path) => (path === "/api/blocks/29824/64" && !once.done ? (once.done = true, answer()) : null) });
+  const src = hostedBlocks({ origin: ORIGIN, root: { kind: "caller", headers: callerHeaders({ answers: all, tip: cap.to }).headers }, fetch: fr.f });
+  const s1 = await src.next(ctx({})), s2 = await src.next(ctx({}));
+  ok(`a ${what} on a page: the step asks its wait, and the next step asks the whole page again`,
+    s1.kind === "cannot" && s1.retryAfterMs === 60_000 && s2.kind === "blocks" && s2.cursor.height === 29_887 && asks(fr.log).join() === "29824/64,29824/64", JSON.stringify([s1, asks(fr.log)]));
+}
+{
+  // A 429 is a rate limit with or without a Retry-After: the next step asks the whole page again.
+  const once = { done: false }, fr = front({ answers: all, fail: (path) => (path === "/api/blocks/29824/64" && !once.done ? (once.done = true, json('{"ok":false}', 429)) : null) });
+  const src = hostedBlocks({ origin: ORIGIN, root: { kind: "caller", headers: callerHeaders({ answers: all, tip: cap.to }).headers }, fetch: fr.f });
+  const s1 = await src.next(ctx({})), s2 = await src.next(ctx({}));
+  ok("a 429 without a Retry-After on a page: the step is a rate limit, and the next step asks the whole page again",
+    s1.kind === "cannot" && s1.code === "SOURCE_RATE_LIMITED" && s1.retryAfterMs === null && s2.kind === "blocks" && s2.cursor.height === 29_887 && asks(fr.log).join() === "29824/64,29824/64", JSON.stringify([s1, asks(fr.log)]));
+}
+{
+  // The honest door, the loop over it: every page is asked once, each the route's aligned 64 or ending at the tip.
+  const d = driveHosted({ answers: all }, { kind: "caller", headers: callerHeaders({ answers: all, tip: cap.to }).headers }), st = await d.run(), got = asks(d.fr.log);
+  ok("a door that answers every page is asked whole pages, each once", st.cursor?.height === cap.to && hashesOk(d.loop) && new Set(got).size === got.length &&
+    got.every((x) => { const [f, n] = x.split("/").map(Number) as [number, number]; return (f % 64 === 0 && n === 64) || f + n - 1 === cap.to; }), got.join(" "));
+}
+{
+  // A step that has bound a page ends at its deadline: with maxBlocks 128 a step from 29,859 spans two pages (to 29,887,
+  // then 29,888 to 29,951); with the deadline passed it returns the first only, and its first pass runs.
+  const src = () => hostedBlocks({ origin: ORIGIN, root: { kind: "caller", headers: callerHeaders({ answers: all, tip: cap.to }).headers }, fetch: front({ answers: all }).f });
+  const late = await src().next(ctx({ maxBlocks: 128, deadlineAt: 0 })), intime = await src().next(ctx({ maxBlocks: 128 }));
+  ok("a step past its deadline returns the page it bound and reads no further", late.kind === "blocks" && late.cursor.height === 29_887, JSON.stringify(late.kind === "blocks" ? late.cursor.height : late));
+  ok("the same step within its deadline reads both pages", intime.kind === "blocks" && intime.cursor.height === 29_951, JSON.stringify(intime.kind === "blocks" ? intime.cursor.height : intime));
+}
 
 // One next() of a new hostedBlocks with a budget of 5 requests; the front door aborts the step past 40 requests, so a
 // step that does not keep its budget fails here rather than running on.
