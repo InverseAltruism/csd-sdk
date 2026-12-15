@@ -20,11 +20,14 @@
 //   11, 12. The same contest for a recapture reservation of a lapsed name (V26): the lower id's reservation is the one
 //         whose nfinalize applies, both reservers sending one.
 import { writeFileSync } from "node:fs";
-import {
+import * as core from "../packages/cairnx/dist/index.js";
+import { beforeH } from "./before-h.mjs";
+
+const {
   resolve, canonicalState, requiredFillOutputs, canonicalJson, payloadHash, deploy, mint, offer, fclaim,
   nameCommit, nameCommitRecord, nameClaim, nameFinalize, V25_HEIGHT, V28_HEIGHT, DEPLOY_FEE, SCORE_FILL, SCORE_CANCEL,
   TREASURY_ADDR, EPOCH_LEN, NAME_GRACE_EPOCHS, NAME_TERM_EPOCHS, epochOf, expiredClaimFee, nameRegFee,
-} from "../packages/cairnx/dist/index.js";
+} = beforeH(core);
 
 const A = "0x" + "a1".repeat(20), B = "0x" + "b2".repeat(20), C = "0x" + "c3".repeat(20);
 let idn = 0x2a1e0000;

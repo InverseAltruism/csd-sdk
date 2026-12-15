@@ -63,15 +63,15 @@ export const MAX_URI_BYTES = 512;
 /** Largest u128: the node clamps per-block work to u128 and saturating_adds cumulative chainwork. */
 export const MAX_U128 = (1n << 128n) - 1n;
 
-// The post-quantum rule change, dormant: the node's section of the same name. Every reader takes H and K as arguments,
-// null while unnamed; PQ_HEIGHT and KEY_RECORDS_FROM below are their one home once a node release names them.
+// The post-quantum rule change: the node's section of the same name. Every reader takes H and K as arguments (null
+// while unnamed); PQ_HEIGHT and KEY_RECORDS_FROM below are their one home, the heights the node's release names.
 
-/** H, the fork height (the node's PQ_ACTIVATION_HEIGHT), null until the release that names it. A caller takes this
- *  value over any server's when it is set. */
-export const PQ_HEIGHT: number | null = null;
-/** K, the height key records count from (the node's KEY_RECORDS_FROM_HEIGHT), null until the release that names it.
- *  Named, it is above 0, at most H and at most 2^32 - 1: a key record's transaction carries it in its locktime. */
-export const KEY_RECORDS_FROM: number | null = null;
+/** H, the fork height (the node's PQ_ACTIVATION_HEIGHT), as the node's release names it. A caller takes this value
+ *  over any server's when it is set. */
+export const PQ_HEIGHT: number | null = 168_000;
+/** K, the height key records count from (the node's KEY_RECORDS_FROM_HEIGHT), as the node's release names it. Named,
+ *  it is above 0, at most H and at most 2^32 - 1: a key record's transaction carries it in its locktime. */
+export const KEY_RECORDS_FROM: number | null = 165_000;
 
 /** SLH-DSA-SHA2-128s (FIPS 205), the one new signature: public key and signature lengths. */
 export const SLH_PUB_BYTES = 32;

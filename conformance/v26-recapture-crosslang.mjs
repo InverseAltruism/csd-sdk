@@ -10,11 +10,12 @@
 //     bypass — the lapsed record was never destroyed);
 //   • below V26 the pay-now reclaim is unchanged (non-retroactive).
 import { spawnSync } from "node:child_process";
-import * as R from "../packages/cairnx/dist/index.js";
-const { resolve: resolveAt, canonicalState, payloadHash, canonicalJson, nameCommit, nameRegFee, expiredClaimFee,
-        V26_HEIGHT, REG_COMMIT_MAX_BLOCKS, REG_FINALIZE_GRACE_BLOCKS, NAME_TERM_EPOCHS, NAME_GRACE_EPOCHS, EPOCH_LEN } = R;
+import * as core from "../packages/cairnx/dist/index.js";
+import { beforeH } from "./before-h.mjs";
 // The fixtures carry no fee: the JS side is resolved under the rules before H, as the Python reference is (pq_height None).
-const resolve = (events, tip) => resolveAt(events, tip, { pqHeight: null });
+const R = beforeH(core);
+const { resolve, canonicalState, payloadHash, canonicalJson, nameCommit, nameRegFee, expiredClaimFee,
+        V26_HEIGHT, REG_COMMIT_MAX_BLOCKS, REG_FINALIZE_GRACE_BLOCKS, NAME_TERM_EPOCHS, NAME_GRACE_EPOCHS, EPOCH_LEN } = R;
 const TREAS = R.TREASURY_ADDR;
 const A = "0x" + "a1".repeat(20), B = "0x" + "b2".repeat(20), OLD = "0x" + "0d".repeat(20);
 // V26_HEIGHT is the GATE. A name can only physically LAPSE ~1 year after the earliest V11 registration

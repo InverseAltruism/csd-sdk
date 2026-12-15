@@ -26,12 +26,15 @@
 //   csd-want-zero                   §3, §4.4: a CSD-priced offer may want "0".
 //   reservation-at-finalize-by      §28: at a tip equal to finalizeBy the reservation is gone; a finalize there applied.
 import { writeFileSync } from "node:fs";
-import {
+import * as core from "../packages/cairnx/dist/index.js";
+import { beforeH } from "./before-h.mjs";
+
+const {
   resolve, canonicalState, canonicalJson, payloadHash, requiredFillOutputs, tradeFee, nameCommit, nameRegFee,
   expiredClaimFee, deploy, mint, transfer, offer, bid, offerCancelAll, nameCommitRecord, nameClaim, nameFinalize, nameSet,
   nameProfile, nameRenew, nameXfer, epochOf, V29_HEIGHT, V11_HEIGHT, ACTIVATION_HEIGHT, DEPLOY_FEE, SCORE_FILL,
   SCORE_CANCEL, CONF_TOKEN_FILL, TREASURY_ADDR, EPOCH_LEN, NAME_TERM_EPOCHS, NAME_GRACE_EPOCHS,
-} from "../packages/cairnx/dist/index.js";
+} = beforeH(core);
 
 const A = "0x" + "a1".repeat(20), B = "0x" + "b2".repeat(20), C = "0x" + "c3".repeat(20);
 let idn = 0xc0e50000;

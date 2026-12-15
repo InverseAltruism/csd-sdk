@@ -7,9 +7,8 @@
 import { readFileSync } from "node:fs";
 import { fullGrowthStreams } from "../../../../conformance/growth-streams.mjs";
 import { parseNumbers, sweepStreams } from "../../../../conformance/sweep-streams.mjs";
-import * as R from "../../src/index.js";
-import { replay } from "../../src/resolve.js";
 import type { ChainEvent } from "../../src/index.js";
+import { R, replay } from "../before-h.js";
 
 const VEC = new URL("../vectors/", import.meta.url);
 const read = (f: string) => JSON.parse(readFileSync(new URL(f, VEC), "utf8"));

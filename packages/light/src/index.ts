@@ -139,7 +139,7 @@ export interface LightClientOptions {
    *  seeded, offered to tryReorg, or restored from a snapshot) must match, else it's rejected (optional trust
    *  anchor). A seed's top (seedTrusted, syncFromCheckpoint) is pinned only when it is also listed here. */
   checkpoints?: Record<number, string>;
-  /** H, the fork height; csd-codec PQ_HEIGHT when omitted (null until a release names it), and null keeps today's rules
+  /** H, the fork height; csd-codec PQ_HEIGHT when omitted (the H the node's release names), and null keeps today's rules
    *  at every height. From H a header's
    *  version must be HEADER_VERSION_PQ; a fresh header's time may be at most the clock plus MAX_FUTURE_DRIFT_SECS_PQ,
    *  or exactly its parent's time plus MIN_BLOCK_SPACING_SECS; and verifyTxInclusion binds a block body only if its

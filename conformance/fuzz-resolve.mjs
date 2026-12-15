@@ -16,11 +16,12 @@
 // (whole result) and by the reference (canonical state).
 import { spawnSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
-import { canonicalState, resolve as resolveAt } from "../packages/cairnx/dist/index.js";
-import * as R from "../packages/cairnx/dist/index.js";
+import * as core from "../packages/cairnx/dist/index.js";
+import { beforeH } from "./before-h.mjs";
 
 // The sequences carry no fee: the JS side is resolved under the rules before H, as the Python reference is (pq_height None).
-const resolve = (events, tip) => resolveAt(events, tip, { pqHeight: null });
+const R = beforeH(core);
+const { canonicalState, resolve } = R;
 import { MALFORMED_TYPES, denseTips, dueHeights, expiryKinds, inertEvents, malformedKinds, stringifyNumbers } from "./sweep-streams.mjs";
 let gV23Clears = 0; // count of owned-name V23 nset-clears the fuzz exercised (declared top-level to avoid TDZ)
 // REBIND B0a: v2.8 fclaim GENERATION-SIDE counters. These record what the generator INTENDED to emit; they
