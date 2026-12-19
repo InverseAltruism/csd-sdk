@@ -47,12 +47,14 @@ Verified against the node source (`compute-substrate` @ v1.x, 2026-06-10):
 - **C2.** A `Propose`/`Attest` tx's value outputs are unrestricted (only fee floors apply:
   ≥ 0.25 CSD propose, ≥ 0.05 CSD attest). One tx can pay arbitrary addresses *and* carry an app payload.
 - **C3.** `proposer` / `attester` is the owner of the coin that input 0 spends: the address in that coin's
-  `script_pubkey`. Below H (the node's fork height, csd-codec `PQ_HEIGHT`, block 168,000) the node accepts input 0
+  `script_pubkey`. Below H (the node's fork height, csd-codec `PQ_HEIGHT`, block 168 000) the node accepts input 0
   only in the old form, whose public key hashes (hash160) to that address. From H it accepts the old form only for
-  an address without a key record, and the new form with an SLH-DSA-SHA2-128s key that the address's key record
-  commits to or, for an address without a key record, that the address is derived from (hash160 of 0x01 and the
-  key). Either way, for a mined tx the author is the owner of the coin input 0 spends. The txid does not commit the
-  signature script; a reader takes the author from the spent coin (§33.5).
+  an address without a key record (a `Propose` in the domain `csd.key` whose `payload_hash` commits to its author's
+  new key: csd-codec `keyRecordCommitment`, csd-light `applyKeyRecords`), and the new form with an
+  SLH-DSA-SHA2-128s key that the address's key record commits to or, for an address without a key record, that the
+  address is derived from (hash160 of the byte 0x01 followed by the 32-byte key). Either way, for a mined tx the
+  author is the owner of the coin input 0 spends. The txid does not commit the signature script; a reader takes
+  the author from the spent coin (§33.5).
 - **C4.** `Propose.uri` is a consensus-stored string ≤ **512 bytes** (non-empty); `payload_hash`
   is a consensus-stored 32-byte value (non-zero).
 - **C5.** An `Attest` referencing proposal `P` is **consensus-rejected** once
@@ -1420,7 +1422,7 @@ again what the node checked (fee floors, `uri` length, expiry at creation).
 
 The author of an event (`proposer`, `attester`) is the owner of the output that the transaction's first input
 spends: that output's `script_pubkey`. The transaction id does not commit the signature script, so a copy of a
-mined transaction can carry another signature area and still match its merkle root. The rule therefore takes the
+mined transaction can carry another one and still match its merkle root. The rule therefore takes the
 author as an input the reader binds, from three things: the source transaction, the transaction that created that
 output, whose id the reader recomputes and requires to equal input 0's `prevTxid`; the height of the block that
 includes the transaction; and H, the height from which the new signature form is valid (C3).
@@ -1428,17 +1430,17 @@ includes the transaction; and H, the height from which the new signature form is
 - Below H, and from H for an input 0 not in the new form's shape: the owner is the author only when input 0
   carries, in the 99-byte old form, the owner's signature over the transaction's sighash, with a public key whose
   hash160 is the owner's address (C3).
-- From H, an input 0 in the new form's shape (csd-codec `isNewSigArea`): the owner is the author without the reader
-  checking its key or signature. The node accepted it only under the key the address's key record commits to, or
-  the key a new address is derived from (C3); a reader of the whole block binds those bytes to it by the coinbase's
-  signature root (csd-light `bindBlockTxs`, given H).
+- From H, an input 0 in the new form's shape, 7 889 bytes whose first byte is 0x01 (csd-codec `isNewSigArea`): the
+  owner is the author without the reader checking its key or signature. The node accepted it only under the key
+  the address's key record commits to, or the key a new address is derived from (C3); a reader of the whole block
+  binds those bytes to the block by the coinbase's signature root (csd-light `bindBlockTxs`, given H).
 
 csd-crypto `recordAuthor(tx, sourceTx, { height, pqHeight })` is this rule. The older `authorOf(tx, scriptPubkey)` is
 its old-form half alone; it is deprecated and returns null for every new-form input 0. A reader names H: with H
-unnamed it binds no new-form author and stops at the first such member. A copy for which `recordAuthor` returns
-null is a damaged copy, to be read again from another source, never an event of another author. A reader that
-cannot bind the author of a member, its source transaction unread or the rule giving no author, has no events for
-that block; it never leaves the event out.
+unnamed it binds no new-form author and stops at the first such member. With H named, a copy for which
+`recordAuthor` returns null is a damaged copy, to be read again from another source, never an event of another
+author. A reader that cannot bind the author of a member, its source transaction unread or the rule giving no
+author, has no events for that block; it never leaves the event out.
 
 ### 33.6 The byte form of an event list
 
