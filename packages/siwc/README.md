@@ -49,7 +49,11 @@ A page asks the Cairn Wallet for the new form with `signInWithCsd({ nonce, newKe
 that can answers with `pub32` and `sig` in place of `pub33` and `sig64`, the message unchanged. The server reads the
 account's key record that counts and the chain's tip from its indexer, then calls `verifySiwcWithKeyRecord`, which
 takes either form. When the record cannot be read, an old-form sign-in is checked with `verifySiwc` as before H, and a
-new-form one is refused with "try again", never taken unverified. The public key is never stored or logged.
+new-form one is refused with "try again", never taken unverified. So while the read fails, and while the indexer's tip
+is behind the chain, the old key of an account with a key record still signs in. A server that would rather refuse
+answers "try again" for both forms when the read fails, and locks out accounts that are not upgraded meanwhile. The
+server takes the nonce out of its store before the call, which awaits the indexer. The public key is never stored or
+logged. The example needs csd-siwc, csd-slh and csd-codec (the version csd-siwc depends on) installed.
 
 `packages/siwc/examples/relying-party.mjs` in the csd-sdk repository does this over a csd-indexer's
 `GET /key/<address>`, with H from csd-codec `PQ_HEIGHT`; it is not in the npm package. Its test

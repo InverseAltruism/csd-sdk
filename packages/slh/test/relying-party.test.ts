@@ -64,7 +64,18 @@ for (const [side, tip] of [["below H", H - 10], ["from H", H - 1]] as const) {
   if (side === "below H") ok("HAPPY PATH: the old form of an address with a record, below H: ok, old key", said(oldBound) === "ok old");
   else ok("the old form of an address with a record, from H: refused, old-key-after-fork", said(oldBound) === "old-key-after-fork");
 }
-ok("the indexer was asked for /key/<address> in lower case", indexer.seen.includes(`/key/${bound}`) && indexer.seen.every((u) => /^\/key\/0x[0-9a-f]{40}$/.test(u)));
+
+console.log("an account written in upper-case hex, and an indexer that answers the commitment in upper case:");
+{
+  indexer.tip = H - 1; indexer.seen.length = 0;
+  const upper = `0x${bound.slice(2).toUpperCase()}`;
+  const r = await check(signNew(upper, slh));
+  ok("the indexer is asked for /key/<address> in lower case, and the sign-in is the account's", said(r) === "ok new" && r.ok && r.account === bound && JSON.stringify(indexer.seen) === JSON.stringify([`/key/${bound}`]));
+  records.set(bound, keyCommitment(hx(slh.publicKey)).toUpperCase().replace(/^0X/, "0x"));
+  ok("a commitment in upper case reads: the record's key signs in, the old key from H is refused",
+    said(await check(signNew(bound, slh))) === "ok new" && said(await check(signSiwc(fieldsFor(bound), curve.priv))) === "old-key-after-fork");
+  records.set(bound, keyCommitment(hx(slh.publicKey)));
+}
 
 console.log("the key record does not read (the indexer answers 503), from H:");
 indexer.tip = H; indexer.down = true;
@@ -74,6 +85,8 @@ const downOld = await check(signSiwc(fieldsFor(unbound.addr.toLowerCase()), unbo
 ok("HAPPY PATH: the old form is checked as before H (verifySiwc): ok, old key", said(downOld) === "ok old");
 const downForged = await check({ ...signSiwc(fieldsFor(unbound.addr.toLowerCase()), unbound.priv), sig64: signSiwc(fieldsFor(unbound.addr.toLowerCase()), curve.priv).sig64 });
 ok("the old form with another key's signature is still refused", !downForged.ok);
+// The agreed fail-soft policy, pinned as a choice: the example's comment and the README say so.
+ok("the old key of an address with a record, while the record does not read: taken as before H", said(await check(signSiwc(fieldsFor(bound), curve.priv))) === "ok old");
 indexer.down = false;
 
 server.close();
