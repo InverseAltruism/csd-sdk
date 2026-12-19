@@ -43,6 +43,32 @@ check, refused from H for an address with a record (`old-key-after-fork`). When 
 alone decides. `keyForm` (`"old"` or `"new"`) says which key signed: until H either opens a session under the same
 record, and only the old-key ones end at H.
 
+### A relying party, both forms
+
+A page asks the Cairn Wallet for the new form with `signInWithCsd({ nonce, newKey: true })` (cairn-sdk); a wallet
+that can answers with `pub32` and `sig` in place of `pub33` and `sig64`, the message unchanged. The server reads the
+account's key record that counts and the chain's tip from its indexer, then calls `verifySiwcWithKeyRecord`, which
+takes either form. When the record cannot be read, an old-form sign-in is checked with `verifySiwc` as before H, and a
+new-form one is refused with "try again", never taken unverified. The public key is never stored or logged.
+
+`packages/siwc/examples/relying-party.mjs` in the csd-sdk repository does this over a csd-indexer's
+`GET /key/<address>`, with H from csd-codec `PQ_HEIGHT`; it is not in the npm package. Its test
+(`packages/slh/test/relying-party.test.ts`) runs it with real keys against an indexer on 127.0.0.1, below H and
+from H:
+
+```js
+import { verifySignInDigest } from "@inversealtruism/csd-slh";
+import { verifySignIn } from "./relying-party.mjs";
+
+// After the server found the nonce in its own store and consumed it:
+const r = await verifySignIn({ message, pub33, sig64, pub32, sig }, {
+  domain: "app.example", nonce, indexerUrl: "http://127.0.0.1:8793", verifySlh: verifySignInDigest,
+});
+if (r.ok) startSession(r.account, r.keyForm);
+else if (r.retry) askToTryAgain();       // the key record did not read: a new-form sign-in waits for it
+else refuse(r.reason);                  // "old-key-after-fork": from H only the key that counts signs in
+```
+
 ## Security model
 
 - **Domain-separated digest:** `sha256d(tagged_hash("CSD-SIWC-v1", utf8(message)))` is disjoint from the
