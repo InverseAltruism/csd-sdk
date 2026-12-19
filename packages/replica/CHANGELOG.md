@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.13 (unreleased)
+
+- Peers on `@inversealtruism/cairnx-core` 0.2.21 exactly. A test pins that a `hostedBlocks` step whose deadline ended
+  it before it bound a block is marked as ended by its deadline (`deadline: true`), which the loop takes as a stop
+  without a backoff. No other change.
+
 ## 0.2.12 (unreleased)
 
 - `hostedBlocks` takes a page of `/api/blocks` that holds fewer blocks than it asked, 1 or more from the start asked

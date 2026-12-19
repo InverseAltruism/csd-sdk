@@ -54,7 +54,10 @@ library, @noble/post-quantum, is ESM only.
 - `records.ts`: parseRecord, explainRecord (the record code of a refusal) and its per-record key allow-sets; the
   builders, which throw RecordError.
 - `codes.ts`: CONVENTION section 40, the reason-code table the applied log and the record checks use (REASON_CODES,
-  REASON_CODE_OUTCOME, CAP_CODES); not consensus, since canonicalState leaves the log out.
+  REASON_CODE_OUTCOME, CAP_CODES); not consensus, since canonicalState leaves the log out. `decidesState` (an entry
+  applied, or refused by one of REFUSALS_THAT_WRITE) is what resolve()'s unreadFee "by-rule" reads from the log.
+- `unreadfee.ts`: CONVENTION section 42, a reader that has not read a fee: feesThatDecide (the events without a fee
+  whose record the rules would apply) and readDecidingFees (reads those fees until none is named).
 - `preflight.ts`: previewFill, requiredFillOutputs, buildFeeHeight, fillIsSafe, finalizeWinnerCheck, fillEndorsement,
   fillOutputPlan.
 - `verifyfill.ts`: verifyFillSpv + bindOfferTerms, the shared fail-closed fill fund boundary.

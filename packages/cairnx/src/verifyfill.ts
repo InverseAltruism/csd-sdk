@@ -19,7 +19,7 @@ import {
   fclaimHoldEnd, isTokenWant,
   type OfferState, type ChainEvent, type ProposeEvent, type AttestEvent, type CairnXState, type CairnXRecord, type OfferRecord,
 } from "./types.js";
-import { FeeUnknownError, pqHeightOf, resolve, type ResolveOptions } from "./resolve.js";
+import { FeeUnknownError, pqHeightOf, resolve, unreadFeeOf, type ResolveOptions } from "./resolve.js";
 import { requiredClaimDepth } from "./client.js";
 import { hasLiveClaim, previewFill, requiredFillOutputs } from "./preflight.js";
 import { parseRecord } from "./records.js";
@@ -99,7 +99,9 @@ export interface FillSpvIo {
   // From H (verifyFillSpv's `opts.pqHeight`, csd-codec PQ_HEIGHT when omitted) its `fee` is required (CONVENTION
   // section 42) and is the fee proved from the transactions its inputs spend, not a figure a server states: an event
   // that paid the minimum, given one unit low, is void in the replay, and on another buyer's earlier fclaim that can
-  // turn a denied fill safe. A fee the seam cannot prove is left out, and the verdict refuses.
+  // turn a denied fill safe. A fee the seam cannot prove is left out, and the verdict refuses. With `opts.unreadFee`
+  // "by-rule" an event may come without its fee where the rules refuse its record; the verdict refuses when the rules
+  // would apply a record whose fee is missing (feesThatDecide names those, readDecidingFees reads them).
   provenEvent(id: string): Promise<ProvenEvent | null>;
 }
 
@@ -153,8 +155,8 @@ export interface FillVerdict { safe: boolean; reason: string }
 
 /**
  * The union verdict a client MUST clear before signing an open-lane fclaim fill: offer + fclaim
- * MERKLE-PROVEN and bound to their on-chain commitment (A1), both (and any earlier fill-basis) buried
- * `>= requiredClaimDepth`, the grant REPLAYED to a live hold that is mine and routes to THIS fclaim, the
+ * MERKLE-PROVEN and bound to their on-chain commitment (A1), both (and any earlier fill-basis attest of the buyer's)
+ * buried `>= requiredClaimDepth`, the grant REPLAYED to a live hold that is mine and routes to THIS fclaim, the
  * fill delivering `>= 1` unit, and a FILL_TIP_MARGIN deadline cushion. Fails CLOSED on any unmet condition.
  * Over a window that holds the offer's history it refuses the doomed/forged cases (a denied fclaim a lying
  * resolver calls "granted", a cancelled/lapsed or not-mine hold, a below-depth signing, a zero-delivery fill, a
@@ -173,6 +175,8 @@ export interface FillVerdict { safe: boolean; reason: string }
  * `opts.pqHeight` is H as resolve() takes it (csd-codec PQ_HEIGHT when omitted, null while no release names it): step 5
  * judges each proven event's fee at its own height against it (CONVENTION section 42), so a caller that keeps an H
  * ahead of its release passes it here and to myProvenFillClosedOffer alike. A value resolve() refuses is refused.
+ * `opts.unreadFee` is resolve()'s: with "by-rule" step 5 folds an event without its fee under its other rules and refuses
+ * only when one of them would apply.
  *
  * `opts.sums` is caller data (the per-address outputs the caller is about to build), so it cannot default on:
  * without it there is nothing to bind. A caller that omits it keeps the overpay exposure described next.
@@ -221,6 +225,8 @@ export async function verifyFillSpv(
   const no = (reason: string): FillVerdict => ({ safe: false, reason });
   let pqHeight: number | null;
   try { pqHeight = pqHeightOf(opts); } catch { return no("invalid pqHeight: a height above 0, or null while H is unnamed"); }
+  let unreadFee: ResolveOptions["unreadFee"];
+  try { unreadFee = unreadFeeOf(opts); } catch { return no('invalid unreadFee: "undecided" or "by-rule"'); }
 
   // 1. the PoW-VERIFIED tip (never a resolver-asserted tip: a forged tip would inflate burial depth).
   let tip: number;
@@ -265,8 +271,10 @@ export async function verifyFillSpv(
   const E = Number(fclaimEv.expiresEpoch);
 
   // 4. DEPTH GATE (holdPolicy): the two-tx claim->fill reorg residual. The OFFER, the FCLAIM, AND every
-  //    earlier proven FILL-BASIS attest (the partial tail-flip bound: a shallow earlier partial could flip a
-  //    signed tail below-min) must be buried >= requiredClaimDepth(want.value, offerAnchorHeight).
+  //    earlier proven FILL-BASIS attest of mine (the partial tail-flip bound: a shallow earlier partial could flip a
+  //    signed tail below-min) must be buried >= requiredClaimDepth(want.value, offerAnchorHeight). Only the holder
+  //    of the live hold fills, so above the buried fclaim another attester's fill is refused on every chain that
+  //    holds the grant (test 8b); mine are gated whether or not the window replay applies them (test 16).
   const need = requiredClaimDepth(wantValue, offerEv.height).depth;
   // NaN-fail-closed: `!(x >= need)` refuses when depthOf is NaN (an off-contract seam feeding a non-numeric
   // depth/height), where the plain `x < need` would slip through (NaN < need is false).
@@ -279,14 +287,14 @@ export async function verifyFillSpv(
     if (r && r.t === "fclaim" && r.offer.toLowerCase() === offerId.toLowerCase()) laneIds.add(e.id.toLowerCase());
   }
   for (const e of proven) {
-    if (e.kind === "attest" && e.score === SCORE_FILL && laneIds.has(e.proposalId.toLowerCase()) && !(depthOf(e) >= need))
+    if (e.kind === "attest" && e.score === SCORE_FILL && laneIds.has(e.proposalId.toLowerCase()) && e.attester.toLowerCase() === me.toLowerCase() && !(depthOf(e) >= need))
       return no(`an earlier fill-basis event is not buried deep enough yet (${depthOf(e)} < ${need}) - wait`);
   }
 
   // 5. MANDATORY GRANT REPLAY over the merkle-proven events (NOT the served status / D2 "granted" alias).
   // A proven event whose fee the replay cannot take (CONVENTION §42) leaves the hold undecided: refuse, never throw.
   let r: HoldReplay;
-  try { r = replayLiveHold(proven, offerId, fclaimTxid, me, tip, { pqHeight }); } catch (e) {
+  try { r = replayLiveHold(proven, offerId, fclaimTxid, me, tip, { pqHeight, unreadFee }); } catch (e) {
     if (e instanceof FeeUnknownError) return no(`the fee of a proven event is unknown (${e.reason}), so the hold is not decided - refusing`);
     throw e;
   }

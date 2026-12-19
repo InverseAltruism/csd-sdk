@@ -5,7 +5,7 @@
 // ran, outside the other two applyOrder is no consistent order, so a sort of one block alone could order it differently
 // from resolve()'s sort of the whole stream. It refuses the rest, and the caller replays with resolve().
 import { isIndex } from "./events.js";
-import { applyOrder, createFold, eventId, type ResolveOptions } from "./resolve.js";
+import { applyOrder, createFold, eventId, unreadFeeOf, type ResolveOptions } from "./resolve.js";
 import { isChainHeight, type BidState, type CairnXState, type ChainEvent, type OfferState } from "./types.js";
 
 export type ReplayContextRefusalCode = "domain" | "order" | "tip" | "broken" | "sloppy";
@@ -42,9 +42,11 @@ export interface ReplayContext {
 const strictCode = (function (this: unknown) { return this === undefined; })();
 
 /** `opts.pqHeight` is resolve()'s (csd-codec PQ_HEIGHT when omitted). An advance whose events hold a fee the fold cannot
- *  take throws resolve()'s FeeUnknownError before it writes anything, so the caller can give the block again. */
+ *  take throws resolve()'s FeeUnknownError before it writes anything, so the caller can give the block again. Throws on
+ *  `opts.unreadFee` "by-rule": a fold that takes unread fees by their rules learns which ones decide only after it wrote. */
 export function newReplayContext(opts: ResolveOptions = {}): ReplayContext {
   if (!strictCode) throw new ReplayContextRefusal("sloppy", "this build runs cairnx-core in sloppy mode, where a write to a frozen object is ignored");
+  if (unreadFeeOf(opts) !== "undecided") throw new Error("newReplayContext: unreadFee \"by-rule\" is resolve()'s option alone");
   const fold = createFold({ pqHeight: opts.pqHeight });
   let height = -1;
   let broken = false;

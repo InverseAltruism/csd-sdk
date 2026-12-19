@@ -1266,11 +1266,11 @@ inclusion or any resolver `granted` assertion. The `fclaims` map records the den
 audit flags such a burn.
 
 **Client policy (not consensus, does not affect canonical state).** A filler waits a value-scaled
-`requiredClaimDepth` (§20 reorg note) on BOTH the offer and the fclaim (and, for a partial tail-fill, on the
-offer's earlier fill-basis events) before signing, and refuses to broadcast a fill within `FILL_TIP_MARGIN`
-(`= 4`) blocks of `holdEnd` (a stranded no-op, never a fund risk), computed from the fclaim's actual confirmed
-height and `expires_epoch`. Whether an fclaim was granted depends on the holds granted in the
-`GAP_NEEDED = EPOCH_LEN*(FCLAIM_MAX_EPOCH_AHEAD + 1) - 1 + CLAIM_COOLDOWN_BLOCKS` (`= 104`) blocks before it and on
+`requiredClaimDepth` (§20 reorg note) on BOTH the offer and the fclaim (and, for a partial tail-fill, on its own
+earlier fill-basis events; above its buried fclaim only the holder's fill applies) before signing, and refuses to
+broadcast a fill within `FILL_TIP_MARGIN` (`= 4`) blocks of `holdEnd` (a stranded no-op, never a fund risk),
+computed from the fclaim's actual confirmed height and `expires_epoch`. Whether an fclaim was granted depends on the
+holds granted in the `GAP_NEEDED = EPOCH_LEN*(FCLAIM_MAX_EPOCH_AHEAD + 1) - 1 + CLAIM_COOLDOWN_BLOCKS` (`= 104`) blocks before it and on
 its proposer's live holds on other offers. A client replaying a window of blocks it read completely therefore
 decides an fclaim only when the window reaches `GAP_NEEDED` below it and the fclaims in that span are decided as
 well; an fclaim in the window's lowest `GAP_NEEDED` blocks, and a fill older than the window, are not decided by
@@ -2103,6 +2103,20 @@ since the replay voids the first and decides nothing on the second. A fill of ei
 **The rule by kind and height.** cairnx-core exports it as `feeVerdict(fee, kind, height, pqHeight)`, the function
 `resolve()` applies to each event: `"below"` for a fee under the minimum of its kind, `"absent"` or `"malformed"` for a
 fee it cannot take, null otherwise. A reader that applies this minimum to records outside `resolve()` calls it.
+
+**A reader that has not read a fee.** The rule above is unchanged. A reader may leave unread the fee of a record that
+every other rule of its record refuses: a refused record writes nothing a later rule reads, so whether it paid changes
+no state, `recaptures` or `fclaims`. The one refusal that writes before it refuses is NAME_NOT_LAPSED (the `nfinalize`
+drops the recapture reservation, §40), and a record refused with it counts as applied here. cairnx-core takes this as
+`resolve()`'s option `unreadFee: "by-rule"` (the default, `"undecided"`, is the paragraph above): an event at or above
+H without a fee is folded under its other rules as if it paid its kind's minimum; where those refuse it the replay goes
+on, and where they apply it `resolve()` throws `FeeUnknownError` (`"absent"`) naming the first such event in apply
+order; a repeat that §32 drops is not folded, so its fee is not needed. `feesThatDecide(events, tipHeight, opts)` names
+those events, and `readDecidingFees` reads their fees and repeats until none is named (a fee read under the minimum
+voids its record, which can make another apply). The log of such a replay gives an event without its fee its rule's
+refusal where the replay with its fee may write FEE_BELOW_MINIMUM, so a reader that serves the log or its codes (a
+resolver, a replica) reads every fee; the held replay context does not take the option. `test/unreadfee.test.ts` checks,
+for every refusal a vector reaches, that the record refused and the same record void give the same state.
 
 `test/vectors/cases-minfee.json` (format 1) holds the vectors, `{name, events, tipHeight, pqHeight, expect}`, with
 `expect` either `{state}`, the canonical state, or `{error}`, the reason no state is given; `conformance/minfee-crosslang.mjs`

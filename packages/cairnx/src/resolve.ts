@@ -8,6 +8,7 @@
 // v1.1 adds: names (commit-reveal back-dated registrar + transfer + set + name offers) and
 // protocol fees (deploy / name-reg / trade-taker) enforced by same-tx outputs to the treasury.
 import { PQ_HEIGHT, isPqHeight } from "@inversealtruism/csd-codec";
+import { decidesState } from "./codes.js";
 import { explainRecord } from "./records.js";
 import {
   CONVENTION_MIN_FEE_ATTEST, CONVENTION_MIN_FEE_PROPOSE, TREASURY_ADDR, V15_HEIGHT, V19_HEIGHT, V25_HEIGHT, V29_HEIGHT, beforeActivation, epochOf, isChainHeight, isFee,
@@ -51,6 +52,11 @@ export interface ResolveOptions {
    *  an event without a fee is taken there; at or above it such an event is not decided (CONVENTION §42). csd-codec
    *  PQ_HEIGHT when omitted; null, never reached, while no node release names it. */
   pqHeight?: number | null;
+  /** What resolve() does with an event at or above H that carries no fee. "undecided" (the default): it throws
+   *  FeeUnknownError, as for every such event. "by-rule": the event is folded under every other rule of its record; where
+   *  those refuse it the replay goes on, where they would apply it resolve() throws FeeUnknownError("absent") naming the
+   *  first in apply order (CONVENTION §42, "A reader that has not read a fee"). A fee that is present is taken as before. */
+  unreadFee?: "undecided" | "by-rule";
 }
 
 /** Thrown by resolve() and the replay context, before the event changes anything, on an event whose fee it cannot take
@@ -78,6 +84,13 @@ const checkedPqHeight = (h: unknown): number | null => {
   return h;
 };
 
+/** ResolveOptions.unreadFee as a reader gives it, "undecided" when omitted; throws on any other value. */
+export const unreadFeeOf = (opts: ResolveOptions): "undecided" | "by-rule" => {
+  const u = opts.unreadFee ?? "undecided";
+  if (u !== "undecided" && u !== "by-rule") throw new Error(`resolve: unreadFee ${String(u)} is neither "undecided" nor "by-rule"`);
+  return u;
+};
+
 /** CONVENTION §42 on the fee given for a record of `kind` at `height`: "below" under the minimum of its kind (Propose,
  *  else Attest); "absent" (no fee at or above H) or "malformed" (not a decimal u64), deciding nothing; null when not void.
  *  H has no default: null or a safe integer above 0, else this throws, as resolve() checks it. */
@@ -97,15 +110,49 @@ export function feeBelowMinimum(ev: ChainEvent, pqHeight: number | null): boolea
 }
 
 export function resolve(events: ChainEvent[], tipHeight: number, opts: ResolveOptions = {}): CairnXState {
-  return replay(events, tipHeight, { pqHeight: opts.pqHeight });
+  return replay(events, tipHeight, { pqHeight: opts.pqHeight, unreadFee: opts.unreadFee });
 }
 
 /** resolve() with the options of its private indexes (src/resolve/store.ts): check mode, which runs the plain walks
  *  beside every indexed read, and the visit counters. For the tests and the seal; the package root does not export it. */
 export function replay(events: ChainEvent[], tipHeight: number, opts: StoreOptions & ResolveOptions = {}): CairnXState {
+  if (unreadFeeOf(opts) === "by-rule") {
+    const { state, deciding } = replayUnread(events, tipHeight, opts);
+    const first = deciding[0];
+    if (first) throw new FeeUnknownError("absent", eventId(first), first.height);
+    return state;
+  }
   const fold = createFold(opts);
   for (const e of [...events].sort(applyOrder)) fold.apply(e);
   return fold.finish(tipHeight);
+}
+
+// Whether the fold reads the event, before its fee: neither a repeat at V29 or above of an id `seen` holds nor below
+// activation.
+const reads = (ev: ChainEvent, seen: (id: string) => boolean): boolean =>
+  !(ev.height >= V29_HEIGHT && seen(eventId(ev))) && !beforeActivation(ev.height);
+
+/** The replay with each event at or above H that the fold reads and that carries no fee taken at its kind's minimum (a
+ *  repeat the fold drops is not taken), and those of them whose
+ *  log entry decides state (decidesState, src/codes.ts), in apply order. Where `deciding` is empty, `state` equals the
+ *  replay with every fee read on the canonical surface, `recaptures` and `fclaims` (test/unreadfee.test.ts); its log
+ *  gives such an event its rule's refusal where the replay with its fee may write FEE_BELOW_MINIMUM. */
+export function replayUnread(events: readonly ChainEvent[], tipHeight: number, opts: StoreOptions & ResolveOptions = {}): { state: CairnXState; deciding: ChainEvent[] } {
+  const pqHeight = pqHeightOf(opts);
+  const unread: ChainEvent[] = [], seen = new Set<string>();
+  const taken = [...events].sort(applyOrder).map((e) => {
+    if (!reads(e, (id) => seen.has(id))) return e;   // the fold drops it before its fee, so it decides nothing
+    if (e.height >= V29_HEIGHT) seen.add(eventId(e));
+    if (feeVerdict(e.fee, e.kind, e.height, pqHeight) !== "absent") return e;
+    const atMinimum = { ...e, fee: String(e.kind === "propose" ? CONVENTION_MIN_FEE_PROPOSE : CONVENTION_MIN_FEE_ATTEST) };
+    unread.push(atMinimum);
+    return atMinimum;
+  });
+  const fold = createFold(opts);   // taken is in apply order already: the fold and the walk above share one order
+  for (const e of taken) fold.apply(e);
+  const state = fold.finish(tipHeight);
+  const decided = new Set(state.events.filter(decidesState).map((e) => e.id));
+  return { state, deciding: unread.filter((e) => decided.has(eventId(e))) };
 }
 
 // The replay as a fold over events in apply order. apply() takes one event: the V29 drop, the flush of the previous
@@ -133,10 +180,6 @@ export function createFold(opts: StoreOptions & ResolveOptions = {}) {
   // integer. Inside that domain being due only grows with height, so the batches give the state of one batch per sweep;
   // the first height outside it ends them before any sweep reads it; from then on every sweep is the batch 0.2.8 runs.
   const inDomain = (height: unknown): void => { if (!isChainHeight(height)) store.endSplit(); };
-
-  // Whether apply() reads the event: neither a repeat at V29 or above of an id `seen` holds nor below activation.
-  const reads = (ev: ChainEvent, seen: (id: string) => boolean): boolean =>
-    !(ev.height >= V29_HEIGHT && seen(eventId(ev))) && !beforeActivation(ev.height);
 
   const apply = (ev: ChainEvent): void => {
     inDomain(ev.height);
