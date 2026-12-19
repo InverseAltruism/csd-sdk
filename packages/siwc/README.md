@@ -48,10 +48,12 @@ record, and only the old-key ones end at H.
 A page asks the Cairn Wallet for the new form with `signInWithCsd({ nonce, newKey: true })` (cairn-sdk); a wallet
 that can answers with `pub32` and `sig` in place of `pub33` and `sig64`, the message unchanged. The server reads the
 account's key record that counts and the chain's tip from its indexer, then calls `verifySiwcWithKeyRecord`, which
-takes either form. If the key record cannot be read, ask for another try, whichever form came: a server that takes
-the old form unread takes the old key of an upgraded address whenever its read fails, and a caller can make a read
-fail. The server takes the nonce out of its store before the call, which awaits the indexer. The public key is never stored or
-logged. The example needs csd-siwc, csd-slh and csd-codec (the version csd-siwc depends on) installed.
+takes either form, so from H only the key that counts signs in. An indexer whose tip lags the chain is taken at its
+word; the answer carries no time. If the key record cannot be read, ask for another try, whichever form came: a
+server that takes the old form unread takes the old key of an upgraded address whenever its read fails, and a caller
+can make a read fail. The server takes the nonce out of its store before the call, which awaits the indexer. The
+public key is never stored or logged. The example needs csd-siwc, csd-slh and csd-codec (the version csd-siwc
+depends on) installed.
 
 `packages/siwc/examples/relying-party.mjs` in the csd-sdk repository does this over a csd-indexer's
 `GET /key/<address>`, with H from csd-codec `PQ_HEIGHT`; it is not in the npm package. Its test
