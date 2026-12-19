@@ -81,12 +81,10 @@ console.log("the key record does not read (the indexer answers 503), from H:");
 indexer.tip = H; indexer.down = true;
 const downNew = await check(signNew(bound, slh));
 ok("the new form: refused with retry, never taken unverified", !downNew.ok && downNew.reason === "key-state-unavailable" && downNew.retry === true);
-const downOld = await check(signSiwc(fieldsFor(unbound.addr.toLowerCase()), unbound.priv));
-ok("HAPPY PATH: the old form is checked as before H (verifySiwc): ok, old key", said(downOld) === "ok old");
-const downForged = await check({ ...signSiwc(fieldsFor(unbound.addr.toLowerCase()), unbound.priv), sig64: signSiwc(fieldsFor(unbound.addr.toLowerCase()), curve.priv).sig64 });
-ok("the old form with another key's signature is still refused", !downForged.ok);
-// The agreed fail-soft policy, pinned as a choice: the example's comment and the README say so.
-ok("the old key of an address with a record, while the record does not read: taken as before H", said(await check(signSiwc(fieldsFor(bound), curve.priv))) === "ok old");
+// A caller can make the read fail, so the old form is not taken unread either.
+const retried = (r: Awaited<ReturnType<typeof verifySignIn>>) => !r.ok && r.reason === "key-state-unavailable" && r.retry === true;
+ok("the old key of an address with a record: refused with retry", retried(await check(signSiwc(fieldsFor(bound), curve.priv))));
+ok("the old key of an address without a record: refused with retry", retried(await check(signSiwc(fieldsFor(unbound.addr.toLowerCase()), unbound.priv))));
 indexer.down = false;
 
 server.close();
