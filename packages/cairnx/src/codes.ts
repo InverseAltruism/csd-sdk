@@ -1,6 +1,7 @@
 // The reason codes of the applied log and of record validation (CONVENTION §40). A code names the rule that decided a
 // record and is stable: never renamed, reused or removed. The note text beside it is diagnostic and may change. Not
 // consensus: resolve() writes codes into the applied log, which canonicalState leaves out.
+import type { AppliedEvent } from "./types.js";
 
 // Each code and its outcome, in the order of the §40 table. An entry's `ok` is true exactly when its code is "applied".
 const TABLE = {
@@ -135,3 +136,10 @@ export const REASON_CODES: readonly ReasonCode[] = Object.freeze(Object.keys(TAB
 export const REASON_CODE_OUTCOME: Readonly<Record<ReasonCode, "applied" | "refused">> = Object.freeze({ ...TABLE });
 /** The refusals CONVENTION §40 calls caps: per-address rules that count the proposer's other names or offers. */
 export const CAP_CODES = Object.freeze(["CAP_PENDING_RESERVATIONS", "CAP_PENDING_RECAPTURES", "CAP_LIVE_HOLDS"] as const satisfies readonly RefusalCode[]);
+/** The refusals whose rule writes state a later rule reads before it refuses (CONVENTION §42): NAME_NOT_LAPSED drops the
+ *  recapture reservation. Every other refusal leaves the state as a void record does; test/unreadfee.test.ts checks
+ *  that for each refusal a vector reaches. */
+export const REFUSALS_THAT_WRITE = Object.freeze(["NAME_NOT_LAPSED"] as const satisfies readonly RefusalCode[]);
+/** Whether a log entry's record changed state a later rule reads: applied, or refused by a rule in REFUSALS_THAT_WRITE. */
+export const decidesState = (e: Pick<AppliedEvent, "ok" | "code">): boolean =>
+  e.ok || (REFUSALS_THAT_WRITE as readonly string[]).includes(e.code ?? "");
